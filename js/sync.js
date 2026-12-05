@@ -1,0 +1,596 @@
+(function (global) {
+  'use strict';
+
+  const AG = global.AG = global.AG || {};
+
+  const LS_DATOS = 'agenda_pareja.datos.v1';
+  const LS_PREFS = 'agenda_pareja.prefs.v1';
+
+  const CALENDARIOS_INICIALES = [
+    { id: 'novios', nombre: 'Novios', color: '#FF6B8B', grupo: 'mis', compartido: 'Compartido', orden: 1, actualizado_en: '2026-01-01T00:00:00.000Z', borrado: false },
+    { id: 'arturo', nombre: 'Arturo', color: '#38BDF8', grupo: 'mis', compartido: '', orden: 2, actualizado_en: '2026-01-01T00:00:00.000Z', borrado: false },
+    { id: 'finanzas', nombre: 'Finanzas y pagos', color: '#34D399', grupo: 'mis', compartido: 'Compartido', orden: 3, actualizado_en: '2026-01-01T00:00:00.000Z', borrado: false },
+    { id: 'recordatorios', nombre: 'Recordatorios programados', color: '#FB923C', grupo: 'mis', compartido: '', orden: 4, actualizado_en: '2026-01-01T00:00:00.000Z', borrado: false },
+    { id: 'mariana', nombre: 'Mariana', color: '#A78BFA', grupo: 'compartidos', compartido: 'Compartido', orden: 5, actualizado_en: '2026-01-01T00:00:00.000Z', borrado: false },
+    { id: 'cumpleanos', nombre: 'Cumpleaños', color: '#FBBF24', grupo: 'compartidos', compartido: 'Compartido', orden: 6, actualizado_en: '2026-01-01T00:00:00.000Z', borrado: false },
+    { id: 'festivos_mx', nombre: 'Días festivos de México', color: '#2DD4BF', grupo: 'compartidos', compartido: '', orden: 7, actualizado_en: '2026-01-01T00:00:00.000Z', borrado: false }
+  ];
+
+  function uid(pref) {
+    return (pref || 'ev_') + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 8);
+  }
+
+  function esVerdadero(v) {
+    if (typeof v === 'boolean') return v;
+    const s = String(v || '').trim().toLowerCase();
+    return s === 'true' || s === '1' || s === 'sí' || s === 'si';
+  }
+
+  function normalizarEventoRemoto(r) {
+    return {
+      id: String(r.id || ''),
+      tipo: r.tipo === 'recordatorio' ? 'recordatorio' : 'evento',
+      titulo: String(r.titulo || '').trim(),
+      calendario_id: String(r.calendario_id || 'novios'),
+      todo_el_dia: esVerdadero(r.todo_el_dia),
+      inicio_fecha: String(r.inicio_fecha || '').slice(0, 10),
+      inicio_hora: String(r.inicio_hora || '').slice(0, 5),
+      fin_fecha: String(r.fin_fecha || r.inicio_fecha || '').slice(0, 10),
+      fin_hora: String(r.fin_hora || '').slice(0, 5),
+      repeticion: String(r.repeticion || 'nunca'),
+      ubicacion: String(r.ubicacion || ''),
+      invitados: String(r.invitados || ''),
+      avisos: String(r.avisos ?? '15'),
+      notas: String(r.notas || ''),
+      completado: esVerdadero(r.completado),
+      completados_fechas: String(r.completados_fechas || ''),
+      excepciones_fechas: String(r.excepciones_fechas || ''),
+      creado_por: String(r.creado_por || ''),
+      creado_en: String(r.creado_en || ''),
+      actualizado_por: String(r.actualizado_por || ''),
+      actualizado_en: String(r.actualizado_en || ''),
+      borrado: esVerdadero(r.borrado)
+    };
+  }
+
+  function serializarEventoFila(ev) {
+    return {
+      id: ev.id,
+      tipo: ev.tipo || 'evento',
+      titulo: ev.titulo || '',
+      calendario_id: ev.calendario_id || 'novios',
+      todo_el_dia: ev.todo_el_dia ? 'sí' : '',
+      inicio_fecha: ev.inicio_fecha || '',
+      inicio_hora: ev.todo_el_dia ? '' : (ev.inicio_hora || ''),
+      fin_fecha: ev.fin_fecha || ev.inicio_fecha || '',
+      fin_hora: ev.todo_el_dia ? '' : (ev.fin_hora || ''),
+      repeticion: ev.repeticion || 'nunca',
+      ubicacion: ev.ubicacion || '',
+      invitados: ev.invitados || '',
+      avisos: String(ev.avisos ?? '15'),
+      notas: ev.notas || '',
+      completado: ev.completado ? 'sí' : '',
+      completados_fechas: Array.isArray(ev.completados_fechas) ? ev.completados_fechas.join(',') : String(ev.completados_fechas || ''),
+      excepciones_fechas: Array.isArray(ev.excepciones_fechas) ? ev.excepciones_fechas.join(',') : String(ev.excepciones_fechas || ''),
+      creado_por: ev.creado_por || '',
+      creado_en: ev.creado_en || '',
+      actualizado_por: ev.actualizado_por || '',
+      actualizado_en: ev.actualizado_en || '',
+      borrado: ev.borrado ? 'sí' : ''
+    };
+  }
+
+  function normalizarCalendarioRemoto(c) {
+    return {
+      id: String(c.id || ''),
+      nombre: String(c.nombre || '').trim(),
+      color: String(c.color || '#FF6B8B').trim(),
+      grupo: c.grupo === 'compartidos' ? 'compartidos' : 'mis',
+      compartido: String(c.compartido || ''),
+      orden: Number(c.orden) || 99,
+      actualizado_en: String(c.actualizado_en || ''),
+      borrado: esVerdadero(c.borrado)
+    };
+  }
+
+  function cargarEstadoInicial() {
+    let guardado = null;
+    try { guardado = JSON.parse(localStorage.getItem(LS_DATOS) || 'null'); } catch (_) {}
+
+    let prefs = null;
+    try { prefs = JSON.parse(localStorage.getItem(LS_PREFS) || 'null'); } catch (_) {}
+
+    const estado = {
+      conn: (guardado && guardado.conn) || { url: '', clave: '' },
+      calendarios: (guardado && Array.isArray(guardado.calendarios) && guardado.calendarios.length)
+        ? guardado.calendarios
+        : CALENDARIOS_INICIALES.map(c => Object.assign({}, c)),
+      eventos: (guardado && Array.isArray(guardado.eventos)) ? guardado.eventos : [],
+      cambiosRecientes: (guardado && Array.isArray(guardado.cambiosRecientes)) ? guardado.cambiosRecientes : [],
+      cola: (guardado && Array.isArray(guardado.cola)) ? guardado.cola : [],
+      ultSync: (guardado && guardado.ultSync) || ''
+    };
+
+    // Asegurar que los 7 calendarios base siempre existan aunque la hoja tuviera menos
+    const idsCal = new Set(estado.calendarios.map(c => c.id));
+    CALENDARIOS_INICIALES.forEach(base => {
+      if (!idsCal.has(base.id)) estado.calendarios.push(Object.assign({}, base));
+    });
+    estado.calendarios.sort((a, b) => (a.orden || 99) - (b.orden || 99));
+
+    const preferencias = Object.assign({
+      perfil: 'Arturo',          // 'Arturo' | 'Mariana'
+      modoMes: 'detallada',      // 'compacta' | 'apilada' | 'detallada' | 'lista'
+      ocultos: [],               // IDs de calendarios ocultos localmente con la palomita
+      avisosLocales: false
+    }, prefs || {});
+
+    return { estado, preferencias };
+  }
+
+  const cargado = cargarEstadoInicial();
+  const S = cargado.estado;
+  const P = cargado.preferencias;
+
+  let oyentes = [];
+  let syncEnCurso = false;
+  let syncPendiente = false;
+  let syncTimer = null;
+  let estadoRed = S.conn.url ? 'ok' : 'off'; // 'off' | 'run' | 'ok' | 'pend' | 'err'
+  let mensajeError = '';
+
+  function notificar(motivo) {
+    for (let i = 0; i < oyentes.length; i++) {
+      try { oyentes[i](motivo); } catch (_) {}
+    }
+  }
+
+  function guardarLocal() {
+    try {
+      localStorage.setItem(LS_DATOS, JSON.stringify({
+        conn: S.conn,
+        calendarios: S.calendarios,
+        eventos: S.eventos,
+        cambiosRecientes: S.cambiosRecientes.slice(0, 40),
+        cola: S.cola,
+        ultSync: S.ultSync
+      }));
+    } catch (_) {}
+  }
+
+  function guardarPrefs() {
+    try {
+      localStorage.setItem(LS_PREFS, JSON.stringify(P));
+    } catch (_) {}
+  }
+
+  function encolarOperacion(hoja, fila, tipoCambio) {
+    const claveId = hoja === 'Ajustes' ? fila.clave : fila.id;
+    // Reemplaza operaciones pendientes aún no enviadas sobre el mismo registro
+    S.cola = S.cola.filter(op => !(op.hoja === hoja && !op.enVuelo && (hoja === 'Ajustes' ? op.fila.clave : op.fila.id) === claveId));
+    S.cola.push({
+      qid: uid('q_'),
+      hoja,
+      fila,
+      tipoCambio: tipoCambio || 'guardar'
+    });
+    guardarLocal();
+    programarSync(900);
+  }
+
+  function programarSync(ms) {
+    clearTimeout(syncTimer);
+    if (!S.conn.url || !S.conn.clave) {
+      estadoRed = 'off';
+      notificar('sync-status');
+      return;
+    }
+    if (S.cola.length && estadoRed !== 'run') estadoRed = 'pend';
+    syncTimer = setTimeout(() => sincronizar(false, false), ms == null ? 1200 : ms);
+  }
+
+  function fusionarDesdeServidor(resp) {
+    let huboCambios = false;
+
+    const pendientesEv = new Set(
+      S.cola.filter(o => o.hoja === 'Eventos').map(o => String(o.fila.id))
+    );
+    const mapaEv = new Map(S.eventos.map(e => [e.id, e]));
+
+    (resp.eventos || []).forEach(raw => {
+      if (!raw || !raw.id) return;
+      const rem = normalizarEventoRemoto(raw);
+      if (pendientesEv.has(rem.id)) return;
+      const loc = mapaEv.get(rem.id);
+      if (!loc) {
+        if (!rem.borrado) {
+          S.eventos.push(rem);
+          mapaEv.set(rem.id, rem);
+          huboCambios = true;
+        }
+      } else if (!loc.actualizado_en || rem.actualizado_en >= loc.actualizado_en) {
+        const antes = JSON.stringify(loc);
+        Object.assign(loc, rem);
+        if (JSON.stringify(loc) !== antes) huboCambios = true;
+      }
+    });
+
+    const pendientesCal = new Set(
+      S.cola.filter(o => o.hoja === 'Calendarios').map(o => String(o.fila.id))
+    );
+    const mapaCal = new Map(S.calendarios.map(c => [c.id, c]));
+
+    (resp.calendarios || []).forEach(raw => {
+      if (!raw || !raw.id) return;
+      const rem = normalizarCalendarioRemoto(raw);
+      if (pendientesCal.has(rem.id)) return;
+      const loc = mapaCal.get(rem.id);
+      if (!loc) {
+        if (!rem.borrado) {
+          S.calendarios.push(rem);
+          mapaCal.set(rem.id, rem);
+          huboCambios = true;
+        }
+      } else if (!loc.actualizado_en || rem.actualizado_en >= loc.actualizado_en) {
+        const antes = JSON.stringify(loc);
+        Object.assign(loc, rem);
+        if (JSON.stringify(loc) !== antes) huboCambios = true;
+      }
+    });
+
+    S.calendarios.sort((a, b) => (a.orden || 99) - (b.orden || 99));
+
+    if (Array.isArray(resp.cambiosRecientes)) {
+      S.cambiosRecientes = resp.cambiosRecientes;
+    }
+
+    return huboCambios;
+  }
+
+  async function sincronizar(manual, alSalir) {
+    if (!S.conn.url || !S.conn.clave) {
+      estadoRed = 'off';
+      notificar('sync-status');
+      return { ok: false, error: 'Sin configurar' };
+    }
+    if (syncEnCurso) {
+      syncPendiente = true;
+      return { ok: false, enCurso: true };
+    }
+
+    syncEnCurso = true;
+    estadoRed = 'run';
+    notificar('sync-status');
+
+    const lote = S.cola.slice(0, 200);
+    lote.forEach(o => { o.enVuelo = true; });
+
+    let timerAbort = null;
+    try {
+      const ctrl = new AbortController();
+      timerAbort = setTimeout(() => ctrl.abort(), 20000);
+
+      const cuerpo = JSON.stringify({
+        clave: S.conn.clave,
+        accion: 'sync',
+        autor: P.perfil || 'Pareja',
+        ops: lote.map(o => ({
+          hoja: o.hoja,
+          fila: o.fila,
+          tipoCambio: o.tipoCambio
+        }))
+      });
+
+      // Sin header Content-Type explícito para evitar preflight CORS OPTIONS en Google Apps Script desde Safari iOS
+      const res = await fetch(S.conn.url, {
+        method: 'POST',
+        body: cuerpo,
+        signal: ctrl.signal,
+        keepalive: !!alSalir && cuerpo.length < 60000
+      });
+
+      if (!res.ok) {
+        throw new Error(`El servidor respondió con código ${res.status}.`);
+      }
+
+      let json;
+      try {
+        json = await res.json();
+      } catch (_) {
+        throw new Error('La URL no devolvió JSON válido. Verifica que termine en /exec y tenga acceso para «Cualquier persona».');
+      }
+
+      if (!json.ok) {
+        throw new Error(json.error === 'Clave incorrecta'
+          ? 'La clave no coincide con CLAVE_ACCESO de tu Apps Script.'
+          : (json.error || 'Error en el servidor de Google Sheets.'));
+      }
+
+      const qidsEnviados = new Set(lote.map(o => o.qid));
+      S.cola = S.cola.filter(o => !qidsEnviados.has(o.qid));
+
+      fusionarDesdeServidor(json);
+      S.ultSync = new Date().toISOString();
+      estadoRed = S.cola.length ? 'pend' : 'ok';
+      mensajeError = '';
+      guardarLocal();
+      notificar('datos');
+
+      return { ok: true };
+    } catch (err) {
+      lote.forEach(o => { delete o.enVuelo; });
+      estadoRed = 'err';
+      mensajeError = !navigator.onLine
+        ? 'Sin conexión a internet. Tus cambios están seguros aquí y se subirán solos al reconectar.'
+        : err.name === 'AbortError'
+          ? 'Google Sheets tardó demasiado en responder. Reintentaremos enseguida.'
+          : (err.message === 'Failed to fetch' || err.message === 'Load failed')
+            ? 'No se pudo conectar con Apps Script. Revisa la URL /exec y que esté publicada para «Cualquier persona».'
+            : String(err.message || err);
+      notificar('sync-status');
+      return { ok: false, error: mensajeError };
+    } finally {
+      clearTimeout(timerAbort);
+      syncEnCurso = false;
+      if (syncPendiente || (estadoRed === 'ok' && S.cola.length)) {
+        syncPendiente = false;
+        programarSync(500);
+      }
+    }
+  }
+
+  /* ================= Operaciones CRUD de negocio ================= */
+
+  function guardarEvento(datosEvento, esNuevo) {
+    const ahora = new Date().toISOString();
+    const autor = P.perfil || 'Pareja';
+    const idBuscado = datosEvento && datosEvento.id ? String(datosEvento.id) : '';
+    let existente = idBuscado ? S.eventos.find(e => e.id === idBuscado) : null;
+
+    if (!existente) {
+      const nuevoId = idBuscado || uid('ev_');
+      existente = Object.assign({
+        tipo: 'evento',
+        titulo: '',
+        calendario_id: 'novios',
+        todo_el_dia: false,
+        inicio_fecha: AG.dates.hoyYmd(),
+        inicio_hora: '18:00',
+        fin_fecha: AG.dates.hoyYmd(),
+        fin_hora: '19:00',
+        repeticion: 'nunca',
+        ubicacion: '',
+        invitados: '',
+        avisos: '15',
+        notas: '',
+        completado: false,
+        completados_fechas: '',
+        excepciones_fechas: '',
+        creado_por: autor,
+        creado_en: ahora,
+        borrado: false
+      }, datosEvento, {
+        id: nuevoId,
+        actualizado_por: autor,
+        actualizado_en: ahora
+      });
+      S.eventos.push(existente);
+    } else {
+      Object.assign(existente, datosEvento, {
+        id: existente.id,
+        actualizado_por: autor,
+        actualizado_en: ahora
+      });
+    }
+
+    encolarOperacion('Eventos', serializarEventoFila(existente), esNuevo ? 'crear' : 'editar');
+    notificar('datos');
+    return existente;
+  }
+
+  function alternarCompletadoInstancia(eventoId, fechaYmd) {
+    const ev = S.eventos.find(e => e.id === eventoId);
+    if (!ev) return null;
+    const ahora = new Date().toISOString();
+    const autor = P.perfil || 'Pareja';
+    const esSerie = ev.repeticion && ev.repeticion !== 'nunca';
+
+    if (esSerie) {
+      const conj = AG.dates.aConjuntoFechas(ev.completados_fechas);
+      if (conj.has(fechaYmd)) conj.delete(fechaYmd);
+      else conj.add(fechaYmd);
+      ev.completados_fechas = Array.from(conj).sort().join(',');
+    } else {
+      ev.completado = !ev.completado;
+    }
+
+    ev.actualizado_por = autor;
+    ev.actualizado_en = ahora;
+    encolarOperacion('Eventos', serializarEventoFila(ev), 'completar');
+    notificar('datos');
+    return ev;
+  }
+
+  function eliminarEvento(eventoId, modoSerie, fechaInstanciaYmd) {
+    const ev = S.eventos.find(e => e.id === eventoId);
+    if (!ev) return false;
+    const ahora = new Date().toISOString();
+    const autor = P.perfil || 'Pareja';
+
+    if (modoSerie === 'solo_este' && fechaInstanciaYmd && ev.repeticion && ev.repeticion !== 'nunca') {
+      const exc = AG.dates.aConjuntoFechas(ev.excepciones_fechas);
+      exc.add(fechaInstanciaYmd);
+      ev.excepciones_fechas = Array.from(exc).sort().join(',');
+      ev.actualizado_por = autor;
+      ev.actualizado_en = ahora;
+      encolarOperacion('Eventos', serializarEventoFila(ev), 'omitir_fecha');
+    } else {
+      ev.borrado = true;
+      ev.actualizado_por = autor;
+      ev.actualizado_en = ahora;
+      encolarOperacion('Eventos', serializarEventoFila(ev), 'eliminar');
+    }
+
+    notificar('datos');
+    return true;
+  }
+
+  function agregarOEditarCalendario(datosCal) {
+    const ahora = new Date().toISOString();
+    let cal = S.calendarios.find(c => c.id === datosCal.id);
+    if (!cal) {
+      cal = {
+        id: datosCal.id || uid('cal_'),
+        nombre: String(datosCal.nombre || 'Nuevo calendario').trim(),
+        color: datosCal.color || '#FF6B8B',
+        grupo: datosCal.grupo || 'mis',
+        compartido: datosCal.compartido || 'Compartido',
+        orden: S.calendarios.length + 1,
+        actualizado_en: ahora,
+        borrado: false
+      };
+      S.calendarios.push(cal);
+    } else {
+      Object.assign(cal, datosCal, { actualizado_en: ahora });
+    }
+    S.calendarios.sort((a, b) => (a.orden || 99) - (b.orden || 99));
+    encolarOperacion('Calendarios', {
+      id: cal.id,
+      nombre: cal.nombre,
+      color: cal.color,
+      grupo: cal.grupo,
+      compartido: cal.compartido,
+      orden: cal.orden,
+      actualizado_en: cal.actualizado_en,
+      borrado: cal.borrado ? 'sí' : ''
+    }, 'calendario');
+    notificar('datos');
+    return cal;
+  }
+
+  async function configurarConexion(url, clave, perfilOpcional) {
+    const u = String(url || '').trim();
+    const k = String(clave || '').trim();
+    const anterior = Object.assign({}, S.conn);
+    S.conn = { url: u, clave: k };
+    if (perfilOpcional) {
+      P.perfil = perfilOpcional;
+      guardarPrefs();
+    }
+    guardarLocal();
+
+    // Si había eventos creados antes de conectar la hoja, encolarlos para subirlos en la primera sincronización
+    if (!anterior.url && u) {
+      S.eventos.filter(e => !e.borrado).forEach(ev => {
+        encolarOperacion('Eventos', serializarEventoFila(ev), 'crear');
+      });
+    }
+
+    return sincronizar(true, false);
+  }
+
+  function desconectarHoja() {
+    S.conn = { url: '', clave: '' };
+    estadoRed = 'off';
+    mensajeError = '';
+    guardarLocal();
+    notificar('sync-status');
+  }
+
+  function obtenerInfoEstado() {
+    const pend = S.cola.length;
+    if (!S.conn.url || !S.conn.clave) {
+      return {
+        codigo: 'off',
+        titulo: 'Modo local (sin hoja vinculada)',
+        detalle: 'Conecta tu hoja oculta de Google Sheets o pega el código de tu pareja para sincronizar ambos iPhones.'
+      };
+    }
+    if (estadoRed === 'run') {
+      return {
+        codigo: 'run',
+        titulo: 'Sincronizando…',
+        detalle: 'Actualizando eventos y cambios con Google Sheets.'
+      };
+    }
+    if (estadoRed === 'err') {
+      return {
+        codigo: 'err',
+        titulo: 'Pendiente de conexión',
+        detalle: mensajeError || 'Se reintentará automáticamente.'
+      };
+    }
+    if (pend > 0) {
+      return {
+        codigo: 'pend',
+        titulo: `${pend} ${pend === 1 ? 'cambio' : 'cambios'} por subir`,
+        detalle: 'Se enviarán automáticamente en unos segundos.'
+      };
+    }
+    return {
+      codigo: 'ok',
+      titulo: 'Sincronizado en pareja',
+      detalle: S.ultSync ? `Última actualización: ${new Date(S.ultSync).toLocaleTimeString('es-MX', { hour: '2-digit', minute: '2-digit' })}` : 'Conectado a Google Sheets.'
+    };
+  }
+
+  // Hooks automáticos de ciclo de vida en iOS Safari / PWA
+  global.addEventListener('online', () => {
+    if (S.conn.url) programarSync(300);
+  });
+
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible') {
+      if (S.conn.url) sincronizar(false, false);
+    } else if (S.cola.length && S.conn.url) {
+      sincronizar(false, true);
+    }
+  });
+
+  global.addEventListener('pagehide', () => {
+    guardarLocal();
+    if (S.cola.length && S.conn.url) sincronizar(false, true);
+  });
+
+  // Refresco silencioso cada 45s cuando la pantalla está visible para ver al instante lo que agregue tu pareja
+  setInterval(() => {
+    if (document.visibilityState === 'visible' && S.conn.url && !syncEnCurso) {
+      sincronizar(false, false);
+    }
+  }, 45000);
+
+  AG.store = {
+    S,
+    P,
+    uid,
+    suscribir: fn => { oyentes.push(fn); },
+    guardarLocal,
+    guardarPrefs,
+    sincronizar,
+    guardarEvento,
+    alternarCompletadoInstancia,
+    eliminarEvento,
+    agregarOEditarCalendario,
+    configurarConexion,
+    desconectarHoja,
+    obtenerInfoEstado,
+    calendariosActivos: () => S.calendarios.filter(c => !c.borrado),
+    calendariosVisiblesSet: () => {
+      const ocultos = new Set(P.ocultos || []);
+      return new Set(S.calendarios.filter(c => !c.borrado && !ocultos.has(c.id)).map(c => c.id));
+    },
+    toggleCalendarioVisible: calId => {
+      const set = new Set(P.ocultos || []);
+      if (set.has(calId)) set.delete(calId);
+      else set.add(calId);
+      P.ocultos = Array.from(set);
+      guardarPrefs();
+      notificar('filtros');
+    },
+    establecerVisibilidadTodos: mostrarTodos => {
+      P.ocultos = mostrarTodos ? [] : S.calendarios.filter(c => !c.borrado).map(c => c.id);
+      guardarPrefs();
+      notificar('filtros');
+    }
+  };
+})(window);

@@ -1,0 +1,47 @@
+{
+  "name": "Agenda · Arturo y Mariana",
+  "short_name": "Agenda",
+  "description": "Calendario minimalista por niveles de acercamiento sincronizado en pareja.",
+  "lang": "es-MX",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "portrait-primary",
+  "background_color": "#000000",
+  "theme_color": "#000000",
+  "shortcuts": [
+    {
+      "name": "Nuevo evento",
+      "short_name": "Nuevo",
+      "description": "Crear evento o recordatorio",
+      "url": "./?accion=nuevo",
+      "icons": [{ "src": "icon-180.png", "sizes": "180x180", "type": "image/png" }]
+    },
+    {
+      "name": "Ir a Hoy",
+      "short_name": "Hoy",
+      "description": "Abrir la línea de tiempo de hoy",
+      "url": "./?vista=dia",
+      "icons": [{ "src": "icon-180.png", "sizes": "180x180", "type": "image/png" }]
+    }
+  ],
+  "icons": [
+    {
+      "src": "icon-180.png",
+      "sizes": "180x180",
+      "type": "image/png"
+    },
+    {
+      "src": "icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "icon-maskable-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
+  ]
+}
