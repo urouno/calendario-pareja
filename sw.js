@@ -1,6 +1,6 @@
 // Agenda Nocturna · Funciona sin conexión y se actualiza automáticamente al subir cambios.
 const PREFIJO = 'agenda-pareja-';
-const CACHE = PREFIJO + 'v3';
+const CACHE = PREFIJO + 'v4';
 const ARCHIVOS = [
   './',
   './index.html',

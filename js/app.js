@@ -421,7 +421,7 @@
         </div>
         ${delDiaSel.length
           ? `<div class="agenda-card-list">${delDiaSel.map(ev => htmlTarjetaEventoFila(ev, hoy)).join('')}</div>`
-          : `<div class="empty-day-box">Sin eventos programados · Toca <b>Ver día ›</b> o <b>+</b> para agregar</div>`
+          : `<button type="button" class="empty-day-box" style="width:100%" data-action="open-create">Sin eventos programados · Toca aquí o <b>+</b> para agregar</button>`
         }
       </section>
     `;
