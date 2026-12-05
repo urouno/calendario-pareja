@@ -16,6 +16,17 @@
     { id: 'festivos_mx', nombre: 'Días festivos de México', color: '#2DD4BF', grupo: 'compartidos', compartido: '', orden: 7, actualizado_en: '2026-01-01T00:00:00.000Z', borrado: false }
   ];
 
+  const IDS_CALENDARIOS_BASE = new Set(CALENDARIOS_INICIALES.map(c => c.id));
+  const COLOR_DEFECTO = '#FF6B8B';
+  // Sincronización completa (no incremental) al menos cada 6 horas
+  const INTERVALO_SYNC_COMPLETA_MS = 6 * 3600 * 1000;
+
+  /** Acepta solo colores hexadecimales para que un valor raro en la hoja no rompa el HTML. */
+  function colorSeguro(c) {
+    const s = String(c || '').trim();
+    return /^#([0-9a-f]{3}|[0-9a-f]{6}|[0-9a-f]{8})$/i.test(s) ? s : COLOR_DEFECTO;
+  }
+
   function uid(pref) {
     return (pref || 'ev_') + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 8);
   }
@@ -84,7 +95,7 @@
     return {
       id: String(c.id || ''),
       nombre: String(c.nombre || '').trim(),
-      color: String(c.color || '#FF6B8B').trim(),
+      color: colorSeguro(c.color),
       grupo: c.grupo === 'compartidos' ? 'compartidos' : 'mis',
       compartido: String(c.compartido || ''),
       orden: Number(c.orden) || 99,
@@ -108,8 +119,24 @@
       eventos: (guardado && Array.isArray(guardado.eventos)) ? guardado.eventos : [],
       cambiosRecientes: (guardado && Array.isArray(guardado.cambiosRecientes)) ? guardado.cambiosRecientes : [],
       cola: (guardado && Array.isArray(guardado.cola)) ? guardado.cola : [],
-      ultSync: (guardado && guardado.ultSync) || ''
+      ultSync: (guardado && guardado.ultSync) || '',
+      // URL de la hoja a la que pertenecen los datos locales (se fija tras la primera sincronización)
+      urlDatos: (guardado && guardado.urlDatos) || '',
+      // Marca del servidor para pedir solo lo que cambió desde la última vez
+      cursor: (guardado && guardado.cursor) || '',
+      ultSyncCompleta: (guardado && guardado.ultSyncCompleta) || 0,
+      // Diferencia entre el reloj del servidor y el de este teléfono (ms)
+      desfaseMs: (guardado && Number(guardado.desfaseMs)) || 0
     };
+
+    // Migración: quien ya sincronizaba con la versión anterior tiene datos de esa hoja
+    if (!estado.urlDatos && estado.conn.url && estado.ultSync) {
+      estado.urlDatos = estado.conn.url;
+    }
+
+    // Las operaciones que quedaron "en vuelo" al cerrar la app se reintentan
+    estado.cola.forEach(op => { delete op.enVuelo; });
+    estado.calendarios.forEach(c => { c.color = colorSeguro(c.color); });
 
     // Asegurar que los 7 calendarios base siempre existan aunque la hoja tuviera menos
     const idsCal = new Set(estado.calendarios.map(c => c.id));
@@ -134,6 +161,7 @@
 
   let oyentes = [];
   let syncEnCurso = false;
+  let promesaSync = null;
   let syncPendiente = false;
   let syncTimer = null;
   let estadoRed = S.conn.url ? 'ok' : 'off'; // 'off' | 'run' | 'ok' | 'pend' | 'err'
@@ -153,7 +181,11 @@
         eventos: S.eventos,
         cambiosRecientes: S.cambiosRecientes.slice(0, 40),
         cola: S.cola,
-        ultSync: S.ultSync
+        ultSync: S.ultSync,
+        urlDatos: S.urlDatos,
+        cursor: S.cursor,
+        ultSyncCompleta: S.ultSyncCompleta,
+        desfaseMs: S.desfaseMs
       }));
     } catch (_) {}
   }
@@ -164,16 +196,38 @@
     } catch (_) {}
   }
 
-  function encolarOperacion(hoja, fila, tipoCambio) {
-    const claveId = hoja === 'Ajustes' ? fila.clave : fila.id;
-    // Reemplaza operaciones pendientes aún no enviadas sobre el mismo registro
-    S.cola = S.cola.filter(op => !(op.hoja === hoja && !op.enVuelo && (hoja === 'Ajustes' ? op.fila.clave : op.fila.id) === claveId));
-    S.cola.push({
-      qid: uid('q_'),
-      hoja,
-      fila,
-      tipoCambio: tipoCambio || 'guardar'
+  /** Hora actual corregida con el reloj del servidor (evita conflictos por teléfonos con otra hora). */
+  function ahoraIso() {
+    return new Date(Date.now() + (S.desfaseMs || 0)).toISOString();
+  }
+
+  /**
+   * Encola un cambio. `delta` (opcional) describe un cambio puntual
+   * ({ campo, fecha, marcar }) que el servidor aplica sobre su copia actual en vez de
+   * sobrescribir el registro completo; así dos personas pueden marcar fechas distintas
+   * de una serie sin pisarse.
+   */
+  function encolarOperacion(hoja, fila, tipoCambio, delta) {
+    const claveId = fila.id;
+    let completa = !delta;
+    let deltas = [];
+    let tipo = tipoCambio || 'guardar';
+    // Reemplaza operaciones pendientes aún no enviadas sobre el mismo registro, combinándolas
+    S.cola = S.cola.filter(op => {
+      const mismo = op.hoja === hoja && !op.enVuelo && op.fila && op.fila.id === claveId;
+      if (!mismo) return true;
+      if (op.completa === false && Array.isArray(op.deltas)) {
+        deltas = deltas.concat(op.deltas);
+      } else {
+        completa = true;
+        // Un registro creado sin conexión sigue siendo una creación aunque luego se edite
+        if ((op.tipoCambio === 'crear' || op.tipoCambio === 'importar') && tipo !== 'eliminar') tipo = op.tipoCambio;
+      }
+      return false;
     });
+    const op = { qid: uid('q_'), hoja, fila, tipoCambio: tipo, completa };
+    if (!completa) op.deltas = deltas.concat([delta]);
+    S.cola.push(op);
     guardarLocal();
     programarSync(900);
   }
@@ -208,7 +262,9 @@
           mapaEv.set(rem.id, rem);
           huboCambios = true;
         }
-      } else if (!loc.actualizado_en || rem.actualizado_en >= loc.actualizado_en) {
+      } else {
+        // Sin cambios locales pendientes, la hoja manda: ella ya resolvió los conflictos
+        // con su propio reloj, así que no se compara con la hora de este teléfono.
         const antes = JSON.stringify(loc);
         Object.assign(loc, rem);
         if (JSON.stringify(loc) !== antes) huboCambios = true;
@@ -231,7 +287,7 @@
           mapaCal.set(rem.id, rem);
           huboCambios = true;
         }
-      } else if (!loc.actualizado_en || rem.actualizado_en >= loc.actualizado_en) {
+      } else {
         const antes = JSON.stringify(loc);
         Object.assign(loc, rem);
         if (JSON.stringify(loc) !== antes) huboCambios = true;
@@ -254,16 +310,27 @@
       return { ok: false, error: 'Sin configurar' };
     }
     if (syncEnCurso) {
+      if (manual && promesaSync) {
+        // Una sincronización pedida por la persona espera a la que está en curso y luego corre
+        try { await promesaSync; } catch (_) {}
+        return sincronizar(manual, alSalir);
+      }
       syncPendiente = true;
       return { ok: false, enCurso: true };
     }
 
     syncEnCurso = true;
+    let liberar;
+    promesaSync = new Promise(r => { liberar = r; });
     estadoRed = 'run';
     notificar('sync-status');
 
-    const lote = S.cola.slice(0, 200);
+    const lote = S.cola.slice(0, 100);
     lote.forEach(o => { o.enVuelo = true; });
+    const urlEnvio = S.conn.url;
+    const completa = !!manual || !S.cursor || S.urlDatos !== urlEnvio ||
+      (Date.now() - (S.ultSyncCompleta || 0)) > INTERVALO_SYNC_COMPLETA_MS;
+    const tEnvio = Date.now();
 
     let timerAbort = null;
     try {
@@ -274,10 +341,13 @@
         clave: S.conn.clave,
         accion: 'sync',
         autor: P.perfil || 'Pareja',
+        desde: completa ? '' : S.cursor,
         ops: lote.map(o => ({
           hoja: o.hoja,
           fila: o.fila,
-          tipoCambio: o.tipoCambio
+          tipoCambio: o.tipoCambio,
+          completa: o.completa !== false,
+          deltas: o.completa === false ? o.deltas : undefined
         }))
       });
 
@@ -309,7 +379,23 @@
       const qidsEnviados = new Set(lote.map(o => o.qid));
       S.cola = S.cola.filter(o => !qidsEnviados.has(o.qid));
 
+      // La hoja cambió mientras esperábamos la respuesta: descartar esta respuesta
+      if (S.conn.url !== urlEnvio) {
+        return { ok: false, error: 'La hoja vinculada cambió durante la sincronización.' };
+      }
+
+      if (json.serverTime) {
+        const tRecibido = Date.now();
+        const servidorMs = Date.parse(json.serverTime);
+        if (!isNaN(servidorMs)) {
+          S.desfaseMs = Math.round(servidorMs - (tEnvio + tRecibido) / 2);
+        }
+      }
+
       fusionarDesdeServidor(json);
+      if (json.cursor) S.cursor = String(json.cursor);
+      if (!json.parcial) S.ultSyncCompleta = Date.now();
+      S.urlDatos = urlEnvio;
       S.ultSync = new Date().toISOString();
       estadoRed = S.cola.length ? 'pend' : 'ok';
       mensajeError = '';
@@ -332,6 +418,8 @@
     } finally {
       clearTimeout(timerAbort);
       syncEnCurso = false;
+      promesaSync = null;
+      liberar();
       if (syncPendiente || (estadoRed === 'ok' && S.cola.length)) {
         syncPendiente = false;
         programarSync(500);
@@ -342,7 +430,7 @@
   /* ================= Operaciones CRUD de negocio ================= */
 
   function guardarEvento(datosEvento, esNuevo) {
-    const ahora = new Date().toISOString();
+    const ahora = ahoraIso();
     const autor = P.perfil || 'Pareja';
     const idBuscado = datosEvento && datosEvento.id ? String(datosEvento.id) : '';
     let existente = idBuscado ? S.eventos.find(e => e.id === idBuscado) : null;
@@ -376,11 +464,16 @@
       });
       S.eventos.push(existente);
     } else {
+      const reglaAntes = {
+        repeticion: existente.repeticion || 'nunca',
+        inicio_fecha: existente.inicio_fecha
+      };
       Object.assign(existente, datosEvento, {
         id: existente.id,
         actualizado_por: autor,
         actualizado_en: ahora
       });
+      limpiarFechasHuerfanas(existente, reglaAntes);
     }
 
     encolarOperacion('Eventos', serializarEventoFila(existente), esNuevo ? 'crear' : 'editar');
@@ -388,25 +481,54 @@
     return existente;
   }
 
-  function alternarCompletadoInstancia(eventoId, fechaYmd) {
+  /**
+   * Al cambiar la repetición o la fecha de inicio de una serie, quita de completados/excepciones
+   * las fechas que ya no corresponden a ninguna ocurrencia de la nueva regla.
+   */
+  function limpiarFechasHuerfanas(ev, reglaAntes) {
+    const repNueva = ev.repeticion || 'nunca';
+    if (reglaAntes.repeticion === repNueva && reglaAntes.inicio_fecha === ev.inicio_fecha) return;
+    if (repNueva === 'nunca') {
+      ev.completados_fechas = '';
+      ev.excepciones_fechas = '';
+      return;
+    }
+    const filtrar = val => Array.from(AG.dates.aConjuntoFechas(val))
+      .filter(f => AG.dates.esOcurrencia(ev, f))
+      .sort()
+      .join(',');
+    ev.completados_fechas = filtrar(ev.completados_fechas);
+    ev.excepciones_fechas = filtrar(ev.excepciones_fechas);
+    if (reglaAntes.repeticion === 'nunca') ev.completado = false;
+  }
+
+  /**
+   * Marca o desmarca como completada una ocurrencia.
+   * `fechaOcurrencia` es el día en que EMPIEZA la ocurrencia (no el día que se ve en pantalla).
+   */
+  function alternarCompletadoInstancia(eventoId, fechaOcurrencia) {
     const ev = S.eventos.find(e => e.id === eventoId);
     if (!ev) return null;
-    const ahora = new Date().toISOString();
+    const ahora = ahoraIso();
     const autor = P.perfil || 'Pareja';
     const esSerie = ev.repeticion && ev.repeticion !== 'nunca';
+    let delta;
 
     if (esSerie) {
       const conj = AG.dates.aConjuntoFechas(ev.completados_fechas);
-      if (conj.has(fechaYmd)) conj.delete(fechaYmd);
-      else conj.add(fechaYmd);
+      const marcar = !conj.has(fechaOcurrencia);
+      if (marcar) conj.add(fechaOcurrencia);
+      else conj.delete(fechaOcurrencia);
       ev.completados_fechas = Array.from(conj).sort().join(',');
+      delta = { campo: 'completados_fechas', fecha: fechaOcurrencia, marcar };
     } else {
       ev.completado = !ev.completado;
+      delta = { campo: 'completado', marcar: ev.completado };
     }
 
     ev.actualizado_por = autor;
     ev.actualizado_en = ahora;
-    encolarOperacion('Eventos', serializarEventoFila(ev), 'completar');
+    encolarOperacion('Eventos', serializarEventoFila(ev), 'completar', delta);
     notificar('datos');
     return ev;
   }
@@ -414,7 +536,7 @@
   function eliminarEvento(eventoId, modoSerie, fechaInstanciaYmd) {
     const ev = S.eventos.find(e => e.id === eventoId);
     if (!ev) return false;
-    const ahora = new Date().toISOString();
+    const ahora = ahoraIso();
     const autor = P.perfil || 'Pareja';
 
     if (modoSerie === 'solo_este' && fechaInstanciaYmd && ev.repeticion && ev.repeticion !== 'nunca') {
@@ -423,7 +545,8 @@
       ev.excepciones_fechas = Array.from(exc).sort().join(',');
       ev.actualizado_por = autor;
       ev.actualizado_en = ahora;
-      encolarOperacion('Eventos', serializarEventoFila(ev), 'omitir_fecha');
+      encolarOperacion('Eventos', serializarEventoFila(ev), 'omitir_fecha',
+        { campo: 'excepciones_fechas', fecha: fechaInstanciaYmd, marcar: true });
     } else {
       ev.borrado = true;
       ev.actualizado_por = autor;
@@ -436,22 +559,25 @@
   }
 
   function agregarOEditarCalendario(datosCal) {
-    const ahora = new Date().toISOString();
+    const ahora = ahoraIso();
     let cal = S.calendarios.find(c => c.id === datosCal.id);
     if (!cal) {
+      const ordenMax = S.calendarios.reduce((m, c) => Math.max(m, Number(c.orden) || 0), 0);
       cal = {
         id: datosCal.id || uid('cal_'),
         nombre: String(datosCal.nombre || 'Nuevo calendario').trim(),
-        color: datosCal.color || '#FF6B8B',
+        color: colorSeguro(datosCal.color),
         grupo: datosCal.grupo || 'mis',
         compartido: datosCal.compartido || 'Compartido',
-        orden: S.calendarios.length + 1,
+        orden: ordenMax + 1,
         actualizado_en: ahora,
         borrado: false
       };
       S.calendarios.push(cal);
     } else {
-      Object.assign(cal, datosCal, { actualizado_en: ahora });
+      Object.assign(cal, datosCal, { id: cal.id, actualizado_en: ahora });
+      cal.color = colorSeguro(cal.color);
+      cal.nombre = String(cal.nombre || '').trim() || 'Calendario';
     }
     S.calendarios.sort((a, b) => (a.orden || 99) - (b.orden || 99));
     encolarOperacion('Calendarios', {
@@ -468,23 +594,94 @@
     return cal;
   }
 
-  async function configurarConexion(url, clave, perfilOpcional) {
+  /**
+   * Elimina un calendario creado por ustedes. Sus eventos pasan al calendario «Novios»
+   * para que no desaparezcan.
+   */
+  function eliminarCalendario(calId) {
+    if (IDS_CALENDARIOS_BASE.has(calId)) return false;
+    const cal = S.calendarios.find(c => c.id === calId);
+    if (!cal) return false;
+    const ahora = ahoraIso();
+    const autor = P.perfil || 'Pareja';
+    S.eventos.forEach(ev => {
+      if (ev.calendario_id === calId && !ev.borrado) {
+        ev.calendario_id = 'novios';
+        ev.actualizado_por = autor;
+        ev.actualizado_en = ahora;
+        encolarOperacion('Eventos', serializarEventoFila(ev), 'editar');
+      }
+    });
+    agregarOEditarCalendario({ id: calId, borrado: true });
+    P.ocultos = (P.ocultos || []).filter(id => id !== calId);
+    guardarPrefs();
+    return true;
+  }
+
+  function contarEventosCalendario(calId) {
+    return S.eventos.filter(ev => ev.calendario_id === calId && !ev.borrado).length;
+  }
+
+  /**
+   * Describe qué pasará con los datos locales al vincular `url`:
+   * - 'misma': es la hoja que ya se usaba; no se re-sube nada.
+   * - 'otra': los datos locales son de otra hoja; se descartan (y los cambios pendientes también).
+   * - 'nueva': nunca se ha sincronizado; los eventos creados sin conexión pueden subirse.
+   */
+  function analizarVinculo(url) {
+    const u = String(url || '').trim();
+    const pendientes = S.cola.length;
+    const locales = S.eventos.filter(e => !e.borrado).length;
+    if (S.urlDatos && S.urlDatos === u) return { tipo: 'misma', pendientes, locales };
+    if (S.urlDatos) return { tipo: 'otra', pendientes, locales };
+    return { tipo: 'nueva', pendientes, locales };
+  }
+
+  function reiniciarDatosLocales() {
+    S.cola = [];
+    S.eventos = [];
+    S.calendarios = CALENDARIOS_INICIALES.map(c => Object.assign({}, c));
+    S.cambiosRecientes = [];
+    S.cursor = '';
+    S.ultSyncCompleta = 0;
+    S.ultSync = '';
+  }
+
+  /**
+   * opciones.subirLocales: en una hoja 'nueva', true sube los eventos creados sin conexión
+   * (como una sola importación) y false los descarta.
+   */
+  async function configurarConexion(url, clave, perfilOpcional, opciones) {
     const u = String(url || '').trim();
     const k = String(clave || '').trim();
-    const anterior = Object.assign({}, S.conn);
+    const opts = opciones || {};
+    const vinculo = analizarVinculo(u);
+
+    if (vinculo.tipo === 'otra') {
+      // Los datos y la cola eran de la hoja anterior: no deben subirse a la nueva
+      reiniciarDatosLocales();
+    } else if (vinculo.tipo === 'nueva') {
+      if (opts.subirLocales === false) {
+        reiniciarDatosLocales();
+      } else {
+        // Todo lo creado sin conexión ya está en la cola: se sube como una importación
+        const idsEnCola = new Set(S.cola.filter(o => o.hoja === 'Eventos').map(o => o.fila.id));
+        S.eventos.filter(e => !e.borrado && !idsEnCola.has(e.id)).forEach(ev => {
+          S.cola.push({ qid: uid('q_'), hoja: 'Eventos', fila: serializarEventoFila(ev), tipoCambio: 'importar', completa: true });
+        });
+        S.cola.forEach(o => {
+          if (o.hoja === 'Eventos' && (o.tipoCambio === 'crear' || o.tipoCambio === 'editar')) o.tipoCambio = 'importar';
+        });
+      }
+    }
+
     S.conn = { url: u, clave: k };
     if (perfilOpcional) {
       P.perfil = perfilOpcional;
       guardarPrefs();
     }
     guardarLocal();
-
-    // Si había eventos creados antes de conectar la hoja, encolarlos para subirlos en la primera sincronización
-    if (!anterior.url && u) {
-      S.eventos.filter(e => !e.borrado).forEach(ev => {
-        encolarOperacion('Eventos', serializarEventoFila(ev), 'crear');
-      });
-    }
+    notificar('datos');
 
     return sincronizar(true, false);
   }
@@ -571,6 +768,11 @@
     alternarCompletadoInstancia,
     eliminarEvento,
     agregarOEditarCalendario,
+    eliminarCalendario,
+    contarEventosCalendario,
+    esCalendarioBase: calId => IDS_CALENDARIOS_BASE.has(calId),
+    colorSeguro,
+    analizarVinculo,
     configurarConexion,
     desconectarHoja,
     obtenerInfoEstado,
@@ -578,6 +780,14 @@
     calendariosVisiblesSet: () => {
       const ocultos = new Set(P.ocultos || []);
       return new Set(S.calendarios.filter(c => !c.borrado && !ocultos.has(c.id)).map(c => c.id));
+    },
+    /**
+     * Filtro para expandir eventos: oculta solo lo que la persona ocultó con la palomita.
+     * Un evento de un calendario que este teléfono aún no conoce se sigue mostrando.
+     */
+    filtroVisibilidad: () => {
+      const ocultos = new Set(P.ocultos || []);
+      return calId => !ocultos.has(calId);
     },
     toggleCalendarioVisible: calId => {
       const set = new Set(P.ocultos || []);

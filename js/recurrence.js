@@ -151,22 +151,112 @@
     return mapa[String(aviso ?? '15')] || '15 min antes';
   }
 
-  function crearInstancia(ev, fechaInstancia, finInstancia, excSet, compSet) {
-    const esSerie = ev.repeticion && ev.repeticion !== 'nunca';
-    const completadoInstancia = esSerie ? compSet.has(fechaInstancia) : !!ev.completado;
+  function esSerieEvento(ev) {
+    return !!(ev && ev.repeticion && ev.repeticion !== 'nunca');
+  }
+
+  /** Días que dura cada ocurrencia (0 = termina el mismo día). */
+  function duracionDiasEvento(ev) {
+    if (!ev || !ev.inicio_fecha || ev.tipo === 'recordatorio') return 0;
+    const fin = ev.fin_fecha && ev.fin_fecha > ev.inicio_fecha ? ev.fin_fecha : ev.inicio_fecha;
+    return Math.max(0, diferenciaDias(ev.inicio_fecha, fin));
+  }
+
+  /**
+   * ¿La regla de repetición de `ev` genera una ocurrencia que EMPIEZA en `ymd`?
+   * No considera excepciones.
+   */
+  function esOcurrencia(ev, ymd) {
+    if (!ev || !ev.inicio_fecha || !ymd || ymd < ev.inicio_fecha) return false;
+    const rep = ev.repeticion || 'nunca';
+    if (rep === 'nunca') return ymd === ev.inicio_fecha;
+
+    const dOrigen = parseYmd(ev.inicio_fecha);
+    const dc = parseYmd(ymd);
+    if (rep === 'diario') return true;
+    if (rep === 'laboral') return indiceLunes(dc) < 5;
+    if (rep === 'semanal') return indiceLunes(dc) === indiceLunes(dOrigen);
+    if (rep === 'quincenal') {
+      const diff = diferenciaDias(ev.inicio_fecha, ymd);
+      return diff >= 0 && diff % 14 === 0;
+    }
+    if (rep === 'quincena_mes') {
+      const ultimo = diasEnMes(dc.getFullYear(), dc.getMonth());
+      return dc.getDate() === 15 || dc.getDate() === ultimo;
+    }
+    if (rep === 'mensual') {
+      const ultimo = diasEnMes(dc.getFullYear(), dc.getMonth());
+      return dc.getDate() === Math.min(dOrigen.getDate(), ultimo);
+    }
+    if (rep === 'anual') {
+      if (dc.getMonth() !== dOrigen.getMonth()) return false;
+      const ultimo = diasEnMes(dc.getFullYear(), dc.getMonth());
+      return dc.getDate() === Math.min(dOrigen.getDate(), ultimo);
+    }
+    return false;
+  }
+
+  /**
+   * Crea la instancia visible de una ocurrencia en un día concreto.
+   * - fechaDia: día que se pinta.
+   * - fechaOcurrencia: día en que empieza esa ocurrencia (clave de completados/excepciones).
+   * - finOcurrencia: día en que termina esa ocurrencia.
+   * En eventos con hora que cruzan días, el primer tramo va de la hora de inicio a 24:00,
+   * los intermedios son de día completo y el último va de 00:00 a la hora de fin.
+   */
+  function crearInstancia(ev, fechaDia, fechaOcurrencia, finOcurrencia, compSet) {
+    const esSerie = esSerieEvento(ev);
+    const ocurrencia = fechaOcurrencia || fechaDia;
+    const finOcc = finOcurrencia && finOcurrencia > ocurrencia ? finOcurrencia : ocurrencia;
+    const completadoInstancia = esSerie ? compSet.has(ocurrencia) : !!ev.completado;
+    const todoElDiaEvento = !!ev.todo_el_dia;
+    const inicioHora = todoElDiaEvento ? '' : (ev.inicio_hora || '09:00');
+    const finHora = todoElDiaEvento ? '' : (ev.fin_hora || ev.inicio_hora || '10:00');
+
+    let segmento = 'unico';
+    if (finOcc > ocurrencia) {
+      if (fechaDia === ocurrencia) segmento = 'inicio';
+      else if (fechaDia === finOcc) segmento = 'fin';
+      else segmento = 'medio';
+    }
+
+    let iniMinDia = 0;
+    let finMinDia = 1440;
+    let todoElDia = todoElDiaEvento;
+    if (!todoElDiaEvento) {
+      if (segmento === 'unico') {
+        iniMinDia = hmAMinutos(inicioHora);
+        finMinDia = hmAMinutos(finHora);
+      } else if (segmento === 'inicio') {
+        iniMinDia = hmAMinutos(inicioHora);
+        finMinDia = 1440;
+      } else if (segmento === 'fin') {
+        iniMinDia = 0;
+        finMinDia = hmAMinutos(finHora);
+      } else {
+        // Día intermedio de un evento con hora: ocupa el día completo
+        todoElDia = true;
+      }
+    }
+
     return {
-      instanciaId: `${ev.id}::${fechaInstancia}`,
+      instanciaId: `${ev.id}::${fechaDia}`,
       eventoId: ev.id,
-      fecha: fechaInstancia,
-      finFecha: finInstancia || fechaInstancia,
-      esSerie: !!esSerie,
+      fecha: fechaDia,
+      fechaOcurrencia: ocurrencia,
+      finFecha: finOcc,
+      segmento,
+      esSerie,
       completado: completadoInstancia,
-      todoElDia: !!ev.todo_el_dia,
+      todoElDia,
+      todoElDiaEvento,
+      iniMinDia,
+      finMinDia,
       tipo: ev.tipo || 'evento',
       titulo: ev.titulo || '(Sin título)',
       calendarioId: ev.calendario_id || 'novios',
-      inicioHora: ev.todo_el_dia ? '' : (ev.inicio_hora || '09:00'),
-      finHora: ev.todo_el_dia ? '' : (ev.fin_hora || ev.inicio_hora || '10:00'),
+      inicioHora,
+      finHora,
       ubicacion: ev.ubicacion || '',
       invitados: ev.invitados || '',
       avisos: ev.avisos || 'sin',
@@ -179,13 +269,51 @@
     };
   }
 
+  /** Texto corto del horario de una instancia en el día que se pinta. */
+  function textoHorarioInstancia(inst) {
+    if (!inst) return '';
+    if (inst.todoElDiaEvento || inst.segmento === 'medio') return 'Todo el día';
+    if (inst.tipo === 'recordatorio') return inst.inicioHora;
+    if (inst.segmento === 'inicio') return `${inst.inicioHora} – 24:00`;
+    if (inst.segmento === 'fin') return `00:00 – ${inst.finHora}`;
+    return `${inst.inicioHora} – ${inst.finHora}`;
+  }
+
+  /** Texto del rango completo de la ocurrencia (para el detalle). */
+  function textoRangoCompleto(inst) {
+    if (!inst) return '';
+    const corta = ymd => {
+      const d = parseYmd(ymd);
+      return `${d.getDate()} ${MESES_CORTOS[d.getMonth()].toLowerCase()}`;
+    };
+    if (inst.finFecha <= inst.fechaOcurrencia) {
+      if (inst.todoElDiaEvento) return 'Todo el día';
+      if (inst.tipo === 'recordatorio') return inst.inicioHora;
+      return `${inst.inicioHora} – ${inst.finHora}`;
+    }
+    if (inst.todoElDiaEvento) {
+      return `${corta(inst.fechaOcurrencia)} → ${corta(inst.finFecha)} · Todo el día`;
+    }
+    return `${corta(inst.fechaOcurrencia)} ${inst.inicioHora} → ${corta(inst.finFecha)} ${inst.finHora}`;
+  }
+
+  /**
+   * Normaliza el filtro de visibilidad: acepta un Set de IDs visibles,
+   * una función (calId) => boolean o null (todo visible).
+   */
+  function crearFiltroVisibilidad(filtro) {
+    if (typeof filtro === 'function') return filtro;
+    if (filtro instanceof Set) return calId => filtro.has(calId);
+    return () => true;
+  }
+
   /**
    * Expande todos los eventos visibles dentro del rango [desdeYmd, hastaYmd],
    * incluyendo festivos automáticos de México si el calendario 'festivos_mx' está activo.
    */
-  function expandirEventosEnRango(eventos, calendariosVisiblesSet, desdeYmd, hastaYmd) {
+  function expandirEventosEnRango(eventos, filtroVisibles, desdeYmd, hastaYmd) {
     const resultado = [];
-    const visibles = calendariosVisiblesSet instanceof Set ? calendariosVisiblesSet : null;
+    const esVisible = crearFiltroVisibilidad(filtroVisibles);
 
     // Claves de eventos reales para no duplicar festivos si el usuario creó uno igual
     const clavesUsuario = new Set();
@@ -193,90 +321,55 @@
     for (let i = 0; i < eventos.length; i++) {
       const ev = eventos[i];
       if (!ev || ev.borrado) continue;
-      if (visibles && !visibles.has(ev.calendario_id)) continue;
+      if (!esVisible(ev.calendario_id)) continue;
       if (!ev.inicio_fecha) continue;
+      if (ev.inicio_fecha > hastaYmd) continue;
 
-      const rep = ev.repeticion || 'nunca';
       const excSet = aConjuntoFechas(ev.excepciones_fechas);
       const compSet = aConjuntoFechas(ev.completados_fechas);
+      const duracion = duracionDiasEvento(ev);
+      // Si el último día termina exactamente a las 00:00, ese día no tiene tramo visible
+      const omitirUltimo = duracion > 0 && !ev.todo_el_dia && hmAMinutos(ev.fin_hora || ev.inicio_hora || '10:00') === 0;
 
-      if (rep === 'nunca') {
-        const ini = ev.inicio_fecha;
-        const fin = ev.fin_fecha && ev.fin_fecha >= ini ? ev.fin_fecha : ini;
-        if (fin < desdeYmd || ini > hastaYmd) continue;
-
-        let cursor = ini < desdeYmd ? desdeYmd : ini;
-        const tope = fin > hastaYmd ? hastaYmd : fin;
-        while (cursor <= tope) {
-          if (!excSet.has(cursor)) {
-            const inst = crearInstancia(ev, cursor, fin, excSet, compSet);
-            resultado.push(inst);
-            if (ev.calendario_id === 'festivos_mx') {
-              clavesUsuario.add(`${cursor}::${normalizarTextoBusqueda(ev.titulo)}`);
-            }
-          }
+      // Ocurrencias que empiezan antes del rango pero siguen activas dentro de él
+      const desdeOcurrencias = sumarDias(desdeYmd, -duracion);
+      const ocurrencias = [];
+      if (!esSerieEvento(ev)) {
+        if (ev.inicio_fecha >= desdeOcurrencias) ocurrencias.push(ev.inicio_fecha);
+      } else {
+        let cursor = ev.inicio_fecha > desdeOcurrencias ? ev.inicio_fecha : desdeOcurrencias;
+        const limite = diferenciaDias(cursor, hastaYmd) + 2;
+        for (let n = 0; n < limite && cursor <= hastaYmd; n++) {
+          if (esOcurrencia(ev, cursor)) ocurrencias.push(cursor);
           cursor = sumarDias(cursor, 1);
         }
-        continue;
       }
 
-      // Evento o recordatorio repetido
-      if (ev.inicio_fecha > hastaYmd) continue;
-      const dOrigen = parseYmd(ev.inicio_fecha);
-      const diaMesOrigen = dOrigen.getDate();
-      const mesOrigen = dOrigen.getMonth();
-      const dowOrigen = indiceLunes(dOrigen);
-
-      let cursor = ev.inicio_fecha > desdeYmd ? ev.inicio_fecha : desdeYmd;
-      let seguridad = 0;
-
-      while (cursor <= hastaYmd && seguridad < 1500) {
-        seguridad++;
-        if (cursor >= ev.inicio_fecha && !excSet.has(cursor)) {
-          const dc = parseYmd(cursor);
-          let coincide = false;
-
-          if (rep === 'diario') {
-            coincide = true;
-          } else if (rep === 'laboral') {
-            coincide = indiceLunes(dc) < 5;
-          } else if (rep === 'semanal') {
-            coincide = indiceLunes(dc) === dowOrigen;
-          } else if (rep === 'quincenal') {
-            const diff = diferenciaDias(ev.inicio_fecha, cursor);
-            coincide = diff >= 0 && diff % 14 === 0;
-          } else if (rep === 'quincena_mes') {
-            const ultimo = diasEnMes(dc.getFullYear(), dc.getMonth());
-            coincide = dc.getDate() === 15 || dc.getDate() === ultimo;
-          } else if (rep === 'mensual') {
-            const ultimo = diasEnMes(dc.getFullYear(), dc.getMonth());
-            const objetivo = Math.min(diaMesOrigen, ultimo);
-            coincide = dc.getDate() === objetivo;
-          } else if (rep === 'anual') {
-            if (dc.getMonth() === mesOrigen) {
-              const ultimo = diasEnMes(dc.getFullYear(), mesOrigen);
-              coincide = dc.getDate() === Math.min(diaMesOrigen, ultimo);
-            }
-          }
-
-          if (coincide) {
-            resultado.push(crearInstancia(ev, cursor, cursor, excSet, compSet));
+      for (let o = 0; o < ocurrencias.length; o++) {
+        const occ = ocurrencias[o];
+        if (excSet.has(occ)) continue;
+        const finOcc = duracion ? sumarDias(occ, duracion) : occ;
+        for (let d = 0; d <= duracion; d++) {
+          if (omitirUltimo && d === duracion) break;
+          const dia = d ? sumarDias(occ, d) : occ;
+          if (dia < desdeYmd) continue;
+          if (dia > hastaYmd) break;
+          resultado.push(crearInstancia(ev, dia, occ, finOcc, compSet));
+          if (ev.calendario_id === 'festivos_mx') {
+            clavesUsuario.add(`${dia}::${normalizarTextoBusqueda(ev.titulo)}`);
           }
         }
-        cursor = sumarDias(cursor, 1);
       }
     }
 
     // Agregar festivos automáticos de México cuando el calendario esté visible
-    if (!visibles || visibles.has('festivos_mx')) {
-      if (AG.holidaysMX) {
-        const festivos = AG.holidaysMX.obtenerFestivosRango(desdeYmd, hastaYmd);
-        for (let i = 0; i < festivos.length; i++) {
-          const f = festivos[i];
-          const clave = `${f.inicio_fecha}::${normalizarTextoBusqueda(f.titulo)}`;
-          if (!clavesUsuario.has(clave)) {
-            resultado.push(crearInstancia(f, f.inicio_fecha, f.fin_fecha, new Set(), new Set()));
-          }
+    if (esVisible('festivos_mx') && AG.holidaysMX) {
+      const festivos = AG.holidaysMX.obtenerFestivosRango(desdeYmd, hastaYmd);
+      for (let i = 0; i < festivos.length; i++) {
+        const f = festivos[i];
+        const clave = `${f.inicio_fecha}::${normalizarTextoBusqueda(f.titulo)}`;
+        if (!clavesUsuario.has(clave)) {
+          resultado.push(crearInstancia(f, f.inicio_fecha, f.inicio_fecha, f.inicio_fecha, new Set()));
         }
       }
     }
@@ -289,8 +382,8 @@
     if (a.fecha !== b.fecha) return a.fecha < b.fecha ? -1 : 1;
     if (a.todoElDia !== b.todoElDia) return a.todoElDia ? -1 : 1;
     if (!a.todoElDia) {
-      const ma = hmAMinutos(a.inicioHora);
-      const mb = hmAMinutos(b.inicioHora);
+      const ma = a.iniMinDia != null ? a.iniMinDia : hmAMinutos(a.inicioHora);
+      const mb = b.iniMinDia != null ? b.iniMinDia : hmAMinutos(b.inicioHora);
       if (ma !== mb) return ma - mb;
     }
     return String(a.titulo).localeCompare(String(b.titulo), 'es');
@@ -310,10 +403,10 @@
       if (it.todoElDia) {
         todoElDia.push(it);
       } else {
-        const iniMin = hmAMinutos(it.inicioHora || '09:00');
-        let finMin = it.tipo === 'recordatorio' && (!it.finHora || it.finHora === it.inicioHora)
+        const iniMin = it.iniMinDia != null ? it.iniMinDia : hmAMinutos(it.inicioHora || '09:00');
+        let finMin = it.tipo === 'recordatorio'
           ? iniMin + 30
-          : hmAMinutos(it.finHora || it.inicioHora || '10:00');
+          : (it.finMinDia != null ? it.finMinDia : hmAMinutos(it.finHora || it.inicioHora || '10:00'));
         if (finMin <= iniMin) finMin = Math.min(1440, iniMin + 30);
         const durVisual = Math.max(28, finMin - iniMin);
         conHora.push(Object.assign({}, it, {
@@ -403,6 +496,11 @@
     aConjuntoFechas,
     textoRepeticion,
     textoAviso,
+    esSerieEvento,
+    esOcurrencia,
+    duracionDiasEvento,
+    textoHorarioInstancia,
+    textoRangoCompleto,
     expandirEventosEnRango,
     calcularLayoutHorario
   };

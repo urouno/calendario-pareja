@@ -1618,6 +1618,41 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
   border-bottom: none;
 }
 
+.cal-filter-wrap {
+  display: flex;
+  align-items: center;
+  border-bottom: 1px solid var(--hairline-soft);
+}
+
+.cal-filter-wrap:last-child {
+  border-bottom: none;
+}
+
+.cal-filter-wrap .cal-filter-row {
+  flex: 1;
+  min-width: 0;
+  border-bottom: none;
+}
+
+.cal-edit-btn {
+  margin-right: 8px;
+  color: var(--muted);
+}
+
+.cal-edit-btn svg {
+  width: 16px;
+  height: 16px;
+}
+
+.cal-edit-spacer {
+  width: 34px;
+  flex-shrink: 0;
+}
+
+.cal-edit-box {
+  border-bottom: 1px solid var(--hairline-soft);
+}
+
 .cal-filter-row:active {
   background: var(--surface);
 }

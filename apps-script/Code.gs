@@ -2,13 +2,16 @@
  * Agenda Nocturna · Calendario en Pareja — API de Google Apps Script
  *
  * El repositorio en GitHub es público, por lo que esta hoja y su URL quedan ocultas.
- * Ningún dato sale sin presentar la CLAVE_ACCESO configurada abajo.
+ * Ningún dato sale sin presentar la clave de acceso configurada abajo.
  *
  * Pasos de instalación (solo una vez):
  * 1. Abre tu hoja PER_App_Calendario_Pareja en Google Sheets.
  * 2. Ve a Extensiones → Apps Script.
  * 3. Borra el contenido de Código.gs y pega este archivo completo.
- * 4. Cambia el valor de CLAVE_ACCESO (línea 23) por una clave propia para ustedes dos.
+ * 4. Define tu clave (mínimo 12 caracteres, que nadie más conozca). Recomendado:
+ *    Configuración del proyecto (⚙) → Propiedades de la secuencia de comandos →
+ *    agrega la propiedad CLAVE_ACCESO con tu clave. Así la clave no queda escrita en el código.
+ *    Alternativa: escríbela en la constante CLAVE_ACCESO de abajo (NO la subas a GitHub).
  * 5. Guarda (Cmd+S / Ctrl+S).
  * 6. Haz clic en Implementar → Nueva implementación:
  *    - Tipo: Aplicación web
@@ -17,10 +20,23 @@
  * 7. Autoriza los permisos y copia la URL que termina en /exec.
  * 8. Abre la app web en tu iPhone, pega la URL /exec + tu clave, y comparte con tu pareja
  *    usando el Código QR o el código corto AG-... desde Ajustes / Sincronización.
+ *
+ * Al actualizar este archivo: Implementar → Administrar implementaciones → editar (lápiz) →
+ * Versión: «Nueva versión». Así se conserva la misma URL /exec.
  */
 
-// Cambia esta clave por la que ustedes elijan (debe coincidir con la que escribas al conectar la app):
-const CLAVE_ACCESO = 'pareja-2026';
+// Deja vacío si usas la propiedad CLAVE_ACCESO (recomendado). Nunca uses una clave de ejemplo.
+const CLAVE_ACCESO = '';
+
+// Claves de ejemplo publicadas en el repositorio: se rechazan siempre.
+const CLAVES_PROHIBIDAS = ['pareja-2026', 'cambia-esta-clave', 'clave', '1234', 'password'];
+const LONGITUD_MINIMA_CLAVE = 12;
+
+// Margen de tolerancia para relojes adelantados de los teléfonos.
+const MARGEN_RELOJ_MS = 2 * 60 * 1000;
+
+// Súbelo si cambian columnas o formatos para que la hoja se revise una vez.
+const ESQUEMA_VERSION = '3';
 
 const HOJAS = {
   eventos: 'Eventos',
@@ -35,10 +51,10 @@ const ESQUEMA = {
     'inicio_fecha', 'inicio_hora', 'fin_fecha', 'fin_hora',
     'repeticion', 'ubicacion', 'invitados', 'avisos', 'notas',
     'completado', 'completados_fechas', 'excepciones_fechas',
-    'creado_por', 'creado_en', 'actualizado_por', 'actualizado_en', 'borrado'
+    'creado_por', 'creado_en', 'actualizado_por', 'actualizado_en', 'borrado', 'servidor_en'
   ],
   Calendarios: [
-    'id', 'nombre', 'color', 'grupo', 'compartido', 'orden', 'actualizado_en', 'borrado'
+    'id', 'nombre', 'color', 'grupo', 'compartido', 'orden', 'actualizado_en', 'borrado', 'servidor_en'
   ],
   Cambios: [
     'id_cambio', 'fecha_hora', 'autor', 'accion', 'entidad_id', 'titulo', 'calendario_id', 'detalle_json'
@@ -67,16 +83,24 @@ const COLS_TEXTO_PLANO = {
   actualizado_en: true,
   fecha_hora: true,
   actualizado: true,
+  servidor_en: true,
   completados_fechas: true,
   excepciones_fechas: true
 };
 
 function obtenerClave_() {
+  let clave = '';
   try {
     const prop = PropertiesService.getScriptProperties().getProperty('CLAVE_ACCESO');
-    if (prop && String(prop).trim()) return String(prop).trim();
+    if (prop && String(prop).trim()) clave = String(prop).trim();
   } catch (_) {}
-  return String(CLAVE_ACCESO || '').trim();
+  if (!clave) clave = String(CLAVE_ACCESO || '').trim();
+  return clave;
+}
+
+function claveEsSegura_(clave) {
+  if (!clave || clave.length < LONGITUD_MINIMA_CLAVE) return false;
+  return CLAVES_PROHIBIDAS.indexOf(clave.toLowerCase()) === -1;
 }
 
 function json_(obj) {
@@ -90,19 +114,26 @@ function json_(obj) {
  */
 function inicializarHoja() {
   const ss = SpreadsheetApp.getActiveSpreadsheet();
-  asegurarEsquema_(ss);
+  asegurarEsquema_(ss, true);
   return 'Hoja lista para Agenda Nocturna';
 }
 
-function asegurarEsquema_(ss) {
+/**
+ * Revisa pestañas, encabezados y formato. Solo trabaja de verdad cuando cambia
+ * ESQUEMA_VERSION o falta alguna pestaña, para no gastar tiempo en cada petición.
+ */
+function asegurarEsquema_(ss, forzar) {
+  const props = PropertiesService.getDocumentProperties();
+  const faltaHoja = Object.keys(ESQUEMA).some(function (n) { return !ss.getSheetByName(n); });
+  if (!forzar && !faltaHoja && props.getProperty('esquema_version') === ESQUEMA_VERSION) return;
+
   Object.keys(ESQUEMA).forEach(function (nombre) {
     let sh = ss.getSheetByName(nombre);
     const cols = ESQUEMA[nombre];
     if (!sh) {
       sh = ss.insertSheet(nombre);
-      sh.getRange(1, 1, 1, cols.length).setValues([cols]).setFontWeight('bold');
-      sh.setFrozenRows(1);
-    } else if (sh.getLastRow() === 0) {
+    }
+    if (sh.getLastRow() === 0) {
       sh.getRange(1, 1, 1, cols.length).setValues([cols]).setFontWeight('bold');
       sh.setFrozenRows(1);
     } else {
@@ -117,10 +148,21 @@ function asegurarEsquema_(ss) {
       });
     }
 
+    // Formato de texto plano por columna completa (una sola vez) para que Sheets no convierta fechas ni horas
+    const encabezados = sh.getRange(1, 1, 1, sh.getLastColumn()).getValues()[0];
+    const filasMax = Math.max(1, sh.getMaxRows() - 1);
+    encabezados.forEach(function (c, j) {
+      if (COLS_TEXTO_PLANO[String(c || '').trim()]) {
+        sh.getRange(2, j + 1, filasMax, 1).setNumberFormat('@');
+      }
+    });
+
     if (nombre === HOJAS.calendarios && sh.getLastRow() < 2) {
       sh.getRange(2, 1, CALENDARIOS_BASE.length, CALENDARIOS_BASE[0].length).setValues(CALENDARIOS_BASE);
     }
   });
+
+  props.setProperty('esquema_version', ESQUEMA_VERSION);
 }
 
 function doGet() {
@@ -135,54 +177,95 @@ function doGet() {
 function doPost(e) {
   const lock = LockService.getScriptLock();
   try {
-    lock.waitLock(20000);
     const raw = (e && e.postData && e.postData.contents) || '{}';
     const cuerpo = JSON.parse(raw);
 
     const claveEsperada = obtenerClave_();
+    if (!claveEsSegura_(claveEsperada)) {
+      return json_({
+        ok: false,
+        error: 'Configura una clave propia de al menos ' + LONGITUD_MINIMA_CLAVE +
+          ' caracteres en Apps Script (propiedad CLAVE_ACCESO). La sincronización está bloqueada hasta entonces.'
+      });
+    }
     if (!cuerpo || String(cuerpo.clave || '').trim() !== claveEsperada) {
       return json_({ ok: false, error: 'Clave incorrecta' });
     }
-
-    const ss = SpreadsheetApp.getActiveSpreadsheet();
-    asegurarEsquema_(ss);
 
     const accion = cuerpo.accion || 'sync';
     if (accion === 'ping') {
       return json_({ ok: true, serverTime: new Date().toISOString() });
     }
 
+    lock.waitLock(25000);
+
+    const ss = SpreadsheetApp.getActiveSpreadsheet();
+    asegurarEsquema_(ss, false);
+
+    const inicioPeticion = new Date();
+    const ahoraIso = inicioPeticion.toISOString();
+    const limiteFuturo = new Date(inicioPeticion.getTime() + MARGEN_RELOJ_MS).toISOString();
+
     const ops = Array.isArray(cuerpo.ops) ? cuerpo.ops : [];
     const autorDefecto = String(cuerpo.autor || 'Pareja').slice(0, 40);
+    const desde = typeof cuerpo.desde === 'string' ? cuerpo.desde : '';
+
+    const tablas = {};
+    tablas[HOJAS.eventos] = cargarTabla_(ss, HOJAS.eventos, 'id');
+    tablas[HOJAS.calendarios] = cargarTabla_(ss, HOJAS.calendarios, 'id');
+
+    const cambios = [];
+    // IDs que este teléfono envió: se devuelven siempre, aunque el servidor haya rechazado
+    // el cambio por ser más viejo, para que el teléfono se corrija sin esperar una sincronización completa.
+    const tocados = {};
     let aplicados = 0;
+    let importados = 0;
 
     for (let i = 0; i < ops.length; i++) {
       const op = ops[i];
       if (!op || !op.hoja || !op.fila) continue;
-      if (op.hoja === HOJAS.eventos) {
-        if (upsertPorClave_(ss, HOJAS.eventos, 'id', op.fila, 'actualizado_en')) {
-          aplicados++;
-          registrarCambio_(ss, op, autorDefecto);
-        }
-      } else if (op.hoja === HOJAS.calendarios) {
-        if (upsertPorClave_(ss, HOJAS.calendarios, 'id', op.fila, 'actualizado_en')) {
-          aplicados++;
-          registrarCambio_(ss, op, autorDefecto);
-        }
-      } else if (op.hoja === HOJAS.ajustes) {
-        if (upsertPorClave_(ss, HOJAS.ajustes, 'clave', op.fila, 'actualizado')) {
-          aplicados++;
-        }
+      const tabla = tablas[op.hoja];
+      if (!tabla) continue;
+      const fila = op.fila;
+      if (fila.id) tocados[String(fila.id)] = true;
+
+      // El reloj del teléfono no puede adelantarse al del servidor: evita que un iPhone con
+      // la hora adelantada gane siempre los conflictos.
+      if (!fila.actualizado_en || String(fila.actualizado_en) > limiteFuturo) {
+        fila.actualizado_en = ahoraIso;
+      }
+
+      const aplicado = op.completa === false && Array.isArray(op.deltas)
+        ? aplicarDeltas_(tabla, fila, op.deltas, ahoraIso)
+        : upsertEnTabla_(tabla, fila, ahoraIso);
+
+      if (aplicado) {
+        aplicados++;
+        if (op.tipoCambio === 'importar') importados++;
+        else cambios.push(filaCambio_(op, autorDefecto));
       }
     }
+
+    if (importados) {
+      cambios.push(filaCambio_({
+        hoja: HOJAS.eventos,
+        tipoCambio: 'importar',
+        fila: { id: '', titulo: importados + ' eventos subidos desde un teléfono' }
+      }, autorDefecto));
+    }
+
+    guardarTabla_(tablas[HOJAS.eventos]);
+    guardarTabla_(tablas[HOJAS.calendarios]);
+    agregarCambios_(ss, cambios);
 
     return json_({
       ok: true,
       aplicados: aplicados,
       serverTime: new Date().toISOString(),
-      eventos: leerTabla_(ss, HOJAS.eventos),
-      calendarios: leerTabla_(ss, HOJAS.calendarios),
-      ajustes: leerTabla_(ss, HOJAS.ajustes),
+      cursor: ahoraIso,
+      parcial: !!desde,
+      eventos: filasComoObjetos_(tablas[HOJAS.eventos], desde, tocados),
+      calendarios: filasComoObjetos_(tablas[HOJAS.calendarios], ''),
       cambiosRecientes: leerUltimosCambios_(ss, 40)
     });
   } catch (err) {
@@ -206,17 +289,136 @@ function normalizarLectura_(col, v) {
   return v === null || v === undefined ? '' : v;
 }
 
-function leerTabla_(ss, nombre) {
+/**
+ * Lee una pestaña completa a memoria con una sola llamada.
+ */
+function cargarTabla_(ss, nombre, colClave) {
   const sh = ss.getSheetByName(nombre);
-  if (!sh) return [];
   const lastRow = sh.getLastRow();
   const lastCol = sh.getLastColumn();
-  if (lastRow < 2 || lastCol < 1) return [];
-  const datos = sh.getRange(1, 1, lastRow, lastCol).getValues();
-  const cols = datos[0].map(function (c) { return String(c || '').trim(); });
+  const cols = sh.getRange(1, 1, 1, lastCol).getValues()[0].map(function (c) { return String(c || '').trim(); });
+  const idx = {};
+  cols.forEach(function (c, i) { if (c) idx[c] = i; });
+  const filas = lastRow >= 2 ? sh.getRange(2, 1, lastRow - 1, lastCol).getValues() : [];
+  const porClave = {};
+  const cKey = idx[colClave];
+  for (let i = 0; i < filas.length; i++) {
+    const k = String(filas[i][cKey]);
+    if (k) porClave[k] = i;
+  }
+  return { sh: sh, nombre: nombre, cols: cols, idx: idx, filas: filas, porClave: porClave, colClave: colClave, modificadas: {}, totalOriginal: filas.length };
+}
+
+function valorCelda_(v) {
+  if (v === undefined || v === null) return '';
+  return typeof v === 'object' ? JSON.stringify(v) : v;
+}
+
+function upsertEnTabla_(tabla, objFila, ahoraIso) {
+  const valorClave = objFila[tabla.colClave];
+  if (valorClave === undefined || valorClave === null || String(valorClave) === '') return false;
+
+  const pos = tabla.porClave[String(valorClave)];
+  const iTs = tabla.idx.actualizado_en;
+
+  // Si ya existe, evita sobrescribir un registro más reciente con uno viejo en cola
+  if (pos !== undefined && iTs !== undefined) {
+    const actualTs = String(normalizarLectura_('actualizado_en', tabla.filas[pos][iTs]) || '');
+    if (actualTs && String(objFila.actualizado_en || '') < actualTs) {
+      return false;
+    }
+  }
+
+  const fila = tabla.cols.map(function (c) {
+    if (c === 'servidor_en') return ahoraIso;
+    return valorCelda_(objFila[c]);
+  });
+
+  if (pos !== undefined) {
+    tabla.filas[pos] = fila;
+    tabla.modificadas[pos] = true;
+  } else {
+    tabla.filas.push(fila);
+    tabla.porClave[String(valorClave)] = tabla.filas.length - 1;
+    tabla.modificadas[tabla.filas.length - 1] = true;
+  }
+  return true;
+}
+
+/**
+ * Aplica cambios puntuales (marcar/desmarcar una fecha como completada u omitida) sobre la fila
+ * actual del servidor, sin pisar lo que haya cambiado la otra persona.
+ */
+function aplicarDeltas_(tabla, objFila, deltas, ahoraIso) {
+  const pos = tabla.porClave[String(objFila[tabla.colClave] || '')];
+  if (pos === undefined) {
+    // La fila aún no existe en la hoja: se crea completa
+    return upsertEnTabla_(tabla, objFila, ahoraIso);
+  }
+  const fila = tabla.filas[pos];
+  const idx = tabla.idx;
+  let cambio = false;
+
+  deltas.forEach(function (d) {
+    if (!d || !d.campo || idx[d.campo] === undefined) return;
+    if (d.campo === 'completado' || d.campo === 'borrado') {
+      fila[idx[d.campo]] = d.marcar ? 'sí' : '';
+      cambio = true;
+      return;
+    }
+    if ((d.campo === 'completados_fechas' || d.campo === 'excepciones_fechas') && d.fecha) {
+      const actuales = String(fila[idx[d.campo]] || '').split(',').map(function (x) { return x.trim(); }).filter(Boolean);
+      const conj = {};
+      actuales.forEach(function (x) { conj[x] = true; });
+      if (d.marcar) conj[String(d.fecha)] = true;
+      else delete conj[String(d.fecha)];
+      fila[idx[d.campo]] = Object.keys(conj).sort().join(',');
+      cambio = true;
+    }
+  });
+
+  if (!cambio) return false;
+  if (idx.actualizado_por !== undefined && objFila.actualizado_por) fila[idx.actualizado_por] = objFila.actualizado_por;
+  if (idx.actualizado_en !== undefined) {
+    const actual = String(normalizarLectura_('actualizado_en', fila[idx.actualizado_en]) || '');
+    const nuevo = String(objFila.actualizado_en || ahoraIso);
+    fila[idx.actualizado_en] = nuevo > actual ? nuevo : actual;
+  }
+  if (idx.servidor_en !== undefined) fila[idx.servidor_en] = ahoraIso;
+  tabla.modificadas[pos] = true;
+  return true;
+}
+
+/**
+ * Escribe en la hoja solo lo que cambió: fila por fila si son pocas, o el bloque completo en una llamada.
+ */
+function guardarTabla_(tabla) {
+  const indices = Object.keys(tabla.modificadas).map(Number).sort(function (a, b) { return a - b; });
+  if (!indices.length) return;
+  const ancho = tabla.cols.length;
+  if (indices.length <= 8) {
+    indices.forEach(function (i) {
+      tabla.sh.getRange(i + 2, 1, 1, ancho).setValues([tabla.filas[i]]);
+    });
+  } else {
+    const desde = indices[0];
+    const bloque = tabla.filas.slice(desde);
+    tabla.sh.getRange(desde + 2, 1, bloque.length, ancho).setValues(bloque);
+  }
+}
+
+function filasComoObjetos_(tabla, desde, tocados) {
   const out = [];
-  for (let i = 1; i < datos.length; i++) {
-    const fila = datos[i];
+  const cols = tabla.cols;
+  const iSrv = tabla.idx.servidor_en;
+  const iKey = tabla.idx[tabla.colClave];
+  for (let i = 0; i < tabla.filas.length; i++) {
+    const fila = tabla.filas[i];
+    const forzada = tocados && tocados[String(fila[iKey])];
+    if (desde && iSrv !== undefined && !forzada) {
+      const srv = String(normalizarLectura_('servidor_en', fila[iSrv]) || '');
+      if (!srv || srv < desde) continue;
+    }
     let vacia = true;
     for (let k = 0; k < fila.length; k++) {
       if (fila[k] !== '' && fila[k] !== null) { vacia = false; break; }
@@ -253,87 +455,28 @@ function leerUltimosCambios_(ss, limite) {
   return out;
 }
 
-function mapaColumnas_(sh) {
-  const lastCol = sh.getLastColumn();
-  if (!lastCol) return { cols: [], idx: {} };
-  const cols = sh.getRange(1, 1, 1, lastCol).getValues()[0].map(function (c) { return String(c || '').trim(); });
-  const idx = {};
-  cols.forEach(function (c, i) { if (c) idx[c] = i; });
-  return { cols: cols, idx: idx };
-}
-
-function upsertPorClave_(ss, nombreHoja, colClave, objFila, colTs) {
-  const sh = ss.getSheetByName(nombreHoja);
-  if (!sh) return false;
-  const valorClave = objFila[colClave];
-  if (valorClave === undefined || valorClave === null || String(valorClave) === '') return false;
-
-  const mapa = mapaColumnas_(sh);
-  const cols = mapa.cols;
-  const idx = mapa.idx;
-  const cKey = idx[colClave];
-  if (cKey === undefined) return false;
-
-  const lastRow = sh.getLastRow();
-  let filaExistente = -1;
-  if (lastRow >= 2) {
-    const claves = sh.getRange(2, cKey + 1, lastRow - 1, 1).getValues();
-    for (let i = 0; i < claves.length; i++) {
-      if (String(claves[i][0]) === String(valorClave)) {
-        filaExistente = i + 2;
-        break;
-      }
-    }
-  }
-
-  // Si ya existe, evita sobrescribir un registro más reciente con uno viejo en cola
-  if (filaExistente > 0 && colTs && idx[colTs] !== undefined && objFila[colTs]) {
-    const actualRaw = sh.getRange(filaExistente, idx[colTs] + 1).getValue();
-    const actualTs = normalizarLectura_(colTs, actualRaw);
-    if (actualTs && String(objFila[colTs]) < String(actualTs)) {
-      return false;
-    }
-  }
-
-  const valores = cols.map(function (c) {
-    const v = objFila[c];
-    if (v === undefined || v === null) return '';
-    return typeof v === 'object' ? JSON.stringify(v) : v;
-  });
-
-  const destinoFila = filaExistente > 0 ? filaExistente : lastRow + 1;
-  const rango = sh.getRange(destinoFila, 1, 1, cols.length);
-
-  // Asegura formato de texto plano en fechas y horas para evitar conversiones automáticas de Sheets
-  cols.forEach(function (c, j) {
-    if (COLS_TEXTO_PLANO[c]) {
-      sh.getRange(destinoFila, j + 1).setNumberFormat('@');
-    }
-  });
-  rango.setValues([valores]);
-  return true;
-}
-
-function registrarCambio_(ss, op, autorDefecto) {
-  const sh = ss.getSheetByName(HOJAS.cambios);
-  if (!sh) return;
+function filaCambio_(op, autorDefecto) {
   const f = op.fila || {};
   const accion = op.tipoCambio || (String(f.borrado || '') === 'sí' ? 'eliminar' : 'guardar');
   const autor = String(f.actualizado_por || f.creado_por || autorDefecto || 'Pareja');
-  const idCambio = 'chg_' + new Date().getTime() + '_' + Math.floor(Math.random() * 10000);
-  const ahora = new Date().toISOString();
+  const idCambio = 'chg_' + new Date().getTime() + '_' + Math.floor(Math.random() * 100000);
   const titulo = String(f.titulo || f.nombre || '');
-  const calId = String(f.calendario_id || f.id || '');
+  const calId = String(f.calendario_id || (op.hoja === HOJAS.calendarios ? f.id : '') || '');
   const resumen = JSON.stringify({
     hoja: op.hoja,
     todo_el_dia: f.todo_el_dia || '',
     inicio: (f.inicio_fecha || '') + (f.inicio_hora ? ' ' + f.inicio_hora : ''),
-    completado: f.completado || ''
+    completado: f.completado || '',
+    deltas: op.deltas || undefined
   });
+  return [idCambio, new Date().toISOString(), autor, accion, String(f.id || ''), titulo, calId, resumen];
+}
 
+function agregarCambios_(ss, filas) {
+  if (!filas.length) return;
+  const sh = ss.getSheetByName(HOJAS.cambios);
+  if (!sh) return;
   const prox = sh.getLastRow() + 1;
-  sh.getRange(prox, 2).setNumberFormat('@');
-  sh.getRange(prox, 1, 1, 8).setValues([[
-    idCambio, ahora, autor, accion, String(f.id || ''), titulo, calId, resumen
-  ]]);
+  sh.getRange(prox, 2, filas.length, 1).setNumberFormat('@');
+  sh.getRange(prox, 1, filas.length, 8).setValues(filas);
 }

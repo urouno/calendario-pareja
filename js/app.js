@@ -23,6 +23,7 @@
     share: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M4 12v7a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-7"/><polyline points="16 6 12 2 8 6"/><line x1="12" y1="2" x2="12" y2="15"/></svg>',
     copy: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>',
     trash: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6M14 11v6M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"/></svg>',
+    pencil: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"/></svg>',
     bell: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg>'
   };
 
@@ -49,12 +50,14 @@
     nuevoCalAbierto: false,
     nuevoCalNombre: '',
     nuevoCalColor: '#F472B6',
+    calEdit: null,                     // { id, nombre, color } calendario en edición
     codigoPegado: ''
   };
 
-  let timerLineaRoja = null;
-  let timersAvisos = [];
+  let timerReloj = null;
+  let ultimoHoy = hoyInicial;
   let toastTimer = null;
+  const LS_AVISOS = 'agenda_pareja.avisos.v1';
 
   /* =========================================================================
      Utilidades Visuales
@@ -79,14 +82,22 @@
   }
 
   function varsColorCalendario(calId) {
-    const cal = obtenerCalendario(calId);
-    const hex = cal ? cal.color : '#FF6B8B';
+    const hex = obtenerCalendario(calId).color;
     return `--cal:${hex};--cal-bg:${hexARgba(hex, 0.18)};--cal-bd:${hexARgba(hex, 0.42)};`;
   }
 
+  // Calendario que este teléfono todavía no conoce (p. ej. lo creó la pareja y aún no sincroniza)
+  const CALENDARIO_DESCONOCIDO = { id: '', nombre: 'Otro calendario', color: '#8E8E93', compartido: '' };
+
+  /** Siempre devuelve un calendario con color hexadecimal válido. */
   function obtenerCalendario(calId) {
-    const lista = Store.calendariosActivos();
-    return lista.find(c => c.id === calId) || lista[0] || { id: 'novios', nombre: 'Novios', color: '#FF6B8B' };
+    const cal = Store.calendariosActivos().find(c => c.id === calId);
+    if (!cal) return Object.assign({}, CALENDARIO_DESCONOCIDO, { id: calId || '' });
+    return Object.assign({}, cal, { color: Store.colorSeguro(cal.color) });
+  }
+
+  function colorCal(c) {
+    return Store.colorSeguro(c && c.color);
   }
 
   function subtituloCompartido(cal) {
@@ -144,7 +155,7 @@
       }
     }
 
-    programarAvisosLocales();
+    revisarAvisosLocales();
   }
 
   function renderTopbar() {
@@ -237,7 +248,7 @@
     const mesHoy = parseInt(hoy.slice(5, 7), 10) - 1;
     const diaHoy = parseInt(hoy.slice(8, 10), 10);
 
-    const visibles = Store.calendariosVisiblesSet();
+    const visibles = Store.filtroVisibilidad();
     const instanciasAnio = D.expandirEventosEnRango(
       Store.S.eventos,
       visibles,
@@ -323,7 +334,7 @@
 
   function htmlVistaMes() {
     const modo = Store.P.modoMes || 'detallada';
-    const visibles = Store.calendariosVisiblesSet();
+    const visibles = Store.filtroVisibilidad();
 
     if (modo === 'lista') {
       return htmlMesLista(visibles);
@@ -397,10 +408,10 @@
     // Leyenda compacta de calendarios visibles en modo Apilada
     let leyendaHTML = '';
     if (modo === 'apilada') {
-      const calsVisibles = Store.calendariosActivos().filter(c => visibles.has(c.id));
+      const calsVisibles = Store.calendariosActivos().filter(c => visibles(c.id));
       leyendaHTML = `
         <div class="calendar-legend-strip">
-          ${calsVisibles.map(c => `<span class="legend-chip"><i style="background:${c.color}"></i>${esc(c.nombre)}</span>`).join('')}
+          ${calsVisibles.map(c => `<span class="legend-chip"><i style="background:${colorCal(c)}"></i>${esc(c.nombre)}</span>`).join('')}
         </div>
       `;
     }
@@ -489,12 +500,10 @@
   function htmlTarjetaEventoFila(ev, hoyStr) {
     const cal = obtenerCalendario(ev.calendarioId);
     const ahoraMin = D.ahoraMinutos();
-    const esAhora = ev.fecha === hoyStr && !ev.todoElDia && !ev.completado &&
-      ahoraMin >= D.hmAMinutos(ev.inicioHora) && ahoraMin < D.hmAMinutos(ev.finHora);
+    const esAhora = ev.fecha === hoyStr && !ev.todoElDia && !ev.completado && ev.tipo !== 'recordatorio' &&
+      ahoraMin >= ev.iniMinDia && ahoraMin < ev.finMinDia;
 
-    const textoHorario = ev.todoElDia
-      ? 'Todo el día'
-      : (ev.tipo === 'recordatorio' ? ev.inicioHora : `${ev.inicioHora} – ${ev.finHora}`);
+    const textoHorario = D.textoHorarioInstancia(ev);
 
     const subPartes = [cal.nombre];
     if (ev.ubicacion) subPartes.push(ev.ubicacion);
@@ -512,7 +521,7 @@
         <div class="agenda-row-right">
           ${esAhora ? '<span class="now-pill">Ahora</span>' : `<span class="agenda-time-tag">${esc(textoHorario)}</span>`}
           ${mostrarCheck ? `
-            <button type="button" class="check-circle ${ev.completado ? 'checked' : ''}" data-action="toggle-complete" data-event-id="${esc(ev.eventoId)}" data-date="${ev.fecha}" aria-label="Marcar completado">
+            <button type="button" class="check-circle ${ev.completado ? 'checked' : ''}" data-action="toggle-complete" data-event-id="${esc(ev.eventoId)}" data-date="${ev.fecha}" data-occ="${ev.fechaOcurrencia}" aria-label="Marcar completado">
               ${ev.completado ? ICONOS.check : ''}
             </button>
           ` : ''}
@@ -527,7 +536,7 @@
   function htmlVistaDia() {
     const hoy = D.hoyYmd();
     const lunesSemana = D.inicioSemanaLunes(UI.fechaSel);
-    const visibles = Store.calendariosVisiblesSet();
+    const visibles = Store.filtroVisibilidad();
 
     // Tira de la semana arriba (L M X J V S D)
     let tiraHTML = '';
@@ -594,7 +603,7 @@
           data-event-id="${esc(b.eventoId)}"
           data-date="${b.fecha}">
           <span class="time-block-title">${esc(b.titulo)}</span>
-          <span class="time-block-time">${esc(b.tipo === 'recordatorio' ? b.inicioHora : `${b.inicioHora} – ${b.finHora}`)}${!mostrarLoc && b.ubicacion && !esCompacto ? ' · ' + esc(b.ubicacion) : ''}</span>
+          <span class="time-block-time">${esc(D.textoHorarioInstancia(b))}${!mostrarLoc && b.ubicacion && !esCompacto ? ' · ' + esc(b.ubicacion) : ''}</span>
           ${mostrarLoc ? `<span class="time-block-loc">${iconoLoc.replace('<svg ', '<svg width="13" height="13" ')}<span>${esc(b.ubicacion)}</span></span>` : ''}
         </button>
       `;
@@ -631,26 +640,15 @@
     if (UI.fechaSel === hoy) {
       horaObjetivo = Math.max(0, Math.floor(D.ahoraMinutos() / 60) - 2);
     } else {
-      const visibles = Store.calendariosVisiblesSet();
-      const evs = D.expandirEventosEnRango(Store.S.eventos, visibles, UI.fechaSel, UI.fechaSel).filter(e => !e.todoElDia);
+      const evs = D.expandirEventosEnRango(Store.S.eventos, Store.filtroVisibilidad(), UI.fechaSel, UI.fechaSel).filter(e => !e.todoElDia);
       if (evs.length) {
-        horaObjetivo = Math.max(0, Math.floor(D.hmAMinutos(evs[0].inicioHora) / 60) - 1);
+        horaObjetivo = Math.max(0, Math.floor(evs[0].iniMinDia / 60) - 1);
       }
     }
     const row = document.getElementById(`hour-row-${horaObjetivo}`);
     if (row) {
       row.scrollIntoView({ behavior: 'smooth', block: 'start' });
     }
-  }
-
-  function actualizarPosicionLineaRoja() {
-    const el = document.getElementById('now-time-line');
-    if (!el) return;
-    if (UI.fechaSel !== D.hoyYmd()) {
-      renderTodo(false);
-      return;
-    }
-    el.style.top = `${Math.round((D.ahoraMinutos() / 60) * 64 * 10) / 10}px`;
   }
 
   /* =========================================================================
@@ -668,6 +666,7 @@
     UI.sheet = null;
     UI.form = null;
     UI.nuevoCalAbierto = false;
+    UI.calEdit = null;
     document.documentElement.classList.remove('modal-open');
     document.getElementById('sheet-backdrop').classList.remove('open');
     document.getElementById('sheet-panel').classList.remove('open');
@@ -855,7 +854,7 @@
         <div class="card-row">
           <span class="card-row-label">Calendario</span>
           <div class="row-select-wrap">
-            <span class="cal-dot-inline" style="background:${calSel.color}"></span>
+            <span class="cal-dot-inline" style="background:${colorCal(calSel)}"></span>
             <select id="form-calendario" aria-label="Calendario">
               ${cals.map(c => `<option value="${esc(c.id)}" ${f.calendario_id === c.id ? 'selected' : ''}>${esc(c.nombre)}${c.compartido ? ' (Compartido)' : ''}</option>`).join('')}
             </select>
@@ -921,8 +920,13 @@
     if (f.tipo === 'recordatorio') {
       f.fin_fecha = f.inicio_fecha;
       f.fin_hora = f.inicio_hora;
-    } else if (f.fin_fecha < f.inicio_fecha) {
-      f.fin_fecha = f.inicio_fecha;
+    } else {
+      if (f.fin_fecha < f.inicio_fecha) f.fin_fecha = f.inicio_fecha;
+      if (!f.todo_el_dia && f.fin_fecha === f.inicio_fecha &&
+          D.hmAMinutos(f.fin_hora) < D.hmAMinutos(f.inicio_hora)) {
+        mostrarToast('La hora de fin es anterior al inicio. Cambia la hora o la fecha de fin.');
+        return;
+      }
     }
 
     // Si el calendario estaba oculto, mostrarlo para que el usuario vea lo que acaba de crear
@@ -981,9 +985,7 @@
       }
     `;
 
-    const horarioStr = inst.todoElDia
-      ? 'Todo el día'
-      : (inst.tipo === 'recordatorio' ? inst.inicioHora : `${inst.inicioHora} – ${inst.finHora}`);
+    const horarioStr = D.textoRangoCompleto(inst);
 
     const linkUbicacion = urlDeUbicacion(inst.ubicacion);
     const esVideo = esLinkVideollamada(inst.ubicacion);
@@ -991,7 +993,7 @@
     body.innerHTML = `
       <div class="detail-hero" style="${varsColorCalendario(inst.calendarioId)}">
         <div class="detail-cal-tag">
-          <span class="cal-dot-inline" style="background:${cal.color}"></span>
+          <span class="cal-dot-inline" style="background:${colorCal(cal)}"></span>
           <span>${esc(cal.nombre)}</span>
         </div>
         <h3 class="detail-title">${esc(inst.titulo)}</h3>
@@ -1034,15 +1036,15 @@
       </div>
 
       ${!esAuto ? `
-        <button type="button" class="btn-block ${inst.completado ? '' : 'primary-white'}" data-action="toggle-complete-detail" data-event-id="${esc(inst.eventoId)}" data-date="${inst.fecha}">
+        <button type="button" class="btn-block ${inst.completado ? '' : 'primary-white'}" data-action="toggle-complete-detail" data-event-id="${esc(inst.eventoId)}" data-date="${inst.fecha}" data-occ="${inst.fechaOcurrencia}">
           ${ICONOS.check}
           <span>${inst.completado ? 'Marcar como pendiente' : (inst.calendarioId === 'finanzas' ? 'Marcar pago realizado' : 'Marcar como completado')}</span>
         </button>
 
         ${inst.esSerie ? `
           <div class="btn-row-2">
-            <button type="button" class="btn-block danger" data-action="delete-event" data-event-id="${esc(inst.eventoId)}" data-mode="solo_este" data-date="${inst.fecha}">
-              Solo este día
+            <button type="button" class="btn-block danger" data-action="delete-event" data-event-id="${esc(inst.eventoId)}" data-mode="solo_este" data-date="${inst.fecha}" data-occ="${inst.fechaOcurrencia}">
+              ${inst.finFecha > inst.fechaOcurrencia ? 'Solo esta vez' : 'Solo este día'}
             </button>
             <button type="button" class="btn-block danger" data-action="delete-event" data-event-id="${esc(inst.eventoId)}" data-mode="todos" data-date="${inst.fecha}">
               Toda la serie
@@ -1062,6 +1064,7 @@
   function pintarSheetCalendarios(header, body) {
     const cals = Store.calendariosActivos();
     const visibles = Store.calendariosVisiblesSet();
+    const edit = UI.calEdit;
     const mis = cals.filter(c => c.grupo !== 'compartidos');
     const otros = cals.filter(c => c.grupo === 'compartidos');
     const todosVisibles = visibles.size === cals.length;
@@ -1075,10 +1078,31 @@
     const renderFilaCal = c => {
       const activo = visibles.has(c.id);
       const sub = subtituloCompartido(c);
+      const color = colorCal(c);
+      if (edit && edit.id === c.id) {
+        const esBase = Store.esCalendarioBase(c.id);
+        return `
+          <div class="field-stack cal-edit-box">
+            <label for="edit-cal-name">Editar calendario</label>
+            <input type="text" id="edit-cal-name" class="field-input" value="${esc(edit.nombre)}" maxlength="40">
+            <div class="color-swatches">
+              ${PALETA_CALENDARIOS.map(col => `
+                <button type="button" class="color-swatch ${edit.color === col ? 'active' : ''}" style="background:${col}" data-action="pick-edit-cal-color" data-color="${col}" aria-label="Color ${col}"></button>
+              `).join('')}
+            </div>
+            <div class="btn-row-2" style="margin-top:6px">
+              <button type="button" class="btn-block" data-action="cancel-edit-cal">Cancelar</button>
+              <button type="button" class="btn-block primary-white" data-action="save-edit-cal">Guardar</button>
+            </div>
+            ${!esBase ? `<button type="button" class="btn-block danger" style="margin-top:6px" data-action="delete-cal" data-cal-id="${esc(c.id)}">${ICONOS.trash}<span>Eliminar calendario</span></button>` : ''}
+          </div>
+        `;
+      }
       return `
-        <button type="button" class="cal-filter-row" style="--cal:${c.color}" data-action="toggle-calendar" data-cal-id="${esc(c.id)}" role="checkbox" aria-checked="${activo}">
+        <div class="cal-filter-wrap">
+        <button type="button" class="cal-filter-row" style="--cal:${color}" data-action="toggle-calendar" data-cal-id="${esc(c.id)}" role="checkbox" aria-checked="${activo}">
           <div class="cal-filter-left">
-            <span class="cal-filter-dot" style="background:${c.color}"></span>
+            <span class="cal-filter-dot" style="background:${color}"></span>
             <div>
               <p class="cal-filter-name">${esc(c.nombre)}</p>
               ${sub ? `<p class="cal-filter-sub">${ICONOS.users.replace('<svg ', '<svg width="13" height="13" ')}<span>${esc(sub)}</span></p>` : ''}
@@ -1088,6 +1112,8 @@
             ${activo ? ICONOS.check : ''}
           </span>
         </button>
+        ${c.id !== 'festivos_mx' ? `<button type="button" class="icon-btn cal-edit-btn" data-action="edit-cal" data-cal-id="${esc(c.id)}" aria-label="Editar ${esc(c.nombre)}">${ICONOS.pencil}</button>` : '<span class="cal-edit-btn cal-edit-spacer" aria-hidden="true"></span>'}
+        </div>
       `;
     };
 
@@ -1164,7 +1190,12 @@
     const hasta = `${UI.anio + 1}-12-31`;
     const instancias = D.expandirEventosEnRango(Store.S.eventos, null, desde, hasta);
 
+    const vistos = new Set();
     const coincidencias = instancias.filter(it => {
+      // Un evento de varios días aparece una sola vez (en el día en que empieza)
+      const clave = `${it.eventoId}::${it.fechaOcurrencia}`;
+      if (vistos.has(clave)) return false;
+      vistos.add(clave);
       const cal = obtenerCalendario(it.calendarioId);
       const bolsa = D.normalizarTextoBusqueda(
         `${it.titulo} ${it.ubicacion} ${it.invitados} ${it.notas} ${cal.nombre}`
@@ -1184,7 +1215,7 @@
         <span class="agenda-color-bar"></span>
         <div class="agenda-row-main" role="button" tabindex="0" data-action="jump-search-result" data-event-id="${esc(ev.eventoId)}" data-date="${ev.fecha}">
           <p class="agenda-row-title">${esc(ev.titulo)}</p>
-          <p class="agenda-row-sub">${esc(D.formatearFechaCortaChip(ev.fecha))} · ${esc(ev.todoElDia ? 'Todo el día' : ev.inicioHora)} · ${esc(obtenerCalendario(ev.calendarioId).nombre)}</p>
+          <p class="agenda-row-sub">${esc(D.formatearFechaCortaChip(ev.fecha))} · ${esc(ev.todoElDiaEvento ? 'Todo el día' : ev.inicioHora)} · ${esc(obtenerCalendario(ev.calendarioId).nombre)}</p>
         </div>
       </div>
     `;
@@ -1269,7 +1300,8 @@
           <div class="qr-box">
             ${qrHTML ? `<div class="qr-svg-frame">${qrHTML}</div>` : ''}
             <p style="margin:0;font-size:13px;color:var(--text-soft);max-width:300px">
-              Escanea este QR con la cámara del otro iPhone o comparte el código de vinculación:
+              Escanea este QR con la cámara del otro iPhone o comparte el código de vinculación.
+              Contiene la clave de la agenda: trátalo como una contraseña y compártelo solo con tu pareja.
             </p>
             <div class="code-mono-box">${esc(codigoCorto)}</div>
             <div class="btn-row-2" style="width:100%">
@@ -1306,7 +1338,7 @@
           </div>
           <div class="field-stack">
             <label for="cfg-gas-key">Clave secreta (CLAVE_ACCESO en Code.gs)</label>
-            <input type="password" id="cfg-gas-key" class="field-input" placeholder="Ej. pareja-2026" value="${esc(Store.S.conn.clave)}" autocomplete="off">
+            <input type="password" id="cfg-gas-key" class="field-input" placeholder="Mínimo 12 caracteres" value="${esc(Store.S.conn.clave)}" autocomplete="off">
             <button type="button" class="btn-block primary-white" style="margin-top:8px" data-action="save-manual-conn">
               Guardar y probar conexión
             </button>
@@ -1322,7 +1354,9 @@
             <div>
               <p style="margin:0;font-size:14.5px">Notificaciones de eventos</p>
               <p style="margin:2px 0 0;font-size:12px;color:var(--muted)">
-                ${avisosSoportados ? 'Funcionan con la app instalada en Pantalla de Inicio (iOS 16.4+)' : 'Abre desde Pantalla de Inicio en iOS 16.4+ para activarlas'}
+                ${avisosSoportados
+                  ? 'Solo suenan mientras la app está abierta o en segundo plano reciente. Si la cierras, iOS no la deja avisar.'
+                  : 'Abre desde Pantalla de Inicio en iOS 16.4+ para activarlas'}
               </p>
             </div>
             <button type="button" class="ios-switch ${avisosActivos ? 'on' : ''}" role="switch" aria-checked="${avisosActivos}" data-action="toggle-local-notifications">
@@ -1354,32 +1388,62 @@
   /* =========================================================================
      Avisos Locales del Dispositivo
      ========================================================================= */
-  function programarAvisosLocales() {
-    timersAvisos.forEach(clearTimeout);
-    timersAvisos = [];
+  /**
+   * Revisa cada 30 s (y al volver a la app) qué avisos ya tocaban y los muestra una sola vez.
+   * Una web en iPhone no puede programar notificaciones con la app cerrada; esto cubre
+   * la app abierta, la vuelta tras una suspensión (hasta 15 min de atraso) y el cambio de día.
+   */
+  function revisarAvisosLocales() {
     if (!Store.P.avisosLocales || !('Notification' in global) || Notification.permission !== 'granted') return;
 
-    const hoy = D.hoyYmd();
-    const manana = D.sumarDias(hoy, 1);
-    const evs = D.expandirEventosEnRango(Store.S.eventos, Store.calendariosVisiblesSet(), hoy, manana);
+    let estado = null;
+    try { estado = JSON.parse(localStorage.getItem(LS_AVISOS) || 'null'); } catch (_) {}
+    estado = estado && typeof estado === 'object' ? estado : {};
+    const enviados = estado.enviados && typeof estado.enviados === 'object' ? estado.enviados : {};
+
     const ahoraMs = Date.now();
+    const desdeMs = Math.max(Number(estado.ultimaRevision) || ahoraMs - 60000, ahoraMs - 15 * 60000);
+    const hoy = D.hoyYmd();
+    // Incluye mañana y pasado para los avisos de «1 día antes»
+    const evs = D.expandirEventosEnRango(Store.S.eventos, Store.filtroVisibilidad(), D.sumarDias(hoy, -1), D.sumarDias(hoy, 2));
 
     evs.forEach(ev => {
       if (ev.completado || ev.avisos === 'sin' || ev.esFestivoAuto) return;
+      if (ev.fecha !== ev.fechaOcurrencia) return; // solo el día en que empieza
       const minAntes = parseInt(ev.avisos, 10);
       if (isNaN(minAntes)) return;
       const baseDt = D.parseYmd(ev.fecha);
-      const hm = ev.todoElDia ? 9 * 60 : D.hmAMinutos(ev.inicioHora || '09:00');
+      const hm = ev.todoElDiaEvento ? 9 * 60 : D.hmAMinutos(ev.inicioHora || '09:00');
       const eventoMs = new Date(baseDt.getFullYear(), baseDt.getMonth(), baseDt.getDate(), Math.floor(hm / 60), hm % 60, 0).getTime();
       const disparoMs = eventoMs - minAntes * 60000;
-      const espera = disparoMs - ahoraMs;
-
-      if (espera > 1000 && espera < 24 * 3600 * 1000) {
-        timersAvisos.push(setTimeout(() => {
-          dispararNotificacion(ev.titulo, `${ev.todoElDia ? 'Todo el día' : ev.inicioHora} · ${obtenerCalendario(ev.calendarioId).nombre}`);
-        }, espera));
+      const clave = `${ev.eventoId}::${ev.fechaOcurrencia}::${minAntes}`;
+      if (disparoMs > desdeMs && disparoMs <= ahoraMs && !enviados[clave]) {
+        enviados[clave] = ahoraMs;
+        dispararNotificacion(ev.titulo, `${ev.todoElDiaEvento ? 'Todo el día' : ev.inicioHora} · ${obtenerCalendario(ev.calendarioId).nombre}`);
       }
     });
+
+    // Limpia registros de hace más de 3 días
+    Object.keys(enviados).forEach(k => {
+      if (ahoraMs - enviados[k] > 3 * 86400000) delete enviados[k];
+    });
+    try {
+      localStorage.setItem(LS_AVISOS, JSON.stringify({ ultimaRevision: ahoraMs, enviados }));
+    } catch (_) {}
+  }
+
+  /** Cada 30 s: mueve la línea roja, detecta el cambio de día y revisa avisos. */
+  function tickReloj() {
+    const hoy = D.hoyYmd();
+    if (hoy !== ultimoHoy) {
+      ultimoHoy = hoy;
+      // Cambió el día (medianoche o la app volvió de una suspensión): redibujar el resaltado de «hoy»
+      renderTodo(false);
+    } else {
+      const el = document.getElementById('now-time-line');
+      if (el) el.style.top = `${Math.round((D.ahoraMinutos() / 60) * 64 * 10) / 10}px`;
+      revisarAvisosLocales();
+    }
   }
 
   async function dispararNotificacion(titulo, cuerpo) {
@@ -1439,6 +1503,26 @@
       UI.fechaSel = `${UI.anio}-${D.pad2(UI.mes + 1)}-01`;
     }
     renderTodo(false);
+  }
+
+  /**
+   * Pregunta qué hacer con los datos de este teléfono antes de vincular una hoja.
+   * Devuelve las opciones para Store.configurarConexion, o null si la persona cancela.
+   */
+  function confirmarVinculo(url) {
+    const v = Store.analizarVinculo(url);
+    if (v.tipo === 'misma') return {};
+    if (v.tipo === 'otra') {
+      const aviso = v.pendientes
+        ? `Esta es otra hoja. Hay ${v.pendientes} ${v.pendientes === 1 ? 'cambio' : 'cambios'} sin subir a la hoja anterior que se descartarán y la agenda se cargará desde la nueva hoja. ¿Continuar?`
+        : 'Esta es otra hoja: la agenda de este teléfono se reemplazará con la de la nueva hoja. ¿Continuar?';
+      return global.confirm(aviso) ? {} : null;
+    }
+    if (!v.locales) return { subirLocales: true };
+    const subir = global.confirm(`Tienes ${v.locales} ${v.locales === 1 ? 'evento creado' : 'eventos creados'} en este teléfono antes de vincular.\n\nAceptar: subirlos a la agenda compartida.\nCancelar: decidir si descartarlos.`);
+    if (subir) return { subirLocales: true };
+    if (global.confirm('¿Descartar esos eventos locales y usar solo lo que hay en la hoja?')) return { subirLocales: false };
+    return null;
   }
 
   async function manejarAccion(accion, el, ev) {
@@ -1532,11 +1616,11 @@
 
       case 'toggle-complete':
         ev.stopPropagation();
-        Store.alternarCompletadoInstancia(el.dataset.eventId, el.dataset.date);
+        Store.alternarCompletadoInstancia(el.dataset.eventId, el.dataset.occ || el.dataset.date);
         break;
 
       case 'toggle-complete-detail':
-        Store.alternarCompletadoInstancia(el.dataset.eventId, el.dataset.date);
+        Store.alternarCompletadoInstancia(el.dataset.eventId, el.dataset.occ || el.dataset.date);
         pintarSheet();
         break;
 
@@ -1547,7 +1631,7 @@
       }
 
       case 'delete-event':
-        Store.eliminarEvento(el.dataset.eventId, el.dataset.mode, el.dataset.date);
+        Store.eliminarEvento(el.dataset.eventId, el.dataset.mode, el.dataset.occ || el.dataset.date);
         cerrarSheet();
         renderTodo(false);
         mostrarToast('Eliminado de la agenda');
@@ -1569,8 +1653,63 @@
 
       case 'open-new-cal':
         UI.nuevoCalAbierto = true;
+        UI.calEdit = null;
         pintarSheet();
         break;
+
+      case 'edit-cal': {
+        const cal = Store.calendariosActivos().find(c => c.id === el.dataset.calId);
+        if (!cal) return;
+        UI.calEdit = { id: cal.id, nombre: cal.nombre, color: colorCal(cal) };
+        UI.nuevoCalAbierto = false;
+        pintarSheet();
+        break;
+      }
+
+      case 'pick-edit-cal-color': {
+        if (!UI.calEdit) return;
+        const n = document.getElementById('edit-cal-name');
+        if (n) UI.calEdit.nombre = n.value;
+        UI.calEdit.color = el.dataset.color || UI.calEdit.color;
+        pintarSheet();
+        break;
+      }
+
+      case 'cancel-edit-cal':
+        UI.calEdit = null;
+        pintarSheet();
+        break;
+
+      case 'save-edit-cal': {
+        if (!UI.calEdit) return;
+        const n = document.getElementById('edit-cal-name');
+        const nombre = n ? n.value.trim() : UI.calEdit.nombre;
+        if (!nombre) {
+          mostrarToast('Escribe el nombre del calendario');
+          return;
+        }
+        Store.agregarOEditarCalendario({ id: UI.calEdit.id, nombre, color: UI.calEdit.color });
+        UI.calEdit = null;
+        pintarSheet();
+        mostrarToast('Calendario actualizado');
+        break;
+      }
+
+      case 'delete-cal': {
+        const calId = el.dataset.calId;
+        const cal = Store.calendariosActivos().find(c => c.id === calId);
+        if (!cal) return;
+        const n = Store.contarEventosCalendario(calId);
+        const msg = n
+          ? `¿Eliminar «${cal.nombre}»? Sus ${n} ${n === 1 ? 'evento pasará' : 'eventos pasarán'} al calendario Novios.`
+          : `¿Eliminar «${cal.nombre}»?`;
+        if (!global.confirm(msg)) return;
+        Store.eliminarCalendario(calId);
+        UI.calEdit = null;
+        pintarSheet();
+        mostrarToast('Calendario eliminado');
+        break;
+      }
 
       case 'cancel-new-cal':
         UI.nuevoCalAbierto = false;
@@ -1653,8 +1792,10 @@
           mostrarToast('Ingresa la URL /exec y tu clave');
           return;
         }
+        const opcionesVinculo = confirmarVinculo(url);
+        if (!opcionesVinculo) return;
         mostrarToast('Probando conexión…');
-        const res = await Store.configurarConexion(url, clave);
+        const res = await Store.configurarConexion(url, clave, null, opcionesVinculo);
         pintarSheet();
         mostrarToast(res.ok ? 'Conectado y sincronizado' : (res.error || 'Error de conexión'));
         break;
@@ -1721,8 +1862,10 @@
           mostrarToast('Código AG-… no válido');
           return;
         }
+        const opcionesVinculo = confirmarVinculo(datos.url);
+        if (!opcionesVinculo) return;
         mostrarToast('Vinculando agenda compartida…');
-        const res = await Store.configurarConexion(datos.url, datos.clave, datos.perfilSugerido || Store.P.perfil);
+        const res = await Store.configurarConexion(datos.url, datos.clave, datos.perfilSugerido || Store.P.perfil, opcionesVinculo);
         UI.codigoPegado = '';
         pintarSheet();
         mostrarToast(res.ok ? '¡Agenda vinculada en pareja!' : (res.error || 'Error al vincular'));
@@ -1739,7 +1882,8 @@
           if (perm === 'granted') {
             Store.P.avisosLocales = true;
             Store.guardarPrefs();
-            programarAvisosLocales();
+            try { localStorage.removeItem(LS_AVISOS); } catch (_) {}
+            revisarAvisosLocales();
             mostrarToast('Avisos activados');
           } else {
             mostrarToast('Permiso de notificaciones denegado');
@@ -1747,7 +1891,6 @@
         } else {
           Store.P.avisosLocales = false;
           Store.guardarPrefs();
-          programarAvisosLocales();
         }
         pintarSheet();
         break;
@@ -1835,7 +1978,7 @@
     });
 
     // Gestos táctiles horizontales (Swipe para cambiar de año, mes o día)
-    let touchX0 = 0;
+    let touchX0 = null;
     let touchY0 = 0;
     const stage = document.getElementById('view-stage');
     if (stage) {
@@ -1846,10 +1989,10 @@
       }, { passive: true });
 
       stage.addEventListener('touchend', e => {
-        if (!touchX0 || UI.sheet) return;
+        if (touchX0 === null || UI.sheet) return;
         const dx = e.changedTouches[0].clientX - touchX0;
         const dy = e.changedTouches[0].clientY - touchY0;
-        touchX0 = 0;
+        touchX0 = null;
         if (Math.abs(dx) < 62 || Math.abs(dx) < Math.abs(dy) * 1.5) return;
 
         const dir = dx < 0 ? 1 : -1;
@@ -1880,8 +2023,10 @@
 
       if (dec) {
         abrirSheet({ tipo: 'sync' });
+        const opcionesVinculo = confirmarVinculo(dec.url);
+        if (!opcionesVinculo) return;
         mostrarToast('Conectando agenda compartida…');
-        const res = await Store.configurarConexion(dec.url, dec.clave, dec.perfilSugerido || Store.P.perfil);
+        const res = await Store.configurarConexion(dec.url, dec.clave, dec.perfilSugerido || Store.P.perfil, opcionesVinculo);
         pintarSheet();
         mostrarToast(res.ok ? '¡Agenda sincronizada!' : (res.error || 'Revisa la conexión'));
         return;
@@ -1890,9 +2035,6 @@
 
     // 2. Atajos de ícono de inicio (?vista=dia o ?accion=nuevo)
     const params = new URLSearchParams(global.location.search);
-    if (params.get('vista') === 'dia') {
-      UI.nivel = 'dia';
-    }
     if (params.get('accion') === 'nuevo') {
       try { global.history.replaceState(null, '', global.location.pathname); } catch (_) {}
       setTimeout(() => iniciarFormularioNuevo({ fecha: D.hoyYmd() }), 150);
@@ -1914,15 +2056,26 @@
       }
     });
 
+    // Atajo de ícono ?vista=dia: se aplica antes del primer dibujo
+    if (new URLSearchParams(global.location.search).get('vista') === 'dia') {
+      UI.nivel = 'dia';
+    }
     renderTodo(UI.nivel === 'dia');
     procesarParametrosIniciales();
+    // Abrir un enlace #vincular=… con la app ya abierta en la misma pestaña
+    global.addEventListener('hashchange', () => {
+      if ((global.location.hash || '').includes('vincular=')) procesarParametrosIniciales();
+    });
 
     if (Store.S.conn.url && Store.S.conn.clave) {
       Store.sincronizar(false, false);
     }
 
-    clearInterval(timerLineaRoja);
-    timerLineaRoja = setInterval(actualizarPosicionLineaRoja, 30000);
+    clearInterval(timerReloj);
+    timerReloj = setInterval(tickReloj, 30000);
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'visible') tickReloj();
+    });
 
     if ('serviceWorker' in navigator && (global.location.protocol === 'https:' || global.location.hostname === 'localhost')) {
       navigator.serviceWorker.register('./sw.js').catch(() => {});
