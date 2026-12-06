@@ -21,6 +21,8 @@ Aplicación web progresiva (PWA) minimalista en modo oscuro (**Agenda Nocturna**
 - **Calendarios por color con visibilidad independiente**:
   - *Novios*, *Arturo*, *Mariana*, *Finanzas y pagos*, *Cumpleaños*, *Días festivos de México* (precargados automáticamente) y *Recordatorios programados*.
   - Cada persona puede mostrar u ocultar calendarios con una palomita en su teléfono sin borrar nada.
+  - Los calendarios que no tienen eventos en el mes se pliegan en una sola fila («2 sin eventos en dic») para no estorbar.
+  - **Calendarios privados**: al editar un calendario (por ejemplo *Finanzas y pagos*) puedes elegir **Hacer privado (solo yo)** con una frase. Tu pareja deja de verlo, y su título, lugar, invitados y notas se cifran en tu teléfono (AES-GCM) antes de subir a la hoja: ahí solo se lee «🔒 Privado». Las fechas y horas siguen en claro para poder sincronizar. En otro teléfono tuyo la app te pide la frase para abrirlos.
 - **Eventos y Recordatorios completos**:
   - Título, inicio y fin, todo el día, repetición (diaria, L–V, semanal, quincenal 15/fin de mes, mensual, anual), ubicación o videollamada, invitados, calendario, avisos y notas.
 - **Base de datos privada fuera del repositorio público**:
@@ -49,6 +51,14 @@ Cuando cambie `Code.gs`, pégalo de nuevo y entra a **Implementar → Administra
 ### Actualización de propuestas, llegada y notas (esquema 4)
 
 Esta versión agrega las columnas `propuesta`, `propuesta_para`, `llegada` y `comentarios` a la pestaña `Eventos`. Pega el nuevo `Code.gs` y publica una **Nueva versión** como se indica arriba: la primera sincronización las crea solas. Mientras no actualices el Apps Script, la app funciona igual, pero las propuestas, la llegada y las notas no se guardan en la hoja y se borran en la siguiente sincronización.
+
+### Calendarios privados (esquema 5)
+
+Esta versión agrega la columna `cifrado` a `Eventos` y `privado_de` y `verificador` a `Calendarios`. **Actualiza el Apps Script antes de hacer privado un calendario**: si la hoja aún tiene la versión anterior, la app no te deja hacerlo (se perdería el contenido cifrado).
+
+- **Guarda tu frase** en tu gestor de contraseñas. Nadie puede recuperarla: sin ella, los eventos privados quedan ilegibles en la hoja.
+- La pestaña `Cambios` conserva el historial anterior con los títulos en claro. La app ya no se los manda a tu pareja, pero si quieres limpiarlo borra esas filas a mano en la hoja.
+- Las notas entre los dos y «¿Llegamos juntos?» no aparecen en eventos privados.
 
 ## Notas importantes
 

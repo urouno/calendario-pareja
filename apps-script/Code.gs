@@ -36,7 +36,7 @@ const LONGITUD_MINIMA_CLAVE = 12;
 const MARGEN_RELOJ_MS = 2 * 60 * 1000;
 
 // Súbelo si cambian columnas o formatos para que la hoja se revise una vez.
-const ESQUEMA_VERSION = '4';
+const ESQUEMA_VERSION = '5';
 
 const HOJAS = {
   eventos: 'Eventos',
@@ -52,10 +52,11 @@ const ESQUEMA = {
     'repeticion', 'ubicacion', 'invitados', 'avisos', 'notas',
     'completado', 'completados_fechas', 'excepciones_fechas',
     'creado_por', 'creado_en', 'actualizado_por', 'actualizado_en', 'borrado', 'servidor_en',
-    'propuesta', 'propuesta_para', 'llegada', 'comentarios'
+    'propuesta', 'propuesta_para', 'llegada', 'comentarios', 'cifrado'
   ],
   Calendarios: [
-    'id', 'nombre', 'color', 'grupo', 'compartido', 'orden', 'actualizado_en', 'borrado', 'servidor_en'
+    'id', 'nombre', 'color', 'grupo', 'compartido', 'orden', 'actualizado_en', 'borrado', 'servidor_en',
+    'privado_de', 'verificador'
   ],
   Cambios: [
     'id_cambio', 'fecha_hora', 'autor', 'accion', 'entidad_id', 'titulo', 'calendario_id', 'detalle_json'
@@ -259,6 +260,7 @@ function doPost(e) {
     guardarTabla_(tablas[HOJAS.calendarios]);
     agregarCambios_(ss, cambios);
 
+    const calendarios = filasComoObjetos_(tablas[HOJAS.calendarios], '');
     return json_({
       ok: true,
       aplicados: aplicados,
@@ -266,8 +268,8 @@ function doPost(e) {
       cursor: ahoraIso,
       parcial: !!desde,
       eventos: filasComoObjetos_(tablas[HOJAS.eventos], desde, tocados),
-      calendarios: filasComoObjetos_(tablas[HOJAS.calendarios], ''),
-      cambiosRecientes: leerUltimosCambios_(ss, 40)
+      calendarios: calendarios,
+      cambiosRecientes: ocultarCambiosPrivados_(leerUltimosCambios_(ss, 40), calendarios)
     });
   } catch (err) {
     return json_({ ok: false, error: String((err && err.message) || err) });
@@ -472,6 +474,23 @@ function leerUltimosCambios_(ss, limite) {
     out.push(obj);
   }
   return out;
+}
+
+/**
+ * El historial guarda el título en texto plano. Si el calendario es privado de alguien,
+ * los títulos se tapan antes de enviarlos para que no lleguen al teléfono de la pareja.
+ */
+function ocultarCambiosPrivados_(cambios, calendarios) {
+  const privados = {};
+  (calendarios || []).forEach(function (c) {
+    if (c && c.id && String(c.privado_de || '').trim()) privados[String(c.id)] = true;
+  });
+  return cambios.map(function (ch) {
+    if (privados[String(ch.calendario_id || '')] && String(ch.entidad_id || '') !== String(ch.calendario_id || '')) {
+      ch.titulo = '🔒 Privado';
+    }
+    return ch;
+  });
 }
 
 function filaCambio_(op, autorDefecto) {

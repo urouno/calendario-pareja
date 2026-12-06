@@ -18,6 +18,8 @@
     check: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M5 13l4 4L19 7"/></svg>',
     pin: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 21s-7-5.6-7-11a7 7 0 1 1 14 0c0 5.4-7 11-7 11z"/><circle cx="12" cy="10" r="2.5"/></svg>',
     video: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="6" width="14" height="12" rx="2.5"/><path d="M16 10l6-3v10l-6-3z"/></svg>',
+    lock: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>',
+    chevronDown: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6"/></svg>',
     users: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>',
     qr: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><path d="M14 14h3v3h-3zM20 14v3M14 20h7M20 20v0"/></svg>',
     share: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M4 12v7a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-7"/><polyline points="16 6 12 2 8 6"/><line x1="12" y1="2" x2="12" y2="15"/></svg>',
@@ -109,6 +111,7 @@
   }
 
   function subtituloCompartido(cal) {
+    if (Store.esPrivadoMio(cal.id)) return Store.estaBloqueado(cal.id) ? 'Privado · bloqueado en este teléfono' : 'Privado · solo tú lo ves';
     if (!cal.compartido) return '';
     const pareja = Store.P.perfil === 'Mariana' ? 'Arturo' : 'Mariana';
     if (cal.id === 'novios') return `Compartido con ${pareja}`;
@@ -205,7 +208,7 @@
 
   /** Expande eventos para pintar: las propuestas rechazadas no se muestran. */
   function expandirVista(filtro, desde, hasta) {
-    return D.expandirEventosEnRango(Store.S.eventos, filtro, desde, hasta)
+    return D.expandirEventosEnRango(Store.eventosVisibles(), filtro, desde, hasta)
       .filter(it => estadoPropuesta(it) !== 'rechazada');
   }
 
@@ -276,7 +279,7 @@
   }
 
   function propuestasActivas() {
-    return Store.S.eventos.filter(e => !e.borrado && e.propuesta && e.propuesta_para);
+    return Store.eventosVisibles().filter(e => !e.borrado && e.propuesta && e.propuesta_para);
   }
 
   function propuestasParaMi() {
@@ -312,8 +315,9 @@
         ${chip('arturo', obtenerCalendario('arturo').nombre, colorPersona('Arturo'))}
         ${chip('mariana', obtenerCalendario('mariana').nombre, colorPersona('Mariana'))}
         ${chip('juntos', 'Juntos', colorJuntos())}
+        ${!Store.esPrivadoDeOtro('finanzas') ? `
         ${chip('finanzas', 'Finanzas', obtenerCalendario('finanzas').color)}
-        <button type="button" class="foco-chip foco-pagos" data-action="open-finanzas" aria-label="Pagos del mes">${ICONOS.card}<span>Pagos</span></button>
+        <button type="button" class="foco-chip foco-pagos" data-action="open-finanzas" aria-label="Pagos del mes">${ICONOS.card}<span>Pagos</span></button>` : ''}
       </div>`;
   }
 
@@ -490,7 +494,7 @@
 
     const visibles = Store.filtroVisibilidad();
     const instanciasAnio = D.expandirEventosEnRango(
-      Store.S.eventos,
+      Store.eventosVisibles(),
       visibles,
       `${UI.anio}-01-01`,
       `${UI.anio}-12-31`
@@ -1067,7 +1071,7 @@
     if (UI.fechaSel === hoy) {
       horaObjetivo = Math.max(0, Math.floor(D.ahoraMinutos() / 60) - 2);
     } else {
-      const evs = D.expandirEventosEnRango(Store.S.eventos, Store.filtroVisibilidad(), UI.fechaSel, UI.fechaSel).filter(e => !e.todoElDia);
+      const evs = D.expandirEventosEnRango(Store.eventosVisibles(), Store.filtroVisibilidad(), UI.fechaSel, UI.fechaSel).filter(e => !e.todoElDia);
       if (evs.length) {
         horaObjetivo = Math.max(0, Math.floor(evs[0].iniMinDia / 60) - 1);
       }
@@ -1515,7 +1519,7 @@
   /* --- 2. Detalle de Evento / Recordatorio --- */
   function pintarSheetDetalle(header, body) {
     const { eventoId, fecha } = UI.sheet;
-    const instancias = D.expandirEventosEnRango(Store.S.eventos, null, fecha, fecha);
+    const instancias = D.expandirEventosEnRango(Store.eventosVisibles(), null, fecha, fecha);
     const inst = instancias.find(x => x.eventoId === eventoId) || null;
 
     if (!inst) {
@@ -1525,11 +1529,13 @@
 
     const cal = obtenerCalendario(inst.calendarioId);
     const esAuto = inst.esFestivoAuto;
+    const esPrivado = Store.esPrivadoMio(inst.calendarioId);
+    const bloqueado = Store.estaBloqueado(inst.calendarioId);
 
     header.innerHTML = `
       <button type="button" class="sheet-btn-cancel" data-action="close-sheet">Cerrar</button>
       <h2 class="sheet-header-title" id="sheet-title">${inst.tipo === 'recordatorio' ? 'Recordatorio' : 'Detalle'}</h2>
-      ${!esAuto
+      ${!esAuto && !bloqueado
         ? `<button type="button" class="sheet-btn-primary" data-action="edit-from-detail" data-event-id="${esc(inst.eventoId)}">Editar</button>`
         : '<span style="min-width:68px"></span>'
       }
@@ -1549,6 +1555,7 @@
         <h3 class="detail-title">${esc(inst.titulo)}</h3>
         <p class="detail-meta tabular">${esc(D.formatearFechaLarga(inst.fecha))} · ${esc(horarioStr)}</p>
         ${inst.esSerie ? `<p class="cal-filter-sub">Se repite: ${esc(D.textoRepeticion(inst.repeticion))}</p>` : ''}
+        ${esPrivado ? `<p class="private-note">${ICONOS.lock}<span>${bloqueado ? 'Bloqueado: escribe tu frase en Calendarios para leerlo.' : `Privado: ${esc(perfilPareja())} no lo ve y en la hoja va cifrado.`}</span></p>` : ''}
         ${!esAuto && duenoInstancia(inst) === 'ambos' ? `
           <div class="who-row">
             ${PERSONAS.map(p => `<span class="who-chip">${htmlAvatar(p, 26)}<span><b>${esc(p)}</b><small>${esc(estadoPersonaEnEvento(inst, p))}</small></span></span>`).join('')}
@@ -1556,8 +1563,8 @@
       </div>
 
       ${!esAuto ? htmlBloquePropuesta(inst) : ''}
-      ${!esAuto && duenoInstancia(inst) === 'ambos' && inst.tipo !== 'recordatorio' && !inst.todoElDiaEvento ? htmlBloqueLlegada(inst) : ''}
-      ${!esAuto ? htmlBloqueComentarios(inst) : ''}
+      ${!esAuto && !esPrivado && duenoInstancia(inst) === 'ambos' && inst.tipo !== 'recordatorio' && !inst.todoElDiaEvento ? htmlBloqueLlegada(inst) : ''}
+      ${!esAuto && !esPrivado ? htmlBloqueComentarios(inst) : ''}
 
       <div class="card-group">
         ${inst.ubicacion ? `
@@ -1710,6 +1717,39 @@
       </section>`;
   }
 
+  /** Sección «Privado (solo yo)» dentro de la edición de un calendario. */
+  function htmlPrivacidadCal(c, edit) {
+    if (!Store.puedeSerPrivado(c.id)) return '';
+    const pareja = perfilPareja();
+    if (Store.esPrivadoMio(c.id)) {
+      if (Store.estaBloqueado(c.id)) return '';
+      return `
+        <div class="priv-box is-on">
+          <p class="priv-title">${ICONOS.lock}<span>Privado · solo tú lo ves</span></p>
+          <p class="priv-sub">${esc(pareja)} no ve este calendario. En la hoja de Google sus títulos, lugares y notas van cifrados con tu frase.</p>
+          <button type="button" class="btn-block" data-action="cal-make-shared" data-cal-id="${esc(c.id)}">Volver a compartir con ${esc(pareja)}</button>
+        </div>`;
+    }
+    if (!Store.cifradoDisponible()) return '';
+    if (!edit.privAbierto) {
+      return `<button type="button" class="btn-block" data-action="cal-priv-open">${ICONOS.lock}<span>Hacer privado (solo yo)</span></button>`;
+    }
+    return `
+      <div class="priv-box">
+        <p class="priv-title">${ICONOS.lock}<span>Hacer privado</span></p>
+        <p class="priv-sub">${esc(pareja)} dejará de ver este calendario y sus eventos. Elige una frase: con ella se cifran en tu teléfono antes de subir a la hoja. Si cambias de teléfono te la pediremos.</p>
+        <label class="visually-hidden" for="priv-pass">Frase</label>
+        <input type="password" id="priv-pass" class="field-input" autocomplete="new-password" placeholder="Frase (mínimo 8 caracteres)">
+        <label class="visually-hidden" for="priv-pass2">Repite la frase</label>
+        <input type="password" id="priv-pass2" class="field-input" autocomplete="new-password" placeholder="Repite la frase">
+        <p class="priv-warn">Guárdala en tu gestor de contraseñas: si la olvidas, nadie puede leer estos eventos desde la hoja.</p>
+        <div class="btn-row-2">
+          <button type="button" class="btn-block" data-action="cal-priv-close">Cancelar</button>
+          <button type="button" class="btn-block primary-white" data-action="cal-make-private" data-cal-id="${esc(c.id)}">Hacer privado</button>
+        </div>
+      </div>`;
+  }
+
   /* --- 3. Calendarios y Filtros (con palomitas por color) --- */
   function pintarSheetCalendarios(header, body) {
     const cals = Store.calendariosActivos();
@@ -1770,6 +1810,7 @@
               <button type="button" class="btn-block" data-action="cancel-edit-cal">Cancelar</button>
               <button type="button" class="btn-block primary-white" data-action="save-edit-cal">Guardar</button>
             </div>
+            ${htmlPrivacidadCal(c, edit)}
             ${!esBase ? `<button type="button" class="btn-block danger" style="margin-top:6px" data-action="delete-cal" data-cal-id="${esc(c.id)}">${ICONOS.trash}<span>Eliminar calendario</span></button>` : ''}
           </div>
         `;
@@ -1781,7 +1822,7 @@
             <span class="cal-filter-dot" style="background:${color}"></span>
             <div>
               <p class="cal-filter-name">${esc(c.nombre)}</p>
-              ${sub ? `<p class="cal-filter-sub">${ICONOS.users.replace('<svg ', '<svg width="13" height="13" ')}<span>${esc(sub)}</span></p>` : ''}
+              ${sub ? `<p class="cal-filter-sub ${Store.esPrivadoMio(c.id) ? 'is-private' : ''}">${(Store.esPrivadoMio(c.id) ? ICONOS.lock : ICONOS.users).replace('<svg ', '<svg width="13" height="13" ')}<span>${esc(sub)}</span></p>` : ''}
             </div>
           </div>
           <span class="cal-count tabular">${conteo.get(c.id) ? `${conteo.get(c.id)} en ${mesCorto}` : ''}</span>
@@ -1794,15 +1835,47 @@
       `;
     };
 
+    // Calendarios sin eventos este mes (fuera de los de la pareja) se pliegan en una fila
+    const plegados = Store.P.calsPlegados !== false;
+    const esRaro = c => ['novios', 'arturo', 'mariana'].indexOf(c.id) < 0 && !conteo.get(c.id) &&
+      !(edit && edit.id === c.id) && !Store.estaBloqueado(c.id);
+    const renderGrupo = g => {
+      const raros = g.cals.filter(esRaro);
+      if (raros.length < 2) return g.cals.map(renderFilaCal).join('');
+      const frecuentes = g.cals.filter(c => !esRaro(c));
+      const ocultosRaros = raros.filter(c => !visibles.has(c.id)).length;
+      return `
+        ${frecuentes.map(renderFilaCal).join('')}
+        <button type="button" class="cal-fold-row ${plegados ? '' : 'open'}" data-action="toggle-cal-fold" aria-expanded="${!plegados}">
+          <span class="cal-fold-dots">${raros.slice(0, 4).map(c => `<i style="background:${colorCal(c)}"></i>`).join('')}</span>
+          <span class="cal-fold-text"><b>${raros.length} sin eventos en ${esc(mesCorto)}</b><small>${esc(raros.map(c => c.nombre).join(' · '))}${ocultosRaros ? ` · ${ocultosRaros} ${ocultosRaros === 1 ? 'oculto' : 'ocultos'}` : ''}</small></span>
+          <span class="cal-fold-chevron">${ICONOS.chevronDown}</span>
+        </button>
+        ${plegados ? '' : raros.map(renderFilaCal).join('')}`;
+    };
+
+    const bloqueados = cals.filter(c => Store.estaBloqueado(c.id));
+    const bannerBloqueo = bloqueados.map(c => `
+      <div class="unlock-card" style="--cal:${colorCal(c)}">
+        <p class="unlock-title">${ICONOS.lock}<span>«${esc(c.nombre)}» es privado y está bloqueado aquí</span></p>
+        <p class="unlock-sub">Escribe la frase que usaste al hacerlo privado para leer sus eventos en este teléfono.</p>
+        <div class="unlock-row">
+          <label class="visually-hidden" for="unlock-pass-${esc(c.id)}">Frase de ${esc(c.nombre)}</label>
+          <input type="password" id="unlock-pass-${esc(c.id)}" class="field-input" autocomplete="current-password" placeholder="Tu frase">
+          <button type="button" class="btn-block primary-white" data-action="cal-unlock" data-cal-id="${esc(c.id)}">Abrir</button>
+        </div>
+      </div>`).join('');
+
     body.innerHTML = `
       ${bannerRed}
+      ${bannerBloqueo}
       ${grupos.map(g => `
         <section>
           <p class="section-caption cal-group-caption">${g.icono}<span>${esc(g.titulo)}</span></p>
-          <div class="card-group">${g.cals.map(renderFilaCal).join('')}</div>
+          <div class="card-group">${renderGrupo(g)}</div>
         </section>`).join('')}
 
-      <button type="button" class="btn-block" data-action="open-finanzas">${ICONOS.card}<span>Ver pagos del mes</span></button>
+      ${cals.some(c => c.id === 'finanzas') ? `<button type="button" class="btn-block" data-action="open-finanzas">${ICONOS.card}<span>Ver pagos del mes</span></button>` : ''}
 
       <div style="display:flex;align-items:center;justify-content:space-between;padding:0 4px;">
         <span class="tabular" style="font-size:13px;color:var(--muted)">
@@ -1864,7 +1937,7 @@
 
     const desde = `${UI.anio - 1}-01-01`;
     const hasta = `${UI.anio + 1}-12-31`;
-    const instancias = D.expandirEventosEnRango(Store.S.eventos, null, desde, hasta);
+    const instancias = D.expandirEventosEnRango(Store.eventosVisibles(), null, desde, hasta);
 
     const vistos = new Set();
     const coincidencias = instancias.filter(it => {
@@ -2018,7 +2091,7 @@
     header.innerHTML = `
       <button type="button" class="sheet-btn-cancel" data-action="close-sheet">Cerrar</button>
       <h2 class="sheet-header-title" id="sheet-title">Finanzas</h2>
-      <span style="min-width:68px"></span>
+      ${Store.esPrivadoMio('finanzas') ? `<span class="private-chip">${ICONOS.lock}<span>Solo tú</span></span>` : '<span style="min-width:68px"></span>'}
     `;
 
     const fila = it => {
@@ -2197,11 +2270,11 @@
         </div>
       </section>
 
-      ${Store.S.cambiosRecientes && Store.S.cambiosRecientes.length ? `
+      ${Store.cambiosVisibles().length ? `
         <section>
           <p class="section-caption">Últimos cambios registrados en Google Sheets</p>
           <div class="card-group">
-            ${Store.S.cambiosRecientes.slice(0, 8).map(ch => `
+            ${Store.cambiosVisibles().slice(0, 8).map(ch => `
               <div class="card-row">
                 <div style="min-width:0">
                   <p style="margin:0;font-size:13.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(ch.titulo || ch.entidad_id)}</p>
@@ -2510,6 +2583,64 @@
         UI.calEdit = null;
         pintarSheet();
         break;
+
+      case 'toggle-cal-fold':
+        Store.fijarPlegados(Store.P.calsPlegados === false);
+        pintarSheet();
+        break;
+
+      case 'cal-priv-open':
+      case 'cal-priv-close': {
+        if (!UI.calEdit) return;
+        const n = document.getElementById('edit-cal-name');
+        if (n) UI.calEdit.nombre = n.value;
+        UI.calEdit.privAbierto = accion === 'cal-priv-open';
+        pintarSheet();
+        break;
+      }
+
+      case 'cal-make-private': {
+        const calId = el.dataset.calId;
+        const f1 = (document.getElementById('priv-pass') || {}).value || '';
+        const f2 = (document.getElementById('priv-pass2') || {}).value || '';
+        if (f1.length < 8) { mostrarToast('La frase debe tener al menos 8 caracteres'); return; }
+        if (f1 !== f2) { mostrarToast('Las frases no coinciden'); return; }
+        el.disabled = true;
+        Store.hacerPrivado(calId, f1).then(r => {
+          if (!r.ok) { el.disabled = false; mostrarToast(r.error); return; }
+          UI.calEdit = null;
+          pintarSheet();
+          mostrarToast(`Listo: solo tú ves «${obtenerCalendario(calId).nombre}»`);
+        });
+        break;
+      }
+
+      case 'cal-make-shared': {
+        const calId = el.dataset.calId;
+        const nombre = obtenerCalendario(calId).nombre;
+        if (!global.confirm(`¿Volver a compartir «${nombre}» con ${perfilPareja()}? Sus eventos se subirán sin cifrar.`)) return;
+        const r = Store.quitarPrivado(calId);
+        if (!r.ok) { mostrarToast(r.error); return; }
+        UI.calEdit = null;
+        pintarSheet();
+        mostrarToast(`«${nombre}» vuelve a ser compartido`);
+        break;
+      }
+
+      case 'cal-unlock': {
+        const calId = el.dataset.calId;
+        const inp = document.getElementById(`unlock-pass-${calId}`);
+        const frase = inp ? inp.value : '';
+        if (!frase) { mostrarToast('Escribe tu frase'); return; }
+        el.disabled = true;
+        Store.desbloquearPrivado(calId, frase).then(r => {
+          el.disabled = false;
+          if (!r.ok) { mostrarToast(r.error); return; }
+          pintarSheet();
+          mostrarToast('Calendario abierto en este teléfono');
+        });
+        break;
+      }
 
       case 'save-edit-cal': {
         if (!UI.calEdit) return;
@@ -3022,6 +3153,11 @@
     registrarEventosDOM();
     global.addEventListener('resize', medirTopbar);
 
+    // Una sincronización de fondo no debe borrar lo que se está escribiendo (nota, nombre, frase)
+    const escribiendoEnSheet = () => {
+      const ae = document.activeElement;
+      return !!(ae && ae.closest && ae.closest('#sheet-body') && /^(INPUT|TEXTAREA)$/.test(ae.tagName) && ae.type !== 'checkbox');
+    };
     Store.suscribir(motivo => {
       if (motivo === 'sync-status') {
         renderTopbar();
@@ -3029,7 +3165,7 @@
       } else {
         renderTodo(false);
         if (UI.sheet && ['calendarios', 'detalle', 'sync', 'bandeja', 'finanzas'].indexOf(UI.sheet.tipo) >= 0 &&
-            !(document.activeElement && document.activeElement.id === 'note-input')) {
+            !escribiendoEnSheet()) {
           pintarSheet();
         }
       }

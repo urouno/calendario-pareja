@@ -62,6 +62,158 @@
       .sort((a, b) => (a.en < b.en ? -1 : a.en > b.en ? 1 : 0));
   }
 
+  /* ================= Calendarios privados (cifrados en el teléfono) =================
+   * Un calendario privado sube sus eventos cifrados con AES-GCM. La llave se deriva de una
+   * frase que solo conoce su dueño (PBKDF2), así que ni la hoja ni la pareja leen el contenido.
+   * Fechas y horas siguen en claro para poder sincronizar; título, lugar, invitados y notas no.
+   */
+  const TITULO_PRIVADO = '🔒 Privado';
+  const CAMPOS_CIFRADOS = ['titulo', 'ubicacion', 'invitados', 'notas'];
+  const MARCA_VERIFICADOR = 'agenda-pareja:frase-ok';
+  const ITERACIONES_PBKDF2 = 150000;
+  const PERSONAS_VALIDAS = ['Arturo', 'Mariana'];
+  const llavesCache = new Map();
+
+  function cifradoDisponible() {
+    return !!(global.crypto && global.crypto.subtle && global.TextEncoder);
+  }
+
+  function aB64(buf) {
+    const bytes = new Uint8Array(buf);
+    let bin = '';
+    for (let i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]);
+    return btoa(bin);
+  }
+
+  function deB64(txt) {
+    const bin = atob(txt);
+    const out = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+    return out;
+  }
+
+  function derivarLlave(frase, calId) {
+    const enc = new TextEncoder();
+    return global.crypto.subtle.importKey('raw', enc.encode(frase), 'PBKDF2', false, ['deriveKey'])
+      .then(base => global.crypto.subtle.deriveKey(
+        { name: 'PBKDF2', salt: enc.encode('agenda-pareja:' + calId), iterations: ITERACIONES_PBKDF2, hash: 'SHA-256' },
+        base,
+        { name: 'AES-GCM', length: 256 },
+        false,
+        ['encrypt', 'decrypt']
+      ));
+  }
+
+  function llaveConFrase(calId, frase) {
+    const k = calId + '\n' + frase;
+    if (!llavesCache.has(k)) {
+      const p = derivarLlave(frase, calId);
+      p.catch(() => llavesCache.delete(k));
+      llavesCache.set(k, p);
+    }
+    return llavesCache.get(k);
+  }
+
+  function fraseDe(calId) {
+    return (P.frasesPrivadas && P.frasesPrivadas[calId]) || '';
+  }
+
+  async function cifrarTexto(llave, texto) {
+    const iv = global.crypto.getRandomValues(new Uint8Array(12));
+    const ct = await global.crypto.subtle.encrypt({ name: 'AES-GCM', iv }, llave, new TextEncoder().encode(texto));
+    return 'v1:' + aB64(iv) + ':' + aB64(ct);
+  }
+
+  async function descifrarTexto(llave, cifrado) {
+    const partes = String(cifrado || '').split(':');
+    if (partes.length !== 3 || partes[0] !== 'v1') throw new Error('Formato cifrado desconocido');
+    const claro = await global.crypto.subtle.decrypt({ name: 'AES-GCM', iv: deB64(partes[1]) }, llave, deB64(partes[2]));
+    return new TextDecoder().decode(claro);
+  }
+
+  function calendarioPorId(calId) {
+    return S.calendarios.find(c => c.id === calId) || null;
+  }
+
+  /** Dueño del calendario si es privado ('Arturo' | 'Mariana'), o ''. */
+  function duenoPrivado(calId) {
+    const c = calendarioPorId(calId);
+    return c && !c.borrado && c.privado_de ? c.privado_de : '';
+  }
+
+  function esPrivadoDeOtro(calId) {
+    const d = duenoPrivado(calId);
+    return !!d && d !== (P.perfil || '');
+  }
+
+  function esPrivadoMio(calId) {
+    const d = duenoPrivado(calId);
+    return !!d && d === (P.perfil || '');
+  }
+
+  /** Privado mío pero este teléfono aún no tiene la frase para leerlo. */
+  function estaBloqueado(calId) {
+    return esPrivadoMio(calId) && !fraseDe(calId);
+  }
+
+  /**
+   * Por qué una operación no puede subirse todavía: sin frase en este teléfono, o con una
+   * hoja cuyo Apps Script aún no guarda la columna `cifrado` (se perderían los datos).
+   */
+  function motivoBloqueoOp(o) {
+    if (!o || o.hoja !== 'Eventos' || !o.fila || !esPrivadoMio(o.fila.calendario_id)) return '';
+    if (!cifradoDisponible()) return 'sin-cripto';
+    if (!fraseDe(o.fila.calendario_id)) return 'sin-frase';
+    if (S.conn.url && S.servidorV5 === false) return 'script-viejo';
+    return '';
+  }
+
+  async function prepararFilaParaEnvio(o) {
+    const fila = Object.assign({}, o.fila);
+    if (o.hoja !== 'Eventos') return fila;
+    if (!esPrivadoMio(fila.calendario_id)) {
+      fila.cifrado = '';
+      return fila;
+    }
+    fila.comentarios = '';
+    fila.llegada = '';
+    // Un evento que este teléfono no pudo abrir conserva su contenido cifrado tal cual
+    const loc = S.eventos.find(e => e.id === fila.id);
+    if (fila.titulo === TITULO_PRIVADO && loc && loc.cifrado) {
+      fila.cifrado = loc.cifrado;
+      return fila;
+    }
+    const llave = await llaveConFrase(fila.calendario_id, fraseDe(fila.calendario_id));
+    const datos = {};
+    CAMPOS_CIFRADOS.forEach(k => { datos[k] = fila[k] || ''; });
+    fila.cifrado = await cifrarTexto(llave, JSON.stringify(datos));
+    fila.titulo = TITULO_PRIVADO;
+    fila.ubicacion = '';
+    fila.invitados = '';
+    fila.notas = '';
+    fila.comentarios = '';
+    fila.llegada = '';
+    return fila;
+  }
+
+  /** Abre con mi frase los eventos cifrados que llegan de la hoja; el resto se queda igual. */
+  async function descifrarEventos(lista) {
+    if (!cifradoDisponible()) return;
+    for (let i = 0; i < lista.length; i++) {
+      const ev = lista[i];
+      if (!ev || !ev.cifrado) continue;
+      const frase = fraseDe(String(ev.calendario_id || ''));
+      if (!frase) continue;
+      try {
+        const llave = await llaveConFrase(String(ev.calendario_id), frase);
+        const datos = JSON.parse(await descifrarTexto(llave, ev.cifrado));
+        CAMPOS_CIFRADOS.forEach(k => { ev[k] = String((datos && datos[k]) || ''); });
+      } catch (_) {
+        // Frase distinta o dato dañado: se queda como «Privado» sin romper la sincronización
+      }
+    }
+  }
+
   function normalizarEventoRemoto(r) {
     return {
       id: String(r.id || ''),
@@ -82,6 +234,7 @@
       propuesta_para: String(r.propuesta_para || ''),
       llegada: String(r.llegada || ''),
       comentarios: String(r.comentarios || ''),
+      cifrado: String(r.cifrado || ''),
       completado: esVerdadero(r.completado),
       completados_fechas: String(r.completados_fechas || ''),
       excepciones_fechas: String(r.excepciones_fechas || ''),
@@ -113,6 +266,7 @@
       propuesta_para: ev.propuesta_para || '',
       llegada: ev.llegada || '',
       comentarios: ev.comentarios || '',
+      cifrado: '',
       completado: ev.completado ? 'sí' : '',
       completados_fechas: Array.isArray(ev.completados_fechas) ? ev.completados_fechas.join(',') : String(ev.completados_fechas || ''),
       excepciones_fechas: Array.isArray(ev.excepciones_fechas) ? ev.excepciones_fechas.join(',') : String(ev.excepciones_fechas || ''),
@@ -125,7 +279,7 @@
   }
 
   function normalizarCalendarioRemoto(c) {
-    return {
+    const out = {
       id: String(c.id || ''),
       nombre: String(c.nombre || '').trim(),
       color: colorSeguro(c.color),
@@ -135,6 +289,13 @@
       actualizado_en: String(c.actualizado_en || ''),
       borrado: esVerdadero(c.borrado)
     };
+    // Una hoja con el Apps Script anterior no trae estas columnas: no se borra lo local
+    if (Object.prototype.hasOwnProperty.call(c, 'privado_de')) {
+      const d = String(c.privado_de || '').trim();
+      out.privado_de = PERSONAS_VALIDAS.indexOf(d) >= 0 ? d : '';
+    }
+    if (Object.prototype.hasOwnProperty.call(c, 'verificador')) out.verificador = String(c.verificador || '');
+    return out;
   }
 
   function cargarEstadoInicial() {
@@ -159,7 +320,9 @@
       cursor: (guardado && guardado.cursor) || '',
       ultSyncCompleta: (guardado && guardado.ultSyncCompleta) || 0,
       // Diferencia entre el reloj del servidor y el de este teléfono (ms)
-      desfaseMs: (guardado && Number(guardado.desfaseMs)) || 0
+      desfaseMs: (guardado && Number(guardado.desfaseMs)) || 0,
+      // ¿El Apps Script ya guarda calendarios privados? (undefined hasta la primera sincronización)
+      servidorV5: guardado ? guardado.servidorV5 : undefined
     };
 
     // Migración: quien ya sincronizaba con la versión anterior tiene datos de esa hoja
@@ -183,8 +346,11 @@
       modoMes: 'detallada',      // 'compacta' | 'apilada' | 'detallada' | 'lista'
       ocultos: [],               // IDs de calendarios ocultos localmente con la palomita
       foco: 'todos',             // filtro rápido por persona
+      calsPlegados: true,        // calendarios sin eventos del mes, plegados
+      frasesPrivadas: {},        // calId -> frase de los calendarios privados propios (solo este teléfono)
       avisosLocales: false
     }, prefs || {});
+    if (!preferencias.frasesPrivadas || typeof preferencias.frasesPrivadas !== 'object') preferencias.frasesPrivadas = {};
 
     return { estado, preferencias };
   }
@@ -219,7 +385,8 @@
         urlDatos: S.urlDatos,
         cursor: S.cursor,
         ultSyncCompleta: S.ultSyncCompleta,
-        desfaseMs: S.desfaseMs
+        desfaseMs: S.desfaseMs,
+        servidorV5: S.servidorV5
       }));
     } catch (_) {}
   }
@@ -273,7 +440,7 @@
       notificar('sync-status');
       return;
     }
-    if (S.cola.length && estadoRed !== 'run') estadoRed = 'pend';
+    if (S.cola.some(o => !motivoBloqueoOp(o)) && estadoRed !== 'run') estadoRed = 'pend';
     syncTimer = setTimeout(() => sincronizar(false, false), ms == null ? 1200 : ms);
   }
 
@@ -359,7 +526,7 @@
     estadoRed = 'run';
     notificar('sync-status');
 
-    const lote = S.cola.slice(0, 100);
+    const lote = S.cola.filter(o => !motivoBloqueoOp(o)).slice(0, 100);
     lote.forEach(o => { o.enVuelo = true; });
     const urlEnvio = S.conn.url;
     const completa = !!manual || !S.cursor || S.urlDatos !== urlEnvio ||
@@ -371,18 +538,26 @@
       const ctrl = new AbortController();
       timerAbort = setTimeout(() => ctrl.abort(), 20000);
 
+      const ops = [];
+      for (let i = 0; i < lote.length; i++) {
+        const o = lote[i];
+        ops.push({
+          hoja: o.hoja,
+          fila: await prepararFilaParaEnvio(o),
+          tipoCambio: o.tipoCambio,
+          completa: o.completa !== false,
+          // Las notas de un evento privado no se suben (en claro irían a la hoja)
+          deltas: o.completa === false
+            ? (o.hoja === 'Eventos' && esPrivadoMio(o.fila.calendario_id) ? o.deltas.filter(d => d.campo !== 'comentarios') : o.deltas)
+            : undefined
+        });
+      }
       const cuerpo = JSON.stringify({
         clave: S.conn.clave,
         accion: 'sync',
         autor: P.perfil || 'Pareja',
         desde: completa ? '' : S.cursor,
-        ops: lote.map(o => ({
-          hoja: o.hoja,
-          fila: o.fila,
-          tipoCambio: o.tipoCambio,
-          completa: o.completa !== false,
-          deltas: o.completa === false ? o.deltas : undefined
-        }))
+        ops
       });
 
       // Sin header Content-Type explícito para evitar preflight CORS OPTIONS en Google Apps Script desde Safari iOS
@@ -411,6 +586,10 @@
       }
 
       const qidsEnviados = new Set(lote.map(o => o.qid));
+      if (Array.isArray(json.calendarios) && json.calendarios.length) {
+        S.servidorV5 = Object.prototype.hasOwnProperty.call(json.calendarios[0], 'privado_de');
+      }
+      if (Array.isArray(json.eventos)) await descifrarEventos(json.eventos);
       S.cola = S.cola.filter(o => !qidsEnviados.has(o.qid));
 
       // La hoja cambió mientras esperábamos la respuesta: descartar esta respuesta
@@ -431,7 +610,7 @@
       if (!json.parcial) S.ultSyncCompleta = Date.now();
       S.urlDatos = urlEnvio;
       S.ultSync = new Date().toISOString();
-      estadoRed = S.cola.length ? 'pend' : 'ok';
+      estadoRed = S.cola.some(o => !motivoBloqueoOp(o)) ? 'pend' : 'ok';
       mensajeError = '';
       guardarLocal();
       notificar('datos');
@@ -454,7 +633,7 @@
       syncEnCurso = false;
       promesaSync = null;
       liberar();
-      if (syncPendiente || (estadoRed === 'ok' && S.cola.length)) {
+      if (syncPendiente || (estadoRed === 'ok' && S.cola.some(o => !motivoBloqueoOp(o)))) {
         syncPendiente = false;
         programarSync(500);
       }
@@ -669,7 +848,9 @@
       compartido: cal.compartido,
       orden: cal.orden,
       actualizado_en: cal.actualizado_en,
-      borrado: cal.borrado ? 'sí' : ''
+      borrado: cal.borrado ? 'sí' : '',
+      privado_de: cal.privado_de || '',
+      verificador: cal.verificador || ''
     }, 'calendario');
     notificar('datos');
     return cal;
@@ -697,6 +878,82 @@
     P.ocultos = (P.ocultos || []).filter(id => id !== calId);
     guardarPrefs();
     return true;
+  }
+
+  /** Vuelve a subir todos los eventos del calendario (cifrados o en claro, según quede). */
+  function resubirEventosDe(calId) {
+    const ahora = ahoraIso();
+    S.eventos.forEach(ev => {
+      if (ev.calendario_id !== calId) return;
+      ev.actualizado_en = ahora;
+      encolarOperacion('Eventos', serializarEventoFila(ev), ev.borrado ? 'eliminar' : 'editar');
+    });
+  }
+
+  /** Calendarios que pueden volverse privados (los de la pareja y los festivos no). */
+  function puedeSerPrivado(calId) {
+    return ['novios', 'arturo', 'mariana', 'festivos_mx'].indexOf(calId) < 0;
+  }
+
+  /**
+   * Hace privado un calendario: solo quien lo hace lo verá. Sus eventos se cifran en este
+   * teléfono antes de subir y la pareja deja de verlo.
+   */
+  async function hacerPrivado(calId, frase) {
+    const f = String(frase || '');
+    const cal = calendarioPorId(calId);
+    if (!cal || cal.borrado || !puedeSerPrivado(calId)) return { ok: false, error: 'Este calendario no puede ser privado.' };
+    if (!cifradoDisponible()) return { ok: false, error: 'Este navegador no permite cifrar. Ábrelo desde Safari actualizado.' };
+    if (f.length < 8) return { ok: false, error: 'La frase debe tener al menos 8 caracteres.' };
+    if (S.conn.url && S.servidorV5 === false) {
+      return { ok: false, error: 'Primero actualiza el Apps Script de la hoja (versión 5) y sincroniza.' };
+    }
+    if (cal.privado_de && cal.privado_de !== P.perfil) return { ok: false, error: 'Este calendario es privado de tu pareja.' };
+    const llave = await llaveConFrase(calId, f);
+    const verificador = await cifrarTexto(llave, MARCA_VERIFICADOR);
+    P.frasesPrivadas = Object.assign({}, P.frasesPrivadas, { [calId]: f });
+    guardarPrefs();
+    agregarOEditarCalendario({ id: calId, privado_de: P.perfil, verificador, compartido: '' });
+    resubirEventosDe(calId);
+    notificar('datos');
+    return { ok: true };
+  }
+
+  /** Lo vuelve a compartir: sus eventos se suben otra vez en claro. */
+  function quitarPrivado(calId) {
+    const cal = calendarioPorId(calId);
+    if (!cal || !esPrivadoMio(calId)) return { ok: false, error: 'Este calendario no es privado tuyo.' };
+    if (!fraseDe(calId)) return { ok: false, error: 'Primero desbloquéalo con tu frase.' };
+    agregarOEditarCalendario({ id: calId, privado_de: '', verificador: '', compartido: 'Compartido' });
+    resubirEventosDe(calId);
+    notificar('datos');
+    return { ok: true };
+  }
+
+  /** En un teléfono nuevo: guarda la frase si coincide y abre los eventos ya descargados. */
+  async function desbloquearPrivado(calId, frase) {
+    const f = String(frase || '');
+    const cal = calendarioPorId(calId);
+    if (!cal || !esPrivadoMio(calId)) return { ok: false, error: 'Este calendario no es privado tuyo.' };
+    if (!cifradoDisponible()) return { ok: false, error: 'Este navegador no permite descifrar.' };
+    const llave = await llaveConFrase(calId, f);
+    try {
+      if (cal.verificador) {
+        if (await descifrarTexto(llave, cal.verificador) !== MARCA_VERIFICADOR) throw new Error('x');
+      } else {
+        const muestra = S.eventos.find(e => e.calendario_id === calId && e.cifrado);
+        if (muestra) await descifrarTexto(llave, muestra.cifrado);
+      }
+    } catch (_) {
+      return { ok: false, error: 'La frase no coincide.' };
+    }
+    P.frasesPrivadas = Object.assign({}, P.frasesPrivadas, { [calId]: f });
+    guardarPrefs();
+    await descifrarEventos(S.eventos.filter(e => e.calendario_id === calId));
+    guardarLocal();
+    notificar('datos');
+    programarSync(300);
+    return { ok: true };
   }
 
   function contarEventosCalendario(calId) {
@@ -798,6 +1055,18 @@
         detalle: mensajeError || 'Se reintentará automáticamente.'
       };
     }
+    const bloqueadas = S.cola.map(motivoBloqueoOp).filter(Boolean);
+    if (bloqueadas.length && bloqueadas.length === pend) {
+      return {
+        codigo: 'pend',
+        titulo: `${pend} ${pend === 1 ? 'cambio privado' : 'cambios privados'} en espera`,
+        detalle: bloqueadas.indexOf('script-viejo') >= 0
+          ? 'Actualiza el Apps Script de la hoja (versión 5) para subirlos cifrados.'
+          : bloqueadas.indexOf('sin-frase') >= 0
+            ? 'Desbloquea tu calendario privado con tu frase en Calendarios.'
+            : 'Este navegador no permite cifrar.'
+      };
+    }
     if (pend > 0) {
       return {
         codigo: 'pend',
@@ -861,10 +1130,27 @@
     configurarConexion,
     desconectarHoja,
     obtenerInfoEstado,
-    calendariosActivos: () => S.calendarios.filter(c => !c.borrado),
+    // Lo privado de la pareja no existe para este teléfono
+    calendariosActivos: () => S.calendarios.filter(c => !c.borrado && !esPrivadoDeOtro(c.id)),
     calendariosVisiblesSet: () => {
       const ocultos = new Set(P.ocultos || []);
-      return new Set(S.calendarios.filter(c => !c.borrado && !ocultos.has(c.id)).map(c => c.id));
+      return new Set(S.calendarios.filter(c => !c.borrado && !ocultos.has(c.id) && !esPrivadoDeOtro(c.id)).map(c => c.id));
+    },
+    eventosVisibles: () => S.eventos.filter(e => !esPrivadoDeOtro(e.calendario_id)),
+    cambiosVisibles: () => (S.cambiosRecientes || []).filter(ch => !esPrivadoDeOtro(String(ch.calendario_id || ''))),
+    TITULO_PRIVADO,
+    cifradoDisponible,
+    puedeSerPrivado,
+    esPrivadoMio,
+    esPrivadoDeOtro,
+    estaBloqueado,
+    duenoPrivado,
+    hacerPrivado,
+    quitarPrivado,
+    desbloquearPrivado,
+    fijarPlegados: v => {
+      P.calsPlegados = !!v;
+      guardarPrefs();
     },
     /**
      * Filtro para expandir eventos: oculta solo lo que la persona ocultó con la palomita.
@@ -873,7 +1159,7 @@
     filtroVisibilidad: () => {
       const ocultos = new Set(P.ocultos || []);
       const foco = FOCOS[P.foco] || null;
-      return calId => !ocultos.has(calId) && (!foco || foco.indexOf(calId) >= 0);
+      return calId => !ocultos.has(calId) && !esPrivadoDeOtro(calId) && (!foco || foco.indexOf(calId) >= 0);
     },
     /** Filtro rápido por persona: 'todos' | 'arturo' | 'mariana' | 'juntos' | 'finanzas' */
     fijarFoco: foco => {

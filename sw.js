@@ -6,7 +6,7 @@
 // Ya no hace falta subir la versión a mano en cada publicación: el nombre solo cambia si se
 // quiere forzar una limpieza total de la caché.
 const PREFIJO = 'agenda-pareja-';
-const CACHE = PREFIJO + 'v5';
+const CACHE = PREFIJO + 'v6';
 const ARCHIVOS = [
   './',
   './index.html',
