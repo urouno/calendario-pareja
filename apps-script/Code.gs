@@ -36,7 +36,7 @@ const LONGITUD_MINIMA_CLAVE = 12;
 const MARGEN_RELOJ_MS = 2 * 60 * 1000;
 
 // Súbelo si cambian columnas o formatos para que la hoja se revise una vez.
-const ESQUEMA_VERSION = '3';
+const ESQUEMA_VERSION = '4';
 
 const HOJAS = {
   eventos: 'Eventos',
@@ -51,7 +51,8 @@ const ESQUEMA = {
     'inicio_fecha', 'inicio_hora', 'fin_fecha', 'fin_hora',
     'repeticion', 'ubicacion', 'invitados', 'avisos', 'notas',
     'completado', 'completados_fechas', 'excepciones_fechas',
-    'creado_por', 'creado_en', 'actualizado_por', 'actualizado_en', 'borrado', 'servidor_en'
+    'creado_por', 'creado_en', 'actualizado_por', 'actualizado_en', 'borrado', 'servidor_en',
+    'propuesta', 'propuesta_para', 'llegada', 'comentarios'
   ],
   Calendarios: [
     'id', 'nombre', 'color', 'grupo', 'compartido', 'orden', 'actualizado_en', 'borrado', 'servidor_en'
@@ -364,6 +365,24 @@ function aplicarDeltas_(tabla, objFila, deltas, ahoraIso) {
     if (d.campo === 'completado' || d.campo === 'borrado') {
       fila[idx[d.campo]] = d.marcar ? 'sí' : '';
       cambio = true;
+      return;
+    }
+    if (d.campo === 'comentarios' && d.comentario && d.comentario.id && d.comentario.texto) {
+      // Suma la nota a las que ya hay en la hoja (sin pisar las de la otra persona)
+      let lista = [];
+      try { lista = JSON.parse(String(fila[idx.comentarios] || '[]')); } catch (_) { lista = []; }
+      if (!Array.isArray(lista)) lista = [];
+      const id = String(d.comentario.id);
+      if (!lista.some(function (c) { return c && String(c.id) === id; })) {
+        lista.push({
+          id: id,
+          autor: String(d.comentario.autor || '').slice(0, 40),
+          texto: String(d.comentario.texto).slice(0, 500),
+          en: String(d.comentario.en || ahoraIso)
+        });
+        fila[idx.comentarios] = JSON.stringify(lista.slice(-100));
+        cambio = true;
+      }
       return;
     }
     if ((d.campo === 'completados_fechas' || d.campo === 'excepciones_fechas') && d.fecha) {

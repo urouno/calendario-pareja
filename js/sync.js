@@ -16,6 +16,14 @@
     { id: 'festivos_mx', nombre: 'Días festivos de México', color: '#2DD4BF', grupo: 'compartidos', compartido: '', orden: 7, actualizado_en: '2026-01-01T00:00:00.000Z', borrado: false }
   ];
 
+  // Calendarios que deja ver cada filtro rápido por persona
+  const FOCOS = {
+    arturo: ['arturo'],
+    mariana: ['mariana'],
+    juntos: ['novios'],
+    finanzas: ['finanzas']
+  };
+
   const IDS_CALENDARIOS_BASE = new Set(CALENDARIOS_INICIALES.map(c => c.id));
   const COLOR_DEFECTO = '#FF6B8B';
   // Sincronización completa (no incremental) al menos cada 6 horas
@@ -37,6 +45,23 @@
     return s === 'true' || s === '1' || s === 'sí' || s === 'si';
   }
 
+  const ESTADOS_PROPUESTA = ['pendiente', 'aceptada', 'rechazada'];
+  function normalizarEstadoPropuesta(v) {
+    const s = String(v || '').trim().toLowerCase();
+    return ESTADOS_PROPUESTA.indexOf(s) >= 0 ? s : '';
+  }
+
+  /** Lista de notas entre los dos guardada como JSON en la columna `comentarios`. */
+  function leerComentarios(ev) {
+    let lista = [];
+    try { lista = JSON.parse((ev && ev.comentarios) || '[]'); } catch (_) {}
+    if (!Array.isArray(lista)) return [];
+    return lista
+      .filter(c => c && c.id && c.texto)
+      .map(c => ({ id: String(c.id), autor: String(c.autor || ''), texto: String(c.texto), en: String(c.en || '') }))
+      .sort((a, b) => (a.en < b.en ? -1 : a.en > b.en ? 1 : 0));
+  }
+
   function normalizarEventoRemoto(r) {
     return {
       id: String(r.id || ''),
@@ -53,6 +78,10 @@
       invitados: String(r.invitados || ''),
       avisos: String(r.avisos ?? '15'),
       notas: String(r.notas || ''),
+      propuesta: normalizarEstadoPropuesta(r.propuesta),
+      propuesta_para: String(r.propuesta_para || ''),
+      llegada: String(r.llegada || ''),
+      comentarios: String(r.comentarios || ''),
       completado: esVerdadero(r.completado),
       completados_fechas: String(r.completados_fechas || ''),
       excepciones_fechas: String(r.excepciones_fechas || ''),
@@ -80,6 +109,10 @@
       invitados: ev.invitados || '',
       avisos: String(ev.avisos ?? '15'),
       notas: ev.notas || '',
+      propuesta: ev.propuesta || '',
+      propuesta_para: ev.propuesta_para || '',
+      llegada: ev.llegada || '',
+      comentarios: ev.comentarios || '',
       completado: ev.completado ? 'sí' : '',
       completados_fechas: Array.isArray(ev.completados_fechas) ? ev.completados_fechas.join(',') : String(ev.completados_fechas || ''),
       excepciones_fechas: Array.isArray(ev.excepciones_fechas) ? ev.excepciones_fechas.join(',') : String(ev.excepciones_fechas || ''),
@@ -149,6 +182,7 @@
       perfil: 'Arturo',          // 'Arturo' | 'Mariana'
       modoMes: 'detallada',      // 'compacta' | 'apilada' | 'detallada' | 'lista'
       ocultos: [],               // IDs de calendarios ocultos localmente con la palomita
+      foco: 'todos',             // filtro rápido por persona
       avisosLocales: false
     }, prefs || {});
 
@@ -451,6 +485,10 @@
         invitados: '',
         avisos: '15',
         notas: '',
+        propuesta: '',
+        propuesta_para: '',
+        llegada: '',
+        comentarios: '',
         completado: false,
         completados_fechas: '',
         excepciones_fechas: '',
@@ -556,6 +594,49 @@
 
     notificar('datos');
     return true;
+  }
+
+  /** Responde una propuesta de la pareja: 'aceptada' o 'rechazada'. */
+  function responderPropuesta(eventoId, estado) {
+    const ev = S.eventos.find(e => e.id === eventoId);
+    if (!ev) return null;
+    ev.propuesta = normalizarEstadoPropuesta(estado);
+    ev.actualizado_por = P.perfil || 'Pareja';
+    ev.actualizado_en = ahoraIso();
+    encolarOperacion('Eventos', serializarEventoFila(ev), estado === 'aceptada' ? 'aceptar' : 'rechazar');
+    notificar('datos');
+    return ev;
+  }
+
+  /** ¿Llegamos juntos?: '' | 'recoge_arturo' | 'recoge_mariana' | 'alla' */
+  function fijarLlegada(eventoId, valor) {
+    const ev = S.eventos.find(e => e.id === eventoId);
+    if (!ev) return null;
+    ev.llegada = ev.llegada === valor ? '' : String(valor || '');
+    ev.actualizado_por = P.perfil || 'Pareja';
+    ev.actualizado_en = ahoraIso();
+    encolarOperacion('Eventos', serializarEventoFila(ev), 'editar');
+    notificar('datos');
+    return ev;
+  }
+
+  /**
+   * Agrega una nota al hilo del evento. Se envía como cambio puntual: la hoja la suma a las
+   * que ya tenga, así que si los dos escriben a la vez no se pierde ninguna.
+   */
+  function agregarComentario(eventoId, texto) {
+    const ev = S.eventos.find(e => e.id === eventoId);
+    const limpio = String(texto || '').trim().slice(0, 500);
+    if (!ev || !limpio) return null;
+    const comentario = { id: uid('c_'), autor: P.perfil || 'Pareja', texto: limpio, en: ahoraIso() };
+    const lista = leerComentarios(ev);
+    lista.push(comentario);
+    ev.comentarios = JSON.stringify(lista.slice(-100));
+    ev.actualizado_por = comentario.autor;
+    ev.actualizado_en = comentario.en;
+    encolarOperacion('Eventos', serializarEventoFila(ev), 'comentar', { campo: 'comentarios', comentario });
+    notificar('datos');
+    return comentario;
   }
 
   function agregarOEditarCalendario(datosCal) {
@@ -767,6 +848,10 @@
     guardarEvento,
     alternarCompletadoInstancia,
     eliminarEvento,
+    responderPropuesta,
+    fijarLlegada,
+    agregarComentario,
+    leerComentarios,
     agregarOEditarCalendario,
     eliminarCalendario,
     contarEventosCalendario,
@@ -787,7 +872,14 @@
      */
     filtroVisibilidad: () => {
       const ocultos = new Set(P.ocultos || []);
-      return calId => !ocultos.has(calId);
+      const foco = FOCOS[P.foco] || null;
+      return calId => !ocultos.has(calId) && (!foco || foco.indexOf(calId) >= 0);
+    },
+    /** Filtro rápido por persona: 'todos' | 'arturo' | 'mariana' | 'juntos' | 'finanzas' */
+    fijarFoco: foco => {
+      P.foco = FOCOS[foco] ? foco : 'todos';
+      guardarPrefs();
+      notificar('filtros');
     },
     toggleCalendarioVisible: calId => {
       const set = new Set(P.ocultos || []);

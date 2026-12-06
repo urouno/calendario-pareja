@@ -29,7 +29,15 @@
     <!-- Barra superior flotante con efecto cristal -->
     <header class="topbar" id="topbar">
       <div class="topbar-row" id="topbar-row"></div>
-      <div class="segmented-wrap" id="month-modes-bar" hidden>
+      <div class="segmented-wrap" id="level-bar">
+        <div class="segmented level-seg" role="tablist" aria-label="Nivel de vista">
+          <button type="button" class="seg-btn" role="tab" data-action="set-level" data-level="anio">Año</button>
+          <button type="button" class="seg-btn" role="tab" data-action="set-level" data-level="mes">Mes</button>
+          <button type="button" class="seg-btn" role="tab" data-action="set-level" data-level="semana">Semana</button>
+          <button type="button" class="seg-btn" role="tab" data-action="set-level" data-level="dia">Día</button>
+        </div>
+      </div>
+      <div class="segmented-wrap month-modes" id="month-modes-bar" hidden>
         <div class="segmented" role="tablist" aria-label="Modo de vista del mes">
           <button type="button" class="seg-btn" role="tab" id="mode-btn-compacta" data-action="set-month-mode" data-mode="compacta">Compacta</button>
           <button type="button" class="seg-btn" role="tab" id="mode-btn-apilada" data-action="set-month-mode" data-mode="apilada">Apilada</button>
@@ -48,11 +56,18 @@
         <button type="button" class="glass-fab fab-today" id="btn-floating-today" data-action="go-today">
           Hoy
         </button>
+        <div class="dock-center" id="dock-center"></div>
+        <div class="dock-right">
+          <button type="button" class="glass-fab fab-inbox" id="btn-floating-inbox" data-action="open-inbox" aria-label="Bandeja de propuestas">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 13l3-8h12l3 8v6H3z"/><path d="M3 13h5l1 3h6l1-3h5"/></svg>
+            <span class="inbox-badge tabular" id="inbox-badge" hidden></span>
+          </button>
         <button type="button" class="glass-fab fab-add" id="btn-floating-add" data-action="open-create" aria-label="Crear evento o recordatorio">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round">
             <path d="M12 5v14M5 12h14"/>
           </svg>
         </button>
+        </div>
       </div>
     </div>
   </div>
