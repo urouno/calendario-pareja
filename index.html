@@ -2,7 +2,7 @@
 <html lang="es">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>Agenda · Calendario en Pareja</title>
   <meta name="description" content="Agenda minimalista en modo oscuro organizada por niveles de acercamiento (Año, Mes y Día) sincronizada en pareja.">
 
@@ -75,6 +75,7 @@
   <!-- Hoja modal deslizable (Crear/Editar, Detalle, Calendarios, Buscador, Sincronización QR) -->
   <div class="sheet-backdrop" id="sheet-backdrop" data-action="close-sheet"></div>
   <aside class="sheet-panel" id="sheet-panel" role="dialog" aria-modal="true" aria-labelledby="sheet-title">
+    <div class="sheet-grabber" aria-hidden="true"></div>
     <div class="sheet-header" id="sheet-header"></div>
     <div class="sheet-body" id="sheet-body"></div>
   </aside>

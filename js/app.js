@@ -302,22 +302,38 @@
     return `${D.DIAS_CORTOS[D.indiceLunes(d)].toLowerCase()} ${d.getDate()} ${D.MESES_CORTOS[d.getMonth()].toLowerCase()}`;
   }
 
+  const NOMBRES_MODO_MES = {
+    compacta: 'Compacta',
+    apilada: 'Apilada',
+    detallada: 'Detallada',
+    lista: 'Lista'
+  };
+
   /** Fila de filtros rápidos por persona (Año, Mes y Semana). */
   function htmlFiltroPersonas() {
     const foco = Store.P.foco || 'todos';
+    const modo = Store.P.modoMes || 'detallada';
     const chip = (id, etiqueta, color) => `
       <button type="button" class="foco-chip ${foco === id ? 'active' : ''}" data-action="set-foco" data-foco="${id}" aria-pressed="${foco === id}">
         ${color ? `<i style="background:${color}"></i>` : ''}${esc(etiqueta)}
       </button>`;
+    const btnModo = UI.nivel === 'mes' ? `
+      <button type="button" class="foco-chip foco-mode-btn ${UI.mostrarModosMes ? 'open' : ''}" data-action="toggle-month-modes" aria-expanded="${Boolean(UI.mostrarModosMes)}" aria-controls="month-modes-bar" aria-label="Cambiar vista del mes: ${NOMBRES_MODO_MES[modo] || 'Detallada'}">
+        <span>${NOMBRES_MODO_MES[modo] || 'Detallada'}</span>
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg>
+      </button>` : '';
     return `
-      <div class="foco-row" role="group" aria-label="Filtrar por persona">
-        ${chip('todos', 'Todos', '')}
-        ${chip('arturo', obtenerCalendario('arturo').nombre, colorPersona('Arturo'))}
-        ${chip('mariana', obtenerCalendario('mariana').nombre, colorPersona('Mariana'))}
-        ${chip('juntos', 'Juntos', colorJuntos())}
-        ${!Store.esPrivadoDeOtro('finanzas') ? `
-        ${chip('finanzas', 'Finanzas', obtenerCalendario('finanzas').color)}
-        <button type="button" class="foco-chip foco-pagos" data-action="open-finanzas" aria-label="Pagos del mes">${ICONOS.card}<span>Pagos</span></button>` : ''}
+      <div class="foco-wrap">
+        <div class="foco-row" role="group" aria-label="Filtrar por persona">
+          ${btnModo}
+          ${chip('todos', 'Todos', '')}
+          ${chip('arturo', obtenerCalendario('arturo').nombre, colorPersona('Arturo'))}
+          ${chip('mariana', obtenerCalendario('mariana').nombre, colorPersona('Mariana'))}
+          ${chip('juntos', 'Juntos', colorJuntos())}
+          ${!Store.esPrivadoDeOtro('finanzas') ? `
+          ${chip('finanzas', 'Finanzas', obtenerCalendario('finanzas').color)}
+          <button type="button" class="foco-chip foco-pagos" data-action="open-finanzas" aria-label="Pagos del mes">${ICONOS.card}<span>Pagos</span></button>` : ''}
+        </div>
       </div>`;
   }
 
@@ -397,7 +413,7 @@
           ${ICONOS.search}
         </button>
         <button type="button" class="icon-btn" data-action="open-calendars" aria-label="Calendarios y filtros">
-          ${UI.nivel === 'anio' ? ICONOS.calendars : ICONOS.sliders}
+          ${ICONOS.calendars}
           ${hayOcultos ? '<span class="filter-badge" aria-hidden="true"></span>' : ''}
         </button>
       </div>
@@ -413,6 +429,7 @@
     }
 
     if (UI.nivel === 'anio') {
+      UI.mostrarModosMes = false;
       modesBar.hidden = true;
       row.innerHTML = `
         <div class="year-header-nav">
@@ -423,7 +440,7 @@
         ${derechaHTML}
       `;
     } else if (UI.nivel === 'mes') {
-      modesBar.hidden = false;
+      modesBar.hidden = !UI.mostrarModosMes;
       const modo = Store.P.modoMes || 'detallada';
       ['compacta', 'apilada', 'detallada', 'lista'].forEach(m => {
         const b = document.getElementById(`mode-btn-${m}`);
@@ -448,6 +465,7 @@
         ${derechaHTML}
       `;
     } else if (UI.nivel === 'semana') {
+      UI.mostrarModosMes = false;
       modesBar.hidden = true;
       const nombreMes = D.MESES_CORTOS[D.parseYmd(UI.fechaSel).getMonth()];
       row.innerHTML = `
@@ -465,14 +483,16 @@
         ${derechaHTML}
       `;
     } else {
+      UI.mostrarModosMes = false;
       modesBar.hidden = true;
       const d = D.parseYmd(UI.fechaSel);
-      const nombreMes = D.MESES[d.getMonth()];
+      const nombreMesCorto = D.MESES_CORTOS[d.getMonth()];
+      const nombreMesLargo = D.MESES[d.getMonth()];
       row.innerHTML = `
         <div class="topbar-left">
-          <button type="button" class="back-btn" data-action="zoom-to-month" aria-label="Volver a ${nombreMes}">
+          <button type="button" class="back-btn" data-action="zoom-to-month" aria-label="Volver a ${nombreMesLargo}">
             ${ICONOS.back}
-            <span>${nombreMes}</span>
+            <span>${nombreMesCorto}</span>
           </button>
         </div>
         <div class="topbar-center">
@@ -625,6 +645,7 @@
       }).join('');
 
       const libre = !lista.some(cuentaComoPlan);
+      const destacarLibre = esHoy || i >= 5;
       filas += `
         <section class="week-row ${esHoy ? 'today' : ''}">
           <button type="button" class="week-row-date" data-action="zoom-to-day" data-date="${f}" aria-label="Ver ${esc(D.formatearFechaLarga(f))}">
@@ -634,7 +655,7 @@
           <div class="week-row-body">
             ${carriles}
             ${libre ? `
-              <div class="free-pill" style="--cal:${colorJuntos()}">
+              <div class="free-pill ${destacarLibre ? 'is-accent' : 'is-subtle'}" style="--cal:${colorJuntos()}">
                 <span>Libres los dos</span>
                 <button type="button" class="free-pill-btn" data-action="propose-on" data-date="${f}">Proponer</button>
               </div>` : ''}
@@ -649,10 +670,10 @@
     return `
       ${htmlFiltroPersonas()}
       <div class="week-tiles">
-        ${tile(totales.total, 'eventos', '')}
+        ${tile(totales.total, 'Eventos', '')}
         ${tile(totales.Arturo, obtenerCalendario('arturo').nombre, colorPersona('Arturo'))}
         ${tile(totales.Mariana, obtenerCalendario('mariana').nombre, colorPersona('Mariana'))}
-        ${tile(totales.ambos, 'juntos', colorJuntos())}
+        ${tile(totales.ambos, 'Juntos', colorJuntos())}
       </div>
       <div class="week-rows">${filas}</div>
     `;
@@ -765,7 +786,7 @@
       const calsVisibles = Store.calendariosActivos().filter(c => visibles(c.id));
       leyendaHTML = `
         <div class="calendar-legend-strip">
-          ${calsVisibles.map(c => `<span class="legend-chip"><i style="background:${colorCal(c)}"></i>${esc(c.nombre)}</span>`).join('')}
+          ${calsVisibles.map(c => `<span class="legend-chip"><i style="background:${colorCal(c)}"></i>${esc(c.id === 'novios' ? 'Juntos' : c.nombre)}</span>`).join('')}
         </div>
       `;
     }
@@ -1241,8 +1262,8 @@
     huecosLibres(f.inicio_fecha, desdeSug, 23 * 60, dur, f.id).forEach(([a, b]) => {
       for (let m = Math.ceil(a / 60) * 60; m + dur <= b && sugerencias.length < 8; m += 60) sugerencias.push(m);
     });
-    // Prioriza la tarde-noche, que es cuando más coinciden
-    const orden = sugerencias.filter(m => m >= 18 * 60).concat(sugerencias.filter(m => m < 18 * 60)).slice(0, 4).sort((a, b) => a - b);
+    // Prioriza la tarde-noche, que es cuando más coinciden, hasta 8 sugerencias en tira horizontal
+    const orden = sugerencias.filter(m => m >= 18 * 60).concat(sugerencias.filter(m => m < 18 * 60)).slice(0, 8).sort((a, b) => a - b);
 
     return `
       <div class="card-group avail-card">
@@ -1257,8 +1278,10 @@
         <div class="avail-scale tabular" aria-hidden="true"><span>7:00</span><span>12:00</span><span>18:00</span><span>24:00</span></div>
         ${orden.length ? `
           <div class="avail-sugs">
-            <span>Horas en que los dos pueden:</span>
-            ${orden.map(m => `<button type="button" class="guest-pill ${m === ini ? 'active' : ''}" data-action="form-pick-slot" data-min="${m}">${D.minutosAHm(m)}</button>`).join('')}
+            <span class="avail-sugs-lbl">Horas libres juntos:</span>
+            <div class="avail-sugs-scroll">
+              ${orden.map(m => `<button type="button" class="guest-pill tabular ${m === ini ? 'active' : ''}" data-action="form-pick-slot" data-min="${m}">${D.minutosAHm(m)}</button>`).join('')}
+            </div>
           </div>` : ''}
       </div>`;
   }
@@ -1279,6 +1302,20 @@
     const tieneAmbos = invitadosActuales.includes('Mariana') && invitadosActuales.includes('Arturo');
     const soloMariana = invitadosActuales.trim() === 'Mariana';
     const soloArturo = invitadosActuales.trim() === 'Arturo';
+
+    const tieneExtras = Boolean(
+      !f.esNuevo ||
+      (f.repeticion && f.repeticion !== 'nunca') ||
+      String(f.ubicacion || '').trim() ||
+      String(f.notas || '').trim()
+    );
+
+    const resumenExtras = [
+      calSel.id === 'novios' ? 'Juntos' : calSel.nombre,
+      f.repeticion && f.repeticion !== 'nunca' ? 'Se repite' : '',
+      String(f.ubicacion || '').trim() ? 'Ubicación' : '',
+      f.avisos && String(f.avisos) !== 'sin' ? 'Con aviso' : ''
+    ].filter(Boolean).join(' · ');
 
     body.innerHTML = `
       <div class="form-segmented" role="tablist" aria-label="Tipo de elemento">
@@ -1347,25 +1384,6 @@
             </div>
           </div>
         ` : ''}
-
-        <div class="card-row">
-          <span class="card-row-label">Repetir</span>
-          <div class="row-select-wrap">
-            <select id="form-repeticion" aria-label="Repetir">
-              ${[
-                ['nunca', 'Nunca'],
-                ['diario', 'Todos los días'],
-                ['laboral', 'Entre semana (L–V)'],
-                ['semanal', 'Cada semana'],
-                ['quincenal', 'Cada 2 semanas'],
-                ['quincena_mes', 'Quincenal (15 y fin de mes)'],
-                ['mensual', 'Cada mes'],
-                ['anual', 'Cada año']
-              ].map(([k, lbl]) => `<option value="${k}" ${f.repeticion === k ? 'selected' : ''}>${lbl}</option>`).join('')}
-            </select>
-            ${ICONOS.chevRight}
-          </div>
-        </div>
       </div>
 
       ${!esRec && !f.todo_el_dia ? htmlDisponibilidadFormulario(f) : ''}
@@ -1384,56 +1402,88 @@
         </div>
       ` : ''}
 
-      <div class="card-group">
-        <div class="card-row">
-          <span class="card-row-label" aria-hidden="true">${ICONOS.pin}</span>
-          <input type="text" class="inline-input" id="form-ubicacion" placeholder="Ubicación o link de videollamada" value="${esc(f.ubicacion)}" autocomplete="off">
-        </div>
-        <div class="card-row">
-          <span class="card-row-label">${ICONOS.users}<span>Invitados</span></span>
-          <input type="text" class="inline-input" id="form-invitados" style="text-align:right" placeholder="Ninguno" value="${esc(f.invitados)}" autocomplete="off">
-        </div>
-        <div class="guest-chips-row">
-          <button type="button" class="guest-pill ${tieneAmbos ? 'active' : ''}" data-action="form-guest-preset" data-val="Mariana, Arturo">Mariana y Arturo</button>
-          <button type="button" class="guest-pill ${soloArturo ? 'active' : ''}" data-action="form-guest-preset" data-val="Arturo">Solo Arturo</button>
-          <button type="button" class="guest-pill ${soloMariana ? 'active' : ''}" data-action="form-guest-preset" data-val="Mariana">Solo Mariana</button>
-          <button type="button" class="guest-pill ${!invitadosActuales.trim() ? 'active' : ''}" data-action="form-guest-preset" data-val="">Sin invitados</button>
-        </div>
-      </div>
-
-      <div class="card-group">
-        <div class="card-row">
-          <span class="card-row-label">Calendario</span>
-          <div class="row-select-wrap">
+      <details class="form-more" ${tieneExtras ? 'open' : ''}>
+        <summary class="form-more-summary">
+          <span class="form-more-left">
             <span class="cal-dot-inline" style="background:${colorCal(calSel)}"></span>
-            <select id="form-calendario" aria-label="Calendario">
-              ${cals.map(c => `<option value="${esc(c.id)}" ${f.calendario_id === c.id ? 'selected' : ''}>${esc(c.nombre)}${c.compartido ? ' (Compartido)' : ''}</option>`).join('')}
-            </select>
+            <span>Más opciones</span>
+          </span>
+          <span class="form-more-meta">
+            <span>${esc(resumenExtras)}</span>
             ${ICONOS.chevRight}
+          </span>
+        </summary>
+        <div class="form-more-body">
+          <div class="card-group">
+            <div class="card-row">
+              <span class="card-row-label">Repetir</span>
+              <div class="row-select-wrap">
+                <select id="form-repeticion" aria-label="Repetir">
+                  ${[
+                    ['nunca', 'Nunca'],
+                    ['diario', 'Todos los días'],
+                    ['laboral', 'Entre semana (L–V)'],
+                    ['semanal', 'Cada semana'],
+                    ['quincenal', 'Cada 2 semanas'],
+                    ['quincena_mes', 'Quincenal (15 y fin de mes)'],
+                    ['mensual', 'Cada mes'],
+                    ['anual', 'Cada año']
+                  ].map(([k, lbl]) => `<option value="${k}" ${f.repeticion === k ? 'selected' : ''}>${lbl}</option>`).join('')}
+                </select>
+                ${ICONOS.chevRight}
+              </div>
+            </div>
+            <div class="card-row">
+              <span class="card-row-label">Calendario</span>
+              <div class="row-select-wrap">
+                <span class="cal-dot-inline" style="background:${colorCal(calSel)}"></span>
+                <select id="form-calendario" aria-label="Calendario">
+                  ${cals.map(c => `<option value="${esc(c.id)}" ${f.calendario_id === c.id ? 'selected' : ''}>${esc(c.nombre)}${c.compartido ? ' (Compartido)' : ''}</option>`).join('')}
+                </select>
+                ${ICONOS.chevRight}
+              </div>
+            </div>
+            <div class="card-row">
+              <span class="card-row-label">Avisos</span>
+              <div class="row-select-wrap">
+                <select id="form-avisos" aria-label="Avisos">
+                  ${[
+                    ['sin', 'Sin aviso'],
+                    ['0', 'A la hora'],
+                    ['5', '5 min antes'],
+                    ['15', '15 min antes'],
+                    ['30', '30 min antes'],
+                    ['60', '1 hora antes'],
+                    ['1440', '1 día antes']
+                  ].map(([k, lbl]) => `<option value="${k}" ${String(f.avisos) === k ? 'selected' : ''}>${lbl}</option>`).join('')}
+                </select>
+                ${ICONOS.chevRight}
+              </div>
+            </div>
           </div>
-        </div>
-        <div class="card-row">
-          <span class="card-row-label">Avisos</span>
-          <div class="row-select-wrap">
-            <select id="form-avisos" aria-label="Avisos">
-              ${[
-                ['sin', 'Sin aviso'],
-                ['0', 'A la hora'],
-                ['5', '5 min antes'],
-                ['15', '15 min antes'],
-                ['30', '30 min antes'],
-                ['60', '1 hora antes'],
-                ['1440', '1 día antes']
-              ].map(([k, lbl]) => `<option value="${k}" ${String(f.avisos) === k ? 'selected' : ''}>${lbl}</option>`).join('')}
-            </select>
-            ${ICONOS.chevRight}
-          </div>
-        </div>
-      </div>
 
-      <div class="card-group">
-        <textarea class="notes-textarea" id="form-notas" placeholder="Notas, monto de pago o detalles adicionales…">${esc(f.notas)}</textarea>
-      </div>
+          <div class="card-group">
+            <div class="card-row">
+              <span class="card-row-label" aria-hidden="true">${ICONOS.pin}</span>
+              <input type="text" class="inline-input" id="form-ubicacion" placeholder="Ubicación o link de videollamada" value="${esc(f.ubicacion)}" autocomplete="off">
+            </div>
+            <div class="card-row">
+              <span class="card-row-label">${ICONOS.users}<span>Invitados</span></span>
+              <input type="text" class="inline-input" id="form-invitados" style="text-align:right" placeholder="Ninguno" value="${esc(f.invitados)}" autocomplete="off">
+            </div>
+            <div class="guest-chips-row">
+              <button type="button" class="guest-pill ${tieneAmbos ? 'active' : ''}" data-action="form-guest-preset" data-val="Mariana, Arturo">Mariana y Arturo</button>
+              <button type="button" class="guest-pill ${soloArturo ? 'active' : ''}" data-action="form-guest-preset" data-val="Arturo">Solo Arturo</button>
+              <button type="button" class="guest-pill ${soloMariana ? 'active' : ''}" data-action="form-guest-preset" data-val="Mariana">Solo Mariana</button>
+              <button type="button" class="guest-pill ${!invitadosActuales.trim() ? 'active' : ''}" data-action="form-guest-preset" data-val="">Sin invitados</button>
+            </div>
+          </div>
+
+          <div class="card-group">
+            <textarea class="notes-textarea" id="form-notas" placeholder="Notas, monto de pago o detalles adicionales…">${esc(f.notas)}</textarea>
+          </div>
+        </div>
+      </details>
     `;
   }
 
@@ -2226,7 +2276,7 @@
           <div class="field-stack">
             <input type="text" id="pair-code-input" class="field-input" placeholder="Pega aquí el código AG-… o enlace" value="${esc(UI.codigoPegado)}" autocomplete="off" autocapitalize="off" spellcheck="false">
             <div class="btn-row-2" style="margin-top:4px">
-              <button type="button" class="btn-block" data-action="paste-clipboard-code">Pegar portapapeles</button>
+              <button type="button" class="btn-block" data-action="paste-clipboard-code">Pegar código</button>
               <button type="button" class="btn-block primary-white" data-action="apply-pair-code">Vincular ahora</button>
             </div>
           </div>
@@ -2238,7 +2288,7 @@
         <div class="card-group">
           <div class="field-stack">
             <label for="cfg-gas-url">URL de la aplicación web (/exec)</label>
-            <input type="url" id="cfg-gas-url" class="field-input" placeholder="https://script.google.com/macros/s/…/exec" value="${esc(Store.S.conn.url)}" autocomplete="off" autocapitalize="off" spellcheck="false">
+            <input type="url" id="cfg-gas-url" class="field-input" placeholder="https://script.google.com/…/exec" value="${esc(Store.S.conn.url)}" autocomplete="off" autocapitalize="off" spellcheck="false">
           </div>
           <div class="field-stack">
             <label for="cfg-gas-key">Clave secreta (CLAVE_ACCESO en Code.gs)</label>
@@ -2482,8 +2532,14 @@
         desplazarseMes(parseInt(el.dataset.delta, 10) || 0);
         break;
 
+      case 'toggle-month-modes':
+        UI.mostrarModosMes = !UI.mostrarModosMes;
+        renderTodo(false);
+        break;
+
       case 'set-month-mode':
         Store.P.modoMes = el.dataset.mode || 'detallada';
+        UI.mostrarModosMes = false;
         Store.guardarPrefs();
         renderTodo(false);
         break;
