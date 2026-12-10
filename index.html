@@ -1,0 +1,92 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Agenda · Calendario en Pareja</title>
+  <meta name="description" content="Agenda minimalista en modo oscuro organizada por niveles de acercamiento (Año, Mes y Día) sincronizada en pareja.">
+
+  <!-- Configuración Web App / PWA para iPhone Safari -->
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="Agenda">
+  <meta name="theme-color" content="#000000">
+
+  <link rel="manifest" href="manifest.json">
+  <link rel="apple-touch-icon" href="icon-180.png">
+  <link rel="icon" type="image/png" href="icon-512.png">
+
+  <!-- Tipografía Inter con fallback inmediato a SF Pro en iOS -->
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+
+  <link rel="stylesheet" href="css/styles.css">
+</head>
+<body>
+  <div class="app-shell" id="app-shell">
+    <!-- Barra superior flotante con efecto cristal -->
+    <header class="topbar" id="topbar">
+      <div class="topbar-row" id="topbar-row"></div>
+      <div class="segmented-wrap" id="level-bar">
+        <div class="segmented level-seg" role="tablist" aria-label="Nivel de vista">
+          <button type="button" class="seg-btn" role="tab" data-action="set-level" data-level="anio">Año</button>
+          <button type="button" class="seg-btn" role="tab" data-action="set-level" data-level="mes">Mes</button>
+          <button type="button" class="seg-btn" role="tab" data-action="set-level" data-level="semana">Semana</button>
+          <button type="button" class="seg-btn" role="tab" data-action="set-level" data-level="dia">Día</button>
+        </div>
+      </div>
+      <div class="segmented-wrap month-modes" id="month-modes-bar" hidden>
+        <div class="segmented" role="tablist" aria-label="Modo de vista del mes">
+          <button type="button" class="seg-btn" role="tab" id="mode-btn-compacta" data-action="set-month-mode" data-mode="compacta">Compacta</button>
+          <button type="button" class="seg-btn" role="tab" id="mode-btn-apilada" data-action="set-month-mode" data-mode="apilada">Apilada</button>
+          <button type="button" class="seg-btn active" role="tab" id="mode-btn-detallada" data-action="set-month-mode" data-mode="detallada">Detallada</button>
+          <button type="button" class="seg-btn" role="tab" id="mode-btn-lista" data-action="set-month-mode" data-mode="lista">Lista</button>
+        </div>
+      </div>
+    </header>
+
+    <!-- Escenario principal de niveles: Año -> Mes -> Día -->
+    <main class="view-stage" id="view-stage" aria-live="polite"></main>
+
+    <!-- Controles inferiores flotantes con efecto de cristal -->
+    <div class="floating-dock" aria-label="Acciones rápidas">
+      <div class="floating-dock-inner">
+        <button type="button" class="glass-fab fab-today" id="btn-floating-today" data-action="go-today">
+          Hoy
+        </button>
+        <div class="dock-center" id="dock-center"></div>
+        <div class="dock-right">
+          <button type="button" class="glass-fab fab-inbox" id="btn-floating-inbox" data-action="open-inbox" aria-label="Bandeja de propuestas">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 13l3-8h12l3 8v6H3z"/><path d="M3 13h5l1 3h6l1-3h5"/></svg>
+            <span class="inbox-badge tabular" id="inbox-badge" hidden></span>
+          </button>
+        <button type="button" class="glass-fab fab-add" id="btn-floating-add" data-action="open-create" aria-label="Crear evento o recordatorio">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round">
+            <path d="M12 5v14M5 12h14"/>
+          </svg>
+        </button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Hoja modal deslizable (Crear/Editar, Detalle, Calendarios, Buscador, Sincronización QR) -->
+  <div class="sheet-backdrop" id="sheet-backdrop" data-action="close-sheet"></div>
+  <aside class="sheet-panel" id="sheet-panel" role="dialog" aria-modal="true" aria-labelledby="sheet-title">
+    <div class="sheet-grabber" aria-hidden="true"></div>
+    <div class="sheet-header" id="sheet-header"></div>
+    <div class="sheet-body" id="sheet-body"></div>
+  </aside>
+
+  <!-- Mensajes breves -->
+  <div class="toast" id="app-toast" role="status" aria-live="polite"></div>
+
+  <script src="js/holidays-mx.js"></script>
+  <script src="js/recurrence.js"></script>
+  <script src="js/qr.js"></script>
+  <script src="js/sync.js"></script>
+  <script src="js/app.js"></script>
+</body>
+</html>
