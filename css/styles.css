@@ -123,9 +123,7 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
   position: sticky;
   top: 0;
   z-index: 40;
-  background: var(--glass-bg);
-  -webkit-backdrop-filter: blur(22px) saturate(165%);
-  backdrop-filter: blur(22px) saturate(165%);
+  background: var(--bg);
   border-bottom: 1px solid var(--glass-border);
   padding: var(--safe-top) 14px 10px;
 }
