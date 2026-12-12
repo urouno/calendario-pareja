@@ -264,18 +264,31 @@
     return libres;
   }
 
+  let datosVersion = 0;
+  let cacheProximoJuntos = null;
+
   /** Siguiente plan de los dos (calendario Novios o con ambos de invitados). */
   function proximoJuntos() {
     const hoy = D.hoyYmd();
     const ahora = D.ahoraMinutos();
+    if (
+      cacheProximoJuntos &&
+      cacheProximoJuntos.ver === datosVersion &&
+      cacheProximoJuntos.hoy === hoy &&
+      cacheProximoJuntos.minuto === ahora
+    ) {
+      return cacheProximoJuntos.val;
+    }
     const lista = expandirVista(null, hoy, D.sumarDias(hoy, 120));
-    return lista.find(it =>
+    const val = lista.find(it =>
       it.fecha === it.fechaOcurrencia &&
       duenoInstancia(it) === 'ambos' &&
       !esPropuestaPendiente(it) &&
       !it.completado &&
       (it.fecha > hoy || it.todoElDia || it.finMinDia > ahora)
     ) || null;
+    cacheProximoJuntos = { ver: datosVersion, hoy, minuto: ahora, val };
+    return val;
   }
 
   function propuestasActivas() {
@@ -337,13 +350,59 @@
       </div>`;
   }
 
+  const NIVELES_ORDEN = ['anio', 'mes', 'semana', 'dia'];
+  const MODOS_MES_ORDEN = ['compacta', 'apilada', 'detallada', 'lista'];
+  const CLASES_ANIM_STAGE = ['anim-zoom-in', 'anim-zoom-out', 'anim-slide-left', 'anim-slide-right', 'anim-fade'];
+  let stageAnimTimer = null;
+  let ultimoTopbarHTML = '';
+  let ultimoDockCentroHTML = null;
+
+  function animarStage(stage, transicion) {
+    if (!stage) return;
+    clearTimeout(stageAnimTimer);
+    stage.classList.remove(...CLASES_ANIM_STAGE);
+    if (!transicion || transicion === 'none') return;
+    const clase = `anim-${transicion}`;
+    if (CLASES_ANIM_STAGE.indexOf(clase) < 0) return;
+    void stage.offsetWidth;
+    stage.classList.add(clase);
+    const limpiar = () => {
+      clearTimeout(stageAnimTimer);
+      stage.classList.remove(clase);
+      stage.removeEventListener('animationend', limpiar);
+    };
+    stage.addEventListener('animationend', limpiar, { once: true });
+    stageAnimTimer = setTimeout(limpiar, 320);
+  }
+
+  function actualizarVisibilidadModosMes() {
+    const modesBar = document.getElementById('month-modes-bar');
+    const abierto = UI.nivel === 'mes' && Boolean(UI.mostrarModosMes);
+    if (modesBar) {
+      modesBar.classList.toggle('is-open', abierto);
+      modesBar.setAttribute('aria-hidden', String(!abierto));
+      if ('inert' in modesBar) modesBar.inert = !abierto;
+    }
+    const btn = document.querySelector('.foco-mode-btn');
+    if (btn) {
+      btn.classList.toggle('open', abierto);
+      btn.setAttribute('aria-expanded', String(abierto));
+    }
+    requestAnimationFrame(medirTopbar);
+  }
+
   /* =========================================================================
      Renderizado Principal (Barra Superior + Nivel Activo)
      ========================================================================= */
-  function renderTodo(scrollDiaHora) {
+  function renderTodo(scrollDiaHora, transicion) {
     renderTopbar();
     const stage = document.getElementById('view-stage');
     if (!stage) return;
+
+    // Limpiar cualquier transform residual de un gesto swipe antes de pintar
+    stage.classList.remove('is-dragging', 'is-snapping');
+    stage.style.transform = '';
+    stage.style.opacity = '';
 
     if (UI.nivel === 'anio') {
       stage.innerHTML = htmlVistaAnio();
@@ -354,8 +413,16 @@
     } else {
       stage.innerHTML = htmlVistaDia();
       if (scrollDiaHora) {
-        requestAnimationFrame(() => centrarScrollDia());
+        const suave = scrollDiaHora === 'smooth';
+        requestAnimationFrame(() => centrarScrollDia(suave));
       }
+    }
+
+    if (transicion && transicion !== 'none') {
+      if (UI.nivel !== 'dia' && global.scrollY > 0) {
+        global.scrollTo({ top: 0, behavior: 'auto' });
+      }
+      animarStage(stage, transicion);
     }
 
     renderDock();
@@ -375,7 +442,7 @@
     if (btnInbox) btnInbox.setAttribute('aria-label', pendientes ? `Bandeja: ${pendientes} ${pendientes === 1 ? 'propuesta' : 'propuestas'}` : 'Bandeja de propuestas');
     if (!centro) return;
     const prox = UI.nivel === 'dia' ? null : proximoJuntos();
-    centro.innerHTML = prox ? `
+    const htmlCentro = prox ? `
       <button type="button" class="glass-fab next-together" style="--cal:${colorJuntos()}" data-action="open-detail" data-event-id="${esc(prox.eventoId)}" data-date="${prox.fecha}">
         ${ICONOS.heart}
         <span class="next-together-txt">
@@ -383,6 +450,10 @@
           <span class="next-together-title">${esc(prox.titulo)}</span>
         </span>
       </button>` : '';
+    if (htmlCentro !== ultimoDockCentroHTML) {
+      centro.innerHTML = htmlCentro;
+      ultimoDockCentroHTML = htmlCentro;
+    }
   }
 
   /** Alto real de la barra superior: la cabecera fija de la vista Día se pega justo debajo. */
@@ -421,6 +492,9 @@
 
     const levelBar = document.getElementById('level-bar');
     if (levelBar) {
+      const seg = levelBar.querySelector('.segmented');
+      const idxNivel = Math.max(0, NIVELES_ORDEN.indexOf(UI.nivel));
+      if (seg) seg.style.setProperty('--seg-idx', String(idxNivel));
       levelBar.querySelectorAll('[data-level]').forEach(b => {
         const on = b.dataset.level === UI.nivel;
         b.classList.toggle('active', on);
@@ -428,10 +502,10 @@
       });
     }
 
+    let nuevoRowHTML = '';
     if (UI.nivel === 'anio') {
       UI.mostrarModosMes = false;
-      modesBar.hidden = true;
-      row.innerHTML = `
+      nuevoRowHTML = `
         <div class="year-header-nav">
           <h1 class="year-title-big tabular">${UI.anio}</h1>
           <button type="button" class="nav-step-btn" data-action="step-year" data-delta="-1" aria-label="Año anterior">${ICONOS.chevLeft}</button>
@@ -440,9 +514,11 @@
         ${derechaHTML}
       `;
     } else if (UI.nivel === 'mes') {
-      modesBar.hidden = !UI.mostrarModosMes;
       const modo = Store.P.modoMes || 'detallada';
-      ['compacta', 'apilada', 'detallada', 'lista'].forEach(m => {
+      const segModos = modesBar.querySelector('.segmented');
+      const idxModo = Math.max(0, MODOS_MES_ORDEN.indexOf(modo));
+      if (segModos) segModos.style.setProperty('--seg-idx', String(idxModo));
+      MODOS_MES_ORDEN.forEach(m => {
         const b = document.getElementById(`mode-btn-${m}`);
         if (b) {
           b.classList.toggle('active', m === modo);
@@ -450,7 +526,7 @@
         }
       });
 
-      row.innerHTML = `
+      nuevoRowHTML = `
         <div class="topbar-left">
           <button type="button" class="back-btn tabular" data-action="zoom-to-year" aria-label="Volver al año ${UI.anio}">
             ${ICONOS.back}
@@ -466,9 +542,8 @@
       `;
     } else if (UI.nivel === 'semana') {
       UI.mostrarModosMes = false;
-      modesBar.hidden = true;
       const nombreMes = D.MESES_CORTOS[D.parseYmd(UI.fechaSel).getMonth()];
-      row.innerHTML = `
+      nuevoRowHTML = `
         <div class="topbar-left">
           <button type="button" class="back-btn" data-action="zoom-to-month" aria-label="Volver a ${nombreMes}">
             ${ICONOS.back}
@@ -484,11 +559,10 @@
       `;
     } else {
       UI.mostrarModosMes = false;
-      modesBar.hidden = true;
       const d = D.parseYmd(UI.fechaSel);
       const nombreMesCorto = D.MESES_CORTOS[d.getMonth()];
       const nombreMesLargo = D.MESES[d.getMonth()];
-      row.innerHTML = `
+      nuevoRowHTML = `
         <div class="topbar-left">
           <button type="button" class="back-btn" data-action="zoom-to-month" aria-label="Volver a ${nombreMesLargo}">
             ${ICONOS.back}
@@ -500,6 +574,12 @@
         </div>
         ${derechaHTML}
       `;
+    }
+
+    actualizarVisibilidadModosMes();
+    if (nuevoRowHTML !== ultimoTopbarHTML) {
+      row.innerHTML = nuevoRowHTML;
+      ultimoTopbarHTML = nuevoRowHTML;
     }
   }
 
@@ -792,30 +872,7 @@
     }
 
     const delDiaSel = porDia.get(UI.fechaSel) || expandirVista(visibles, UI.fechaSel, UI.fechaSel);
-    const esSelHoy = UI.fechaSel === hoy;
-    const juntosSel = delDiaSel.filter(ev => duenoInstancia(ev) === 'ambos').length;
-    const libreSel = !expandirVista(null, UI.fechaSel, UI.fechaSel).some(cuentaComoPlan);
-
-    const resumenHTML = `
-      <section class="day-summary-panel">
-        <div class="day-summary-header">
-          <h2 class="day-summary-title">${esc(D.formatearFechaLarga(UI.fechaSel))}</h2>
-          <div class="day-summary-actions">
-            ${esSelHoy ? `<span class="day-summary-badge">Hoy${delDiaSel.length ? ' · ' + delDiaSel.length : ''}</span>` : ''}
-            ${juntosSel ? `<span class="day-summary-badge juntos" style="--cal:${colorJuntos()}">${juntosSel} juntos</span>` : ''}
-            <button type="button" class="open-day-link" data-action="zoom-to-day" data-date="${UI.fechaSel}">
-              Ver día ›
-            </button>
-          </div>
-        </div>
-        ${delDiaSel.length
-          ? `<div class="agenda-card-list">${delDiaSel.map(ev => htmlTarjetaEventoFila(ev, hoy)).join('')}</div>`
-          : libreSel
-            ? `<div class="free-pill free-pill-lg" style="--cal:${colorJuntos()}"><span>Día libre para los dos</span><button type="button" class="free-pill-btn" data-action="propose-on" data-date="${UI.fechaSel}">Proponer plan</button></div>`
-            : `<button type="button" class="empty-day-box" style="width:100%" data-action="open-create">Sin eventos programados · Toca aquí o <b>+</b> para agregar</button>`
-        }
-      </section>
-    `;
+    const resumenHTML = htmlResumenDiaMes(UI.fechaSel, delDiaSel, hoy);
 
     return `
       ${htmlFiltroPersonas()}
@@ -824,6 +881,64 @@
       ${leyendaHTML}
       ${resumenHTML}
     `;
+  }
+
+  function htmlResumenDiaMes(fecha, delDiaSel, hoyStr) {
+    const hoy = hoyStr || D.hoyYmd();
+    const lista = delDiaSel || expandirVista(Store.filtroVisibilidad(), fecha, fecha);
+    const esSelHoy = fecha === hoy;
+    const juntosSel = lista.filter(ev => duenoInstancia(ev) === 'ambos').length;
+    const libreSel = !expandirVista(null, fecha, fecha).some(cuentaComoPlan);
+
+    return `
+      <section class="day-summary-panel" id="day-summary-panel">
+        <div class="day-summary-header">
+          <h2 class="day-summary-title">${esc(D.formatearFechaLarga(fecha))}</h2>
+          <div class="day-summary-actions">
+            ${esSelHoy ? `<span class="day-summary-badge">Hoy${lista.length ? ' · ' + lista.length : ''}</span>` : ''}
+            ${juntosSel ? `<span class="day-summary-badge juntos" style="--cal:${colorJuntos()}">${juntosSel} juntos</span>` : ''}
+            <button type="button" class="open-day-link" data-action="zoom-to-day" data-date="${fecha}">
+              Ver día ›
+            </button>
+          </div>
+        </div>
+        ${lista.length
+          ? `<div class="agenda-card-list">${lista.map(ev => htmlTarjetaEventoFila(ev, hoy)).join('')}</div>`
+          : libreSel
+            ? `<div class="free-pill free-pill-lg" style="--cal:${colorJuntos()}"><span>Día libre para los dos</span><button type="button" class="free-pill-btn" data-action="propose-on" data-date="${fecha}">Proponer plan</button></div>`
+            : `<button type="button" class="empty-day-box" style="width:100%" data-action="open-create">Sin eventos programados · Toca aquí o <b>+</b> para agregar</button>`
+        }
+      </section>
+    `;
+  }
+
+  function seleccionarDiaEnMes(fecha) {
+    const d = D.parseYmd(fecha);
+    const mismoMes = d.getFullYear() === UI.anio && d.getMonth() === UI.mes;
+    const grid = document.getElementById('month-grid');
+    const panel = document.getElementById('day-summary-panel');
+
+    if (!mismoMes || !grid || !panel) {
+      const antes = `${UI.anio}-${D.pad2(UI.mes + 1)}`;
+      const despues = `${d.getFullYear()}-${D.pad2(d.getMonth() + 1)}`;
+      cambiarFechaSeleccionada(fecha);
+      renderTodo(false, despues > antes ? 'slide-left' : 'slide-right');
+      return;
+    }
+
+    UI.fechaSel = fecha;
+    const prev = grid.querySelector('.m-cell.selected');
+    if (prev) prev.classList.remove('selected');
+    const next = grid.querySelector(`.m-cell[data-date="${fecha}"]`);
+    if (next) next.classList.add('selected');
+
+    const tmp = document.createElement('div');
+    tmp.innerHTML = htmlResumenDiaMes(fecha);
+    const nuevoPanel = tmp.firstElementChild;
+    if (nuevoPanel) {
+      nuevoPanel.classList.add('anim-swap');
+      panel.replaceWith(nuevoPanel);
+    }
   }
 
   function htmlMesLista(visibles) {
@@ -1085,7 +1200,7 @@
     `;
   }
 
-  function centrarScrollDia() {
+  function centrarScrollDia(suave) {
     if (UI.nivel !== 'dia') return;
     const hoy = D.hoyYmd();
     let horaObjetivo = 8;
@@ -1099,30 +1214,68 @@
     }
     const row = document.getElementById(`hour-row-${horaObjetivo}`);
     if (row) {
-      row.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      row.scrollIntoView({ behavior: suave ? 'smooth' : 'auto', block: 'start' });
     }
   }
 
   /* =========================================================================
      Hojas Modales: Crear/Editar, Detalle, Calendarios, Buscar y Pareja QR
      ========================================================================= */
+  let sheetHistoryId = 0;
+  let ignorarProximoPop = false;
+
   function abrirSheet(config) {
+    const yaAbierta = Boolean(UI.sheet);
     UI.sheet = config;
+    const backdrop = document.getElementById('sheet-backdrop');
+    const panel = document.getElementById('sheet-panel');
+    const body = document.getElementById('sheet-body');
     document.documentElement.classList.add('modal-open');
-    document.getElementById('sheet-backdrop').classList.add('open');
-    document.getElementById('sheet-panel').classList.add('open');
+    if (backdrop) {
+      backdrop.classList.remove('is-dragging');
+      backdrop.style.opacity = '';
+      backdrop.classList.add('open');
+    }
+    if (panel) {
+      panel.classList.remove('is-dragging');
+      panel.style.transform = '';
+      panel.classList.add('open');
+    }
+    if (body) body.scrollTop = 0;
+    if (!yaAbierta && !(global.location.hash || '').includes('vincular=')) {
+      try {
+        global.history.pushState({ agSheet: ++sheetHistoryId }, '');
+      } catch (_) {}
+    }
     pintarSheet();
   }
 
-  function cerrarSheet() {
+  function cerrarSheet(desdePopstate) {
+    const estabaAbierta = Boolean(UI.sheet);
     UI.sheet = null;
     UI.comentarioBorrador = '';
     UI.form = null;
     UI.nuevoCalAbierto = false;
     UI.calEdit = null;
     document.documentElement.classList.remove('modal-open');
-    document.getElementById('sheet-backdrop').classList.remove('open');
-    document.getElementById('sheet-panel').classList.remove('open');
+    const backdrop = document.getElementById('sheet-backdrop');
+    const panel = document.getElementById('sheet-panel');
+    if (backdrop) {
+      backdrop.classList.remove('is-dragging', 'open');
+      backdrop.style.opacity = '';
+    }
+    if (panel) {
+      panel.classList.remove('is-dragging', 'open');
+      panel.style.transform = '';
+    }
+    if (estabaAbierta && !desdePopstate && global.history.state && global.history.state.agSheet === sheetHistoryId) {
+      try {
+        ignorarProximoPop = true;
+        global.history.back();
+      } catch (_) {
+        ignorarProximoPop = false;
+      }
+    }
   }
 
   function pintarSheet() {
@@ -2423,8 +2576,30 @@
     UI.mes = d.getMonth();
   }
 
+  function transicionPorDelta(delta) {
+    return delta > 0 ? 'slide-left' : delta < 0 ? 'slide-right' : 'fade';
+  }
+
+  function pasoTemporal(dir) {
+    if (!dir) return;
+    const anim = transicionPorDelta(dir);
+    if (UI.nivel === 'anio') {
+      UI.anio += dir;
+      renderTodo(false, anim);
+    } else if (UI.nivel === 'mes') {
+      desplazarseMes(dir);
+    } else if (UI.nivel === 'semana') {
+      cambiarFechaSeleccionada(D.sumarDias(UI.fechaSel, 7 * dir));
+      renderTodo(false, anim);
+    } else if (UI.nivel === 'dia') {
+      cambiarFechaSeleccionada(D.sumarDias(UI.fechaSel, dir));
+      renderTodo(false, anim);
+    }
+  }
+
   function irAHoy() {
     const hoy = D.hoyYmd();
+    const fechaPrevia = UI.fechaSel;
     const yaEstabaEnHoy = UI.fechaSel === hoy &&
       UI.anio === parseInt(hoy.slice(0, 4), 10) &&
       UI.mes === parseInt(hoy.slice(5, 7), 10) - 1;
@@ -2433,12 +2608,15 @@
 
     if (UI.nivel === 'anio' && yaEstabaEnHoy) {
       UI.nivel = 'mes';
-      renderTodo(false);
+      renderTodo(false, 'zoom-in');
     } else if (UI.nivel === 'mes' && yaEstabaEnHoy) {
       UI.nivel = 'dia';
-      renderTodo(true);
+      renderTodo('instant', 'zoom-in');
+    } else if (UI.nivel === 'dia' && yaEstabaEnHoy) {
+      centrarScrollDia(true);
     } else {
-      renderTodo(UI.nivel === 'dia');
+      const anim = hoy > fechaPrevia ? 'slide-left' : hoy < fechaPrevia ? 'slide-right' : 'fade';
+      renderTodo(UI.nivel === 'dia' ? 'smooth' : false, anim);
       if (UI.nivel === 'mes' && Store.P.modoMes === 'lista') {
         const ancla = document.getElementById('list-today-anchor');
         if (ancla) ancla.scrollIntoView({ behavior: 'smooth', block: 'center' });
@@ -2447,6 +2625,7 @@
   }
 
   function desplazarseMes(delta) {
+    if (!delta) return;
     const dt = new Date(UI.anio, UI.mes + delta, 1);
     UI.anio = dt.getFullYear();
     UI.mes = dt.getMonth();
@@ -2456,7 +2635,7 @@
     } else {
       UI.fechaSel = `${UI.anio}-${D.pad2(UI.mes + 1)}-01`;
     }
-    renderTodo(false);
+    renderTodo(false, transicionPorDelta(delta));
   }
 
   /**
@@ -2495,7 +2674,7 @@
 
       case 'zoom-to-year':
         UI.nivel = 'anio';
-        renderTodo(false);
+        renderTodo(false, 'zoom-out');
         break;
 
       case 'select-month-from-year': {
@@ -2508,25 +2687,29 @@
           UI.fechaSel = `${UI.anio}-${D.pad2(m + 1)}-01`;
         }
         UI.nivel = 'mes';
-        renderTodo(false);
+        renderTodo(false, 'zoom-in');
         break;
       }
 
-      case 'zoom-to-month':
+      case 'zoom-to-month': {
+        const previo = UI.nivel;
         UI.nivel = 'mes';
-        renderTodo(false);
+        renderTodo(false, previo === 'anio' ? 'zoom-in' : 'zoom-out');
         break;
+      }
 
       case 'zoom-to-day':
         if (el.dataset.date) cambiarFechaSeleccionada(el.dataset.date);
         UI.nivel = 'dia';
-        renderTodo(true);
+        renderTodo('instant', 'zoom-in');
         break;
 
-      case 'step-year':
-        UI.anio += parseInt(el.dataset.delta, 10) || 0;
-        renderTodo(false);
+      case 'step-year': {
+        const delta = parseInt(el.dataset.delta, 10) || 0;
+        UI.anio += delta;
+        renderTodo(false, transicionPorDelta(delta));
         break;
+      }
 
       case 'step-month':
         desplazarseMes(parseInt(el.dataset.delta, 10) || 0);
@@ -2534,15 +2717,19 @@
 
       case 'toggle-month-modes':
         UI.mostrarModosMes = !UI.mostrarModosMes;
-        renderTodo(false);
+        actualizarVisibilidadModosMes();
         break;
 
-      case 'set-month-mode':
-        Store.P.modoMes = el.dataset.mode || 'detallada';
+      case 'set-month-mode': {
+        const nuevoModo = el.dataset.mode || 'detallada';
+        const cambio = Store.P.modoMes !== nuevoModo;
+        Store.P.modoMes = nuevoModo;
         UI.mostrarModosMes = false;
         Store.guardarPrefs();
-        renderTodo(false);
+        if (cambio) renderTodo(false, 'fade');
+        else actualizarVisibilidadModosMes();
         break;
+      }
 
       case 'tap-month-cell': {
         const fecha = el.dataset.date;
@@ -2550,18 +2737,18 @@
         if (UI.fechaSel === fecha) {
           cambiarFechaSeleccionada(fecha);
           UI.nivel = 'dia';
-          renderTodo(true);
+          renderTodo('instant', 'zoom-in');
         } else {
-          cambiarFechaSeleccionada(fecha);
-          renderTodo(false);
+          seleccionarDiaEnMes(fecha);
         }
         break;
       }
 
       case 'select-day-in-strip':
-        if (el.dataset.date) {
+        if (el.dataset.date && el.dataset.date !== UI.fechaSel) {
+          const dir = el.dataset.date > UI.fechaSel ? 1 : -1;
           cambiarFechaSeleccionada(el.dataset.date);
-          renderTodo(false);
+          renderTodo(false, transicionPorDelta(dir));
         }
         break;
 
@@ -2937,11 +3124,13 @@
 
       case 'set-level': {
         const nivel = el.dataset.level;
-        if (['anio', 'mes', 'semana', 'dia'].indexOf(nivel) < 0) return;
+        const idxNuevo = NIVELES_ORDEN.indexOf(nivel);
+        if (idxNuevo < 0 || nivel === UI.nivel) return;
+        const idxPrev = NIVELES_ORDEN.indexOf(UI.nivel);
         if (nivel === 'anio') UI.anio = D.parseYmd(UI.fechaSel).getFullYear();
         else cambiarFechaSeleccionada(UI.fechaSel);
         UI.nivel = nivel;
-        renderTodo(nivel === 'dia');
+        renderTodo(nivel === 'dia' ? 'instant' : false, idxNuevo > idxPrev ? 'zoom-in' : 'zoom-out');
         break;
       }
 
@@ -2949,10 +3138,12 @@
         Store.fijarFoco(el.dataset.foco || 'todos');
         break;
 
-      case 'step-week':
-        cambiarFechaSeleccionada(D.sumarDias(UI.fechaSel, 7 * (parseInt(el.dataset.delta, 10) || 0)));
-        renderTodo(false);
+      case 'step-week': {
+        const delta = parseInt(el.dataset.delta, 10) || 0;
+        cambiarFechaSeleccionada(D.sumarDias(UI.fechaSel, 7 * delta));
+        renderTodo(false, transicionPorDelta(delta));
         break;
+      }
 
       case 'propose-on': {
         ev.stopPropagation();
@@ -3130,47 +3321,210 @@
     });
 
     document.addEventListener('keydown', ev => {
-      if (ev.key === 'Escape' && UI.sheet) cerrarSheet();
+      if (ev.key === 'Escape') {
+        if (UI.sheet) {
+          cerrarSheet();
+          return;
+        }
+        const ae = document.activeElement;
+        if (ae && /^(INPUT|TEXTAREA|SELECT)$/.test(ae.tagName)) return;
+        if (UI.nivel === 'dia' || UI.nivel === 'semana') {
+          UI.nivel = 'mes';
+          renderTodo(false, 'zoom-out');
+        } else if (UI.nivel === 'mes') {
+          UI.nivel = 'anio';
+          renderTodo(false, 'zoom-out');
+        }
+        return;
+      }
       if (ev.key === 'Enter' && ev.target && ev.target.id === 'note-input') {
         ev.preventDefault();
         const btn = document.querySelector('[data-action="send-comment"]');
         if (btn) manejarAccion('send-comment', btn, ev);
+        return;
+      }
+      if (UI.sheet || ev.ctrlKey || ev.metaKey || ev.altKey) return;
+      const ae = document.activeElement;
+      if (ae && (/^(INPUT|TEXTAREA|SELECT)$/.test(ae.tagName) || ae.isContentEditable)) return;
+
+      if (ev.key === 'ArrowLeft') {
+        ev.preventDefault();
+        pasoTemporal(-1);
+      } else if (ev.key === 'ArrowRight') {
+        ev.preventDefault();
+        pasoTemporal(1);
+      } else if (ev.key === 't' || ev.key === 'T') {
+        ev.preventDefault();
+        irAHoy();
       }
     });
 
-    // Gestos táctiles horizontales (Swipe para cambiar de año, mes o día)
+    // Gestos táctiles horizontales con seguimiento en tiempo real (Swipe entre año, mes, semana o día)
     let touchX0 = null;
     let touchY0 = 0;
+    let touchT0 = 0;
+    let swipeLock = null;
+    let swipeDx = 0;
+    let snapTimer = null;
     const stage = document.getElementById('view-stage');
     if (stage) {
       stage.addEventListener('touchstart', e => {
-        if (e.touches.length !== 1) return;
+        if (e.touches.length !== 1 || UI.sheet) return;
+        if (e.target && e.target.closest && e.target.closest('.foco-row, .allday-pills')) return;
+        clearTimeout(snapTimer);
         touchX0 = e.touches[0].clientX;
         touchY0 = e.touches[0].clientY;
+        touchT0 = performance.now();
+        swipeLock = null;
+        swipeDx = 0;
       }, { passive: true });
 
-      stage.addEventListener('touchend', e => {
-        if (touchX0 === null || UI.sheet) return;
-        const dx = e.changedTouches[0].clientX - touchX0;
-        const dy = e.changedTouches[0].clientY - touchY0;
-        touchX0 = null;
-        if (Math.abs(dx) < 62 || Math.abs(dx) < Math.abs(dy) * 1.5) return;
-
-        const dir = dx < 0 ? 1 : -1;
-        if (UI.nivel === 'anio') {
-          UI.anio += dir;
-          renderTodo(false);
-        } else if (UI.nivel === 'mes') {
-          desplazarseMes(dir);
-        } else if (UI.nivel === 'semana') {
-          cambiarFechaSeleccionada(D.sumarDias(UI.fechaSel, 7 * dir));
-          renderTodo(false);
-        } else if (UI.nivel === 'dia') {
-          cambiarFechaSeleccionada(D.sumarDias(UI.fechaSel, dir));
-          renderTodo(false);
+      stage.addEventListener('touchmove', e => {
+        if (touchX0 === null || UI.sheet || e.touches.length !== 1) return;
+        const dx = e.touches[0].clientX - touchX0;
+        const dy = e.touches[0].clientY - touchY0;
+        if (swipeLock === null) {
+          if (Math.abs(dy) > 10 && Math.abs(dy) >= Math.abs(dx)) {
+            swipeLock = 'v';
+            return;
+          }
+          if (Math.abs(dx) > 10 && Math.abs(dx) > Math.abs(dy) * 1.2) {
+            swipeLock = 'h';
+            stage.classList.remove('is-snapping');
+            stage.classList.add('is-dragging');
+          } else {
+            return;
+          }
         }
+        if (swipeLock !== 'h') return;
+        swipeDx = dx;
+        const offset = Math.max(-96, Math.min(96, dx * 0.48));
+        const op = Math.max(0.55, 1 - Math.abs(offset) / 240);
+        stage.style.transform = `translate3d(${offset}px, 0, 0)`;
+        stage.style.opacity = String(op);
       }, { passive: true });
+
+      const finalizarSwipeStage = e => {
+        if (touchX0 === null) return;
+        const eraHorizontal = swipeLock === 'h';
+        const dx = swipeDx || (e.changedTouches && e.changedTouches[0] ? e.changedTouches[0].clientX - touchX0 : 0);
+        const dy = e.changedTouches && e.changedTouches[0] ? e.changedTouches[0].clientY - touchY0 : 0;
+        const dt = Math.max(1, performance.now() - touchT0);
+        touchX0 = null;
+        swipeLock = null;
+        swipeDx = 0;
+
+        if (UI.sheet) return;
+        const vx = Math.abs(dx) / dt;
+        const valido = e.type === 'touchend' && (
+          (eraHorizontal && (Math.abs(dx) >= 56 || (vx >= 0.42 && Math.abs(dx) >= 28))) ||
+          (!eraHorizontal && Math.abs(dx) >= 62 && Math.abs(dx) >= Math.abs(dy) * 1.5)
+        );
+
+        if (valido) {
+          pasoTemporal(dx < 0 ? 1 : -1);
+        } else if (eraHorizontal) {
+          stage.classList.remove('is-dragging');
+          stage.classList.add('is-snapping');
+          stage.style.transform = 'translate3d(0, 0, 0)';
+          stage.style.opacity = '1';
+          const limpiarSnap = () => {
+            clearTimeout(snapTimer);
+            stage.classList.remove('is-snapping');
+            stage.style.transform = '';
+            stage.style.opacity = '';
+          };
+          stage.addEventListener('transitionend', limpiarSnap, { once: true });
+          snapTimer = setTimeout(limpiarSnap, 260);
+        }
+      };
+
+      stage.addEventListener('touchend', finalizarSwipeStage, { passive: true });
+      stage.addEventListener('touchcancel', finalizarSwipeStage, { passive: true });
     }
+
+    // Deslizar hacia abajo para cerrar hojas modales (estilo iOS)
+    const sheetPanel = document.getElementById('sheet-panel');
+    const sheetBackdrop = document.getElementById('sheet-backdrop');
+    const sheetBody = document.getElementById('sheet-body');
+    if (sheetPanel && sheetBackdrop && sheetBody) {
+      let shY0 = null;
+      let shX0 = 0;
+      let shT0 = 0;
+      let shDragging = false;
+      let shDy = 0;
+      let shEnBody = false;
+
+      sheetPanel.addEventListener('touchstart', e => {
+        if (!UI.sheet || e.touches.length !== 1) return;
+        const enCabecera = Boolean(e.target && e.target.closest && e.target.closest('.sheet-grabber, .sheet-header'));
+        const enBodyArriba = Boolean(e.target && e.target.closest && e.target.closest('#sheet-body')) && sheetBody.scrollTop <= 0;
+        if (!enCabecera && !enBodyArriba) return;
+        shY0 = e.touches[0].clientY;
+        shX0 = e.touches[0].clientX;
+        shT0 = performance.now();
+        shDragging = false;
+        shDy = 0;
+        shEnBody = !enCabecera;
+      }, { passive: true });
+
+      sheetPanel.addEventListener('touchmove', e => {
+        if (shY0 === null || !UI.sheet || e.touches.length !== 1) return;
+        const dy = e.touches[0].clientY - shY0;
+        const dx = e.touches[0].clientX - shX0;
+        if (!shDragging) {
+          if (dy < 0 || Math.abs(dx) > Math.abs(dy)) {
+            shY0 = null;
+            return;
+          }
+          if (dy > 8 && (!shEnBody || sheetBody.scrollTop <= 0)) {
+            shDragging = true;
+            sheetPanel.classList.add('is-dragging');
+            sheetBackdrop.classList.add('is-dragging');
+          } else {
+            return;
+          }
+        }
+        shDy = Math.max(0, dy);
+        sheetPanel.style.transform = `translate3d(0, ${shDy}px, 0)`;
+        sheetBackdrop.style.opacity = String(Math.max(0, 1 - shDy / 320));
+        if (e.cancelable) e.preventDefault();
+      }, { passive: false });
+
+      const finalizarDragSheet = e => {
+        if (shY0 === null) return;
+        const estabaArrastrando = shDragging;
+        const dy = shDy;
+        const vy = dy / Math.max(1, performance.now() - shT0);
+        shY0 = null;
+        shDragging = false;
+        shDy = 0;
+        if (!estabaArrastrando) return;
+
+        sheetPanel.classList.remove('is-dragging');
+        sheetBackdrop.classList.remove('is-dragging');
+        sheetPanel.style.transform = '';
+        sheetBackdrop.style.opacity = '';
+
+        if (e.type === 'touchend' && (dy > 110 || (vy > 0.5 && dy > 42))) {
+          cerrarSheet();
+        }
+      };
+
+      sheetPanel.addEventListener('touchend', finalizarDragSheet, { passive: true });
+      sheetPanel.addEventListener('touchcancel', finalizarDragSheet, { passive: true });
+    }
+
+    // Botón Atrás del navegador/móvil cierra la hoja modal si hay una abierta
+    global.addEventListener('popstate', () => {
+      if (ignorarProximoPop) {
+        ignorarProximoPop = false;
+        return;
+      }
+      if (UI.sheet) {
+        cerrarSheet(true);
+      }
+    });
   }
 
   /* =========================================================================
@@ -3208,6 +3562,10 @@
   function iniciar() {
     registrarEventosDOM();
     global.addEventListener('resize', medirTopbar);
+    if ('ResizeObserver' in global) {
+      const tb = document.getElementById('topbar');
+      if (tb) new ResizeObserver(medirTopbar).observe(tb);
+    }
 
     // Una sincronización de fondo no debe borrar lo que se está escribiendo (nota, nombre, frase)
     const escribiendoEnSheet = () => {
@@ -3219,6 +3577,7 @@
         renderTopbar();
         if (UI.sheet && UI.sheet.tipo === 'sync') pintarSheet();
       } else {
+        datosVersion++;
         renderTodo(false);
         if (UI.sheet && ['calendarios', 'detalle', 'sync', 'bandeja', 'finanzas'].indexOf(UI.sheet.tipo) >= 0 &&
             !escribiendoEnSheet()) {
@@ -3232,7 +3591,7 @@
     if (vistaInicial === 'dia' || vistaInicial === 'semana') {
       UI.nivel = vistaInicial;
     }
-    renderTodo(UI.nivel === 'dia');
+    renderTodo(UI.nivel === 'dia' ? 'instant' : false);
     procesarParametrosIniciales();
     // Abrir un enlace #vincular=… con la app ya abierta en la misma pestaña
     global.addEventListener('hashchange', () => {

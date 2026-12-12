@@ -30,15 +30,15 @@
     <header class="topbar" id="topbar">
       <div class="topbar-row" id="topbar-row"></div>
       <div class="segmented-wrap" id="level-bar">
-        <div class="segmented level-seg" role="tablist" aria-label="Nivel de vista">
+        <div class="segmented level-seg has-thumb" role="tablist" aria-label="Nivel de vista" style="--seg-idx: 1">
           <button type="button" class="seg-btn" role="tab" data-action="set-level" data-level="anio">Año</button>
           <button type="button" class="seg-btn" role="tab" data-action="set-level" data-level="mes">Mes</button>
           <button type="button" class="seg-btn" role="tab" data-action="set-level" data-level="semana">Semana</button>
           <button type="button" class="seg-btn" role="tab" data-action="set-level" data-level="dia">Día</button>
         </div>
       </div>
-      <div class="segmented-wrap month-modes" id="month-modes-bar" hidden>
-        <div class="segmented" role="tablist" aria-label="Modo de vista del mes">
+      <div class="segmented-wrap month-modes" id="month-modes-bar" aria-hidden="true" inert>
+        <div class="segmented has-thumb" role="tablist" aria-label="Modo de vista del mes" style="--seg-idx: 2">
           <button type="button" class="seg-btn" role="tab" id="mode-btn-compacta" data-action="set-month-mode" data-mode="compacta">Compacta</button>
           <button type="button" class="seg-btn" role="tab" id="mode-btn-apilada" data-action="set-month-mode" data-mode="apilada">Apilada</button>
           <button type="button" class="seg-btn active" role="tab" id="mode-btn-detallada" data-action="set-month-mode" data-mode="detallada">Detallada</button>
