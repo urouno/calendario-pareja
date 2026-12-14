@@ -167,7 +167,7 @@
     }
     el.classList.add('show');
     clearTimeout(toastTimer);
-    toastTimer = setTimeout(() => el.classList.remove('show'), boton ? MS_TOAST_BOTON : 2400);
+    toastTimer = setTimeout(() => el.classList.remove('show'), boton ? MS_TOAST_BOTON : Math.max(2400, String(msg).length * 60));
   }
 
   /**
