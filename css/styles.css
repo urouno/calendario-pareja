@@ -1796,7 +1796,8 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
 .confirm-dialog.con-opciones .btn-row-2 { grid-template-columns: 1fr; }
 .confirm-dialog.con-opciones #confirm-ok { order: 1; }
 .confirm-dialog.con-opciones #confirm-otra { order: 2; }
-.confirm-dialog.con-opciones #confirm-cancelar { order: 3; background: none; border-color: transparent; }
+.confirm-dialog.con-opciones #confirm-otra2 { order: 3; }
+.confirm-dialog.con-opciones #confirm-cancelar { order: 4; background: none; border-color: transparent; }
 
 
 /* ==========================================================================
@@ -1961,8 +1962,6 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
 .leido > span { display: flex; flex-direction: column; min-width: 0; }
 .leido b { font-weight: 600; }
 .leido span span { color: var(--text-soft); }
-.leido-nota { margin: 10px 4px 0 15px; font-size: 14px; line-height: 1.4; color: var(--warn); }
-
 .sug-fila { display: flex; gap: 8px; margin-top: 10px; overflow-x: auto; scrollbar-width: none; }
 .sug-fila::-webkit-scrollbar { display: none; }
 .sug {
@@ -2712,4 +2711,47 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
   }
 }
 
+/* Repetición a la medida y avisos */
+#form-repetir > .card-row:last-of-type,
+#form-avisos > .card-row:last-child { border-bottom: 1px solid var(--hairline-soft); }
+#form-avisos:last-child > .card-row:last-child { border-bottom: none; }
+.rep-cada, .rep-fin { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.rep-num {
+  width: 56px;
+  min-height: 44px;
+  padding: 0 6px;
+  border-radius: var(--r-sm);
+  background: var(--surface-high);
+  color: var(--text);
+  font-size: 16px;
+  font-weight: 500;
+  text-align: center;
+  appearance: textfield;
+  -moz-appearance: textfield;
+}
+.rep-num::-webkit-inner-spin-button { appearance: none; -webkit-appearance: none; }
+.rep-dias { gap: 4px; padding: 6px 10px; }
+.rep-dia {
+  flex: 1 1 0;
+  min-width: 0;
+  height: 44px;
+  border-radius: var(--r-sm);
+  background: var(--surface-high);
+  color: var(--text-soft);
+  font-size: 15px;
+}
+.rep-dia.on { background: var(--text); color: #000; font-weight: 600; }
+.rep-resumen { margin: 0; padding: 10px 15px 12px; font-size: 13.5px; line-height: 1.4; color: var(--text-soft); border-bottom: 1px solid var(--hairline-soft); }
+.cal-aviso-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 52px; }
+.cal-aviso-row b { display: block; font-size: 14.5px; font-weight: 500; color: var(--text); }
+.cal-aviso-row small { font-size: 12.5px; color: var(--muted); }
 
+/* Importar y exportar */
+.file-btn { position: relative; overflow: hidden; }
+.file-btn input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; font-size: 16px; }
+.file-btn:focus-within { outline: 2px solid var(--text); outline-offset: 2px; }
+.ics-total { margin: 4px 0 2px; font-size: 28px; font-weight: 600; line-height: 1.15; }
+.ics-sub { margin: 0; font-size: 14px; line-height: 1.45; color: var(--text-soft); overflow-wrap: anywhere; }
+.ics-ev { min-width: 0; }
+.ics-ev b { display: block; font-size: 15px; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ics-ev small { display: block; font-size: 13px; color: var(--muted); }

@@ -344,6 +344,7 @@
     const preferencias = Object.assign({
       perfil: 'Arturo',          // 'Arturo' | 'Mariana'
       modoMes: 'detallada',      // 'compacta' | 'apilada' | 'detallada' | 'lista'
+      avisosCal: {},             // Aviso de los eventos nuevos en cada calendario (solo este teléfono)
       ocultos: [],               // IDs de calendarios ocultos localmente con la palomita
       foco: 'todos',             // filtro rápido por persona
       hora24: false,             // horas como 17:00 en lugar de 5 pm
@@ -766,6 +767,9 @@
       ev.actualizado_en = ahora;
       encolarOperacion('Eventos', serializarEventoFila(ev), 'omitir_fecha',
         { campo: 'excepciones_fechas', fecha: fechaInstanciaYmd, marcar: true });
+    } else if (modoSerie === 'siguientes') {
+      guardarEvento(cortarSerieAntes(ev, fechaInstanciaYmd), false);
+      return true;
     } else {
       ev.borrado = true;
       ev.actualizado_por = autor;
@@ -775,6 +779,140 @@
 
     notificar('datos');
     return true;
+  }
+
+  /** Campos de una serie que se corta un día antes de `fecha`. */
+  function cortarSerieAntes(ev, fecha) {
+    const r = Object.assign({}, AG.dates.leerRegla(ev.repeticion), { hasta: AG.dates.sumarDias(fecha, -1) });
+    delete r.veces;
+    return { id: ev.id, repeticion: AG.dates.escribirRegla(r) };
+  }
+
+  /** Recorre una lista de fechas (completadas u omitidas) y deja solo las que siguen en la serie. */
+  function correrFechas(ev, lista, desde, dias) {
+    return Array.from(AG.dates.aConjuntoFechas(lista))
+      .filter(f => f >= desde)
+      .map(f => (dias ? AG.dates.sumarDias(f, dias) : f))
+      .filter(f => AG.dates.esOcurrencia(ev, f))
+      .sort()
+      .join(',');
+  }
+
+  /**
+   * Cambia una serie: 'solo' en la fecha `occ`, 'siguientes' (esa y las que vienen) o 'todos'.
+   * `datos` trae el evento como queda en esa fecha. Regresa { evento, deshacer }.
+   */
+  function guardarEnSerie(eventoId, alcance, occ, datos) {
+    const D = AG.dates;
+    const ev = S.eventos.find(e => e.id === eventoId);
+    if (!ev) return null;
+    const antes = Object.assign({}, ev);
+    const nuevo = Object.assign({}, antes, datos);
+    const dias = D.diferenciaDias(occ, nuevo.inicio_fecha);
+    const hechas = D.aConjuntoFechas(antes.completados_fechas);
+
+    if (alcance === 'todos') {
+      const largo = D.diferenciaDias(nuevo.inicio_fecha, nuevo.fin_fecha || nuevo.inicio_fecha);
+      nuevo.inicio_fecha = D.sumarDias(antes.inicio_fecha, dias);
+      nuevo.fin_fecha = D.sumarDias(nuevo.inicio_fecha, Math.max(0, largo));
+      empezarEnPrimeraFecha(nuevo);
+      if (D.esSerieEvento(nuevo)) {
+        nuevo.completados_fechas = correrFechas(nuevo, antes.completados_fechas, '', dias);
+        nuevo.excepciones_fechas = correrFechas(nuevo, antes.excepciones_fechas, '', dias);
+      }
+      return { evento: guardarEvento(nuevo, false), deshacer: () => guardarEvento(antes, false) };
+    }
+
+    ['id', 'creado_en', 'cifrado'].forEach(k => delete nuevo[k]);
+    nuevo.creado_por = P.perfil || 'Pareja';
+    if (alcance === 'solo') nuevo.repeticion = 'nunca';
+    const regla = D.leerRegla(nuevo.repeticion);
+    if (regla) {
+      // Lo que ya pasó de un «10 veces» se descuenta de la parte nueva
+      if (regla.veces && nuevo.repeticion === antes.repeticion) {
+        nuevo.repeticion = D.escribirRegla(Object.assign({}, regla, { veces: Math.max(1, regla.veces - D.ocurrenciasAntes(antes, occ)) }));
+      }
+      empezarEnPrimeraFecha(nuevo);
+      nuevo.completado = false;
+      nuevo.completados_fechas = correrFechas(nuevo, antes.completados_fechas, occ, dias);
+      nuevo.excepciones_fechas = correrFechas(nuevo, antes.excepciones_fechas, occ, dias);
+    } else {
+      nuevo.repeticion = 'nunca';
+      nuevo.completado = hechas.has(occ);
+      nuevo.completados_fechas = '';
+      nuevo.excepciones_fechas = '';
+    }
+    const creado = guardarEvento(nuevo, true);
+    if (alcance === 'solo') eliminarEvento(eventoId, 'solo_este', occ);
+    else guardarEvento(cortarSerieAntes(antes, occ), false);
+    return {
+      evento: creado,
+      deshacer: () => {
+        eliminarEvento(creado.id, 'todos');
+        if (alcance === 'solo') deshacerEliminacion(eventoId, 'solo_este', occ);
+        else guardarEvento(antes, false);
+      }
+    };
+  }
+
+  /** Si la fecha de inicio no cumple la repetición, la recorre a la primera que sí. False si no hay ninguna. */
+  function empezarEnPrimeraFecha(ev) {
+    const D = AG.dates;
+    if (!D.leerRegla(ev.repeticion)) return true;
+    const primera = D.siguienteOcurrencia(ev, ev.inicio_fecha);
+    if (!primera) return false;
+    if (primera !== ev.inicio_fecha) {
+      ev.fin_fecha = D.sumarDias(primera, Math.max(0, D.diferenciaDias(ev.inicio_fecha, ev.fin_fecha || ev.inicio_fecha)));
+      ev.inicio_fecha = primera;
+    }
+    ev.repeticion = D.simplificarRepeticion(ev.repeticion, ev.inicio_fecha);
+    return true;
+  }
+
+  /** Agrega muchos eventos de un archivo en un solo guardado. Regresa los ids agregados. */
+  function importarEventos(lista) {
+    const ahora = ahoraIso();
+    const autor = P.perfil || 'Pareja';
+    const porId = new Map(S.eventos.map(e => [e.id, e]));
+    const ids = [];
+    lista.forEach(datos => {
+      let ev = porId.get(datos.id);
+      if (ev && !ev.borrado) return;
+      const campos = Object.assign(normalizarEventoRemoto(datos), {
+        creado_por: autor, creado_en: ahora, actualizado_por: autor, actualizado_en: ahora, borrado: false
+      });
+      if (ev) Object.assign(ev, campos);
+      else {
+        ev = campos;
+        S.eventos.push(ev);
+        porId.set(ev.id, ev);
+      }
+      S.cola = S.cola.filter(o => o.enVuelo || o.hoja !== 'Eventos' || o.fila.id !== ev.id);
+      S.cola.push({ qid: uid('q_'), hoja: 'Eventos', fila: serializarEventoFila(ev), tipoCambio: 'importar', completa: true });
+      ids.push(ev.id);
+    });
+    guardarLocal();
+    programarSync(900);
+    notificar('datos');
+    return ids;
+  }
+
+  function deshacerImportacion(ids) {
+    const quitar = new Set(ids);
+    const sinSubir = new Set(S.cola.filter(o => !o.enVuelo && o.tipoCambio === 'importar' && quitar.has(o.fila.id)).map(o => o.fila.id));
+    S.cola = S.cola.filter(o => o.enVuelo || !sinSubir.has(o.fila.id));
+    const ahora = ahoraIso();
+    S.eventos.forEach(ev => {
+      if (!quitar.has(ev.id)) return;
+      ev.borrado = true;
+      ev.actualizado_en = ahora;
+      if (!sinSubir.has(ev.id)) {
+        S.cola.push({ qid: uid('q_'), hoja: 'Eventos', fila: serializarEventoFila(ev), tipoCambio: 'eliminar', completa: true });
+      }
+    });
+    guardarLocal();
+    programarSync(900);
+    notificar('datos');
   }
 
   /** Revierte eliminarEvento(): recupera el evento, la serie o la fecha omitida. */
@@ -1140,6 +1278,10 @@
     guardarPrefs,
     sincronizar,
     guardarEvento,
+    guardarEnSerie,
+    empezarEnPrimeraFecha,
+    importarEventos,
+    deshacerImportacion,
     alternarCompletadoInstancia,
     eliminarEvento,
     deshacerEliminacion,

@@ -86,7 +86,7 @@
 
   /**
    * Lee el texto y regresa lo que entendió, o null si no hay fecha, hora ni nada más que aplicar.
-   * { titulo, fecha, finFecha, ini, fin, dur, todoElDia, repeticion, ubicacion, para, nota }
+   * { titulo, fecha, finFecha, ini, fin, dur, todoElDia, repeticion, ubicacion, para }
    * `ini` y `fin` son minutos desde las 0:00 de `fecha` (más de 1440 = al día siguiente).
    */
   function interpretar(texto, opciones) {
@@ -95,7 +95,7 @@
     let original = String(texto || '').normalize('NFC');
     let plano = aplanar(original);
     const contexto = plano;
-    const r = { titulo: '', fecha: null, finFecha: null, ini: null, fin: null, dur: null, todoElDia: false, repeticion: '', ubicacion: '', para: '', nota: '' };
+    const r = { titulo: '', fecha: null, finFecha: null, ini: null, fin: null, dur: null, todoElDia: false, repeticion: '', ubicacion: '', para: '' };
     let hubo = false;
 
     /** Busca un patrón; si `usar` lo acepta, lo quita del título. */
@@ -125,14 +125,32 @@
     });
 
     // --- Repetición ---
-    const variosDias = new RegExp(`\\b${DIA_PLURAL}\\s*(,|y)\\s*(los\\s+|el\\s+)?${DIA_PLURAL}\\b`).test(plano);
-    if (variosDias) {
-      r.nota = 'Por ahora va un día a la vez: crea un evento por cada día.';
+    let regla = null;
+    const ORDEN = { primer: 1, primero: 1, segundo: 2, tercer: 3, tercero: 3, cuarto: 4, ultimo: -1 };
+    const cada = t => (t === 'otra' || t === 'otro' ? 2 : numero(t));
+    const variosDias = `(?:cada |(?:todos )?los |el )?(${DIA_PLURAL}(?:(?:\\s*,\\s*(?:y\\s+)?|\\s+y\\s+)(?:los |el )?${DIA_PLURAL})+)\\b`;
+    leer(variosDias, g => {
+      const dias = Array.from(new Set(g[0].match(new RegExp(DIA_PLURAL, 'g')).map(numeroDia))).sort((a, b) => a - b);
+      if (dias.length < 2) return false;
+      regla = { freq: 'W', cada: 1, dias };
+      r.fecha = dias.map(d => proximoDia(hoy, d)).sort()[0];
+      // El de hoy ya pasó: empieza en el siguiente día de la lista (se revisa al final, ya con la hora)
+    }) ||
+    leer(`(?:el )?(primer|segundo|tercer|cuarto|ultimo) ${DIA_PLURAL} de (?:cada|todos los) mes(?:es)?\\b`, g => {
+      regla = { freq: 'M', cada: 1, dias: [numeroDia(g[1])], pos: ORDEN[g[0]] };
+    }) ||
+    leer('(?:el )?ultimo dia (?:de cada|del) mes\\b', () => { regla = { freq: 'M', cada: 1, diasMes: [-1] }; }) ||
+    leer(`cada (\\d{1,2}|dos|tres|cuatro|cinco|seis|otra) (dias?|semanas?|mes(?:es)?|anos?)\\b`, g => {
+      const n = cada(g[0]);
+      if (!(n > 0)) return false;
+      regla = { freq: { d: 'D', s: 'W', m: 'M', a: 'A' }[g[1][0]], cada: n };
+    });
+    if (regla) {
+      r.repeticion = D.escribirRegla(regla);
     } else {
       leer('(todos los dias|cada dia|a diario|diariamente)\\b', () => { r.repeticion = 'diario'; }) ||
       leer('(de lunes a viernes|entre semana)\\b', () => { r.repeticion = 'laboral'; }) ||
       leer('(cada quincena|todas las quincenas)\\b', () => { r.repeticion = 'quincena_mes'; }) ||
-      leer('cada (2|dos) semanas\\b', () => { r.repeticion = 'quincenal'; }) ||
       leer('(cada semana|todas las semanas)\\b', () => { r.repeticion = 'semanal'; }) ||
       leer(`(?:todos )?los ${DIA_PLURAL}\\b`, g => { r.repeticion = 'semanal'; r.fecha = proximoDia(hoy, numeroDia(g[0])); }) ||
       leer(`cada ${DIA_PLURAL}\\b`, g => { r.repeticion = 'semanal'; r.fecha = proximoDia(hoy, numeroDia(g[0])); }) ||
@@ -143,6 +161,19 @@
       }) ||
       leer('(cada mes|todos los meses)\\b', () => { r.repeticion = 'mensual'; }) ||
       leer('(cada ano|todos los anos)\\b', () => { r.repeticion = 'anual'; });
+    }
+
+    // --- Final de la repetición: «10 veces», «hasta el 30 de enero» ---
+    if (r.repeticion) {
+      const terminar = fin => {
+        const base = D.leerRegla(r.repeticion);
+        r.repeticion = D.escribirRegla(Object.assign({}, base, fin));
+      };
+      leer('(?:por |durante )?(\\d{1,3}) veces\\b', g => (Number(g[0]) > 0 ? terminar({ veces: Number(g[0]) }) : false)) ||
+      leer(`hasta (?:el )?(\\d{1,2}) (?:de )?${MES}\\b(?:(?: del?)? (\\d{4})\\b)?`, g => {
+        const f = proximaFecha(hoy, Number(g[0]), numeroMes(g[1]), anioDe(g[2]));
+        return f ? terminar({ hasta: f }) : false;
+      });
     }
 
     leer('todo el dia\\b', () => { r.todoElDia = true; });
@@ -162,7 +193,7 @@
       r.fecha = ini;
       r.finFecha = fin;
     };
-    if (!r.fecha && !r.nota) {
+    if (!r.fecha) {
       leer(`(?:del? )?(\\d{1,2})(?: de)? ${MES} (?:al?|-|–) (\\d{1,2})(?: de)? ${MES}\\b(?:(?: del?)? (\\d{4})\\b)?`,
         g => rango(g[0], numeroMes(g[1]), g[2], numeroMes(g[3]), g[4])) ||
       leer(`(?:del? )?(\\d{1,2}) ?(?:al?|-|–) ?(\\d{1,2})(?: de)? ${MES}\\b(?:(?: del?)? (\\d{4})\\b)?`,
@@ -181,7 +212,7 @@
       if (!f) return false;
       r.fecha = f;
     };
-    if (!r.fecha && !r.nota) {
+    if (!r.fecha) {
       leer(`${antesDia}(\\d{1,2}|primero|1ro) (?:de )?${MES}\\b(?:(?: del?)? (\\d{4})\\b)?`,
         g => conMes(/^(primero|1ro)$/.test(g[1]) ? 1 : g[1], numeroMes(g[2]), g[3])) ||
       leer(`${antesDia}(\\d{1,2})/(\\d{1,2})(?:/(\\d{4}|\\d{2}))?(?![\\d/])`,
@@ -255,7 +286,7 @@
     }
 
     // --- Hoy, mañana, días de la semana y «el 20» ---
-    if (!r.fecha && !r.nota) {
+    if (!r.fecha) {
       leer('(?:para )?pasado manana\\b', () => { r.fecha = D.sumarDias(hoy, 2); }) ||
       leer('(?:para )?(?:el dia de )?hoy\\b', () => { r.fecha = hoy; }) ||
       leer('(?:para )?(?:el dia de )?manana\\b', (g, despues, antes) => {
@@ -304,7 +335,14 @@
       while (D.esFinDeSemana(f)) f = D.sumarDias(f, 1);
       r.fecha = f;
     }
-    if (r.repeticion === 'semanal' && r.fecha === hoy && r.ini != null && r.ini <= ahora) r.fecha = D.sumarDias(hoy, 7);
+    const serie = D.leerRegla(r.repeticion);
+    if (serie && (serie.dias || serie.diasMes) || r.repeticion === 'semanal') {
+      // Empieza en la primera fecha que cumple la regla y que no haya pasado
+      const desde = r.fecha || (opciones && opciones.fechaBase) || hoy;
+      const yaPaso = desde === hoy && r.ini != null && r.ini <= ahora;
+      const primera = D.siguienteOcurrencia({ inicio_fecha: desde, repeticion: r.repeticion }, yaPaso ? D.sumarDias(desde, 1) : desde);
+      if (primera) r.fecha = primera;
+    }
     if (diasDur > 1 && !r.finFecha) {
       r.fecha = r.fecha || (opciones && opciones.fechaBase) || hoy;
       r.finFecha = D.sumarDias(r.fecha, diasDur - 1);
@@ -321,7 +359,7 @@
       if (lugar && hubo) r.ubicacion = lugar[1].replace(/\s+(con|para|a|de|el|la|los|y|por)\s*$/, '').trim();
     }
 
-    if (!hubo && !r.nota) return null;
+    if (!hubo) return null;
 
     r.titulo = original
       .replace(/(?:(?:^|\s)(?:el|la|las|de|del|a|al|para|por|en|desde|los|,|-|–))+\s*(?=\u0001)/gi, ' ')

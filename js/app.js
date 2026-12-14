@@ -164,9 +164,9 @@
   }
 
   /**
-   * Pregunta antes de algo importante. Resuelve 'ok', 'otra' (segunda opción, si la hay) o '' al cancelar.
+   * Pregunta antes de algo importante. Resuelve 'ok', 'otra', 'otra2' (si las hay) o '' al cancelar.
    */
-  function pedirConfirmacion({ titulo, texto, boton, otra, peligro = true }) {
+  function pedirConfirmacion({ titulo, texto, boton, otra, otra2, peligro = true }) {
     const dlg = document.getElementById('confirm-dialog');
     if (!dlg || typeof dlg.showModal !== 'function') {
       return Promise.resolve(global.confirm(`${titulo}\n\n${texto}${otra ? `\n\nAceptar: ${boton}` : ''}`) ? 'ok' : '');
@@ -176,15 +176,35 @@
     const ok = document.getElementById('confirm-ok');
     ok.textContent = boton;
     ok.classList.toggle('danger', peligro);
-    const alt = document.getElementById('confirm-otra');
-    alt.textContent = otra || '';
-    alt.hidden = !otra;
+    [['confirm-otra', otra], ['confirm-otra2', otra2]].forEach(([id, txt]) => {
+      const alt = document.getElementById(id);
+      alt.textContent = txt || '';
+      alt.hidden = !txt;
+      alt.classList.toggle('danger', peligro);
+    });
     dlg.classList.toggle('con-opciones', Boolean(otra));
     dlg.returnValue = '';
     return new Promise(resolve => {
       dlg.addEventListener('close', () => resolve(dlg.returnValue), { once: true });
       dlg.showModal();
     });
+  }
+
+  const TEXTO_ALCANCE = { solo: 'Solo esta fecha', siguientes: 'Esta y las siguientes', todos: 'Toda la serie' };
+
+  /** Pregunta a qué fechas de una serie se aplica algo. Regresa 'solo', 'siguientes', 'todos' o ''. */
+  async function elegirAlcance(alcances, titulo, texto, peligro) {
+    const r = await pedirConfirmacion({
+      titulo, texto, peligro,
+      boton: TEXTO_ALCANCE[alcances[0]], otra: TEXTO_ALCANCE[alcances[1]], otra2: TEXTO_ALCANCE[alcances[2]]
+    });
+    return { ok: alcances[0], otra: alcances[1], otra2: alcances[2] }[r] || '';
+  }
+
+  /** ¿Es la primera fecha de la serie? Entonces «esta y las siguientes» es lo mismo que toda. */
+  function esPrimeraFecha(ev, occ) {
+    const primera = D.siguienteOcurrencia(ev, ev.inicio_fecha);
+    return !primera || occ <= primera;
   }
 
   function esIOS() {
@@ -1646,29 +1666,20 @@
 
     if (D.esSerieEvento(ev)) {
       const mismoDia = destino.inicio_fecha === inst.fechaOcurrencia;
-      const respuesta = await pedirConfirmacion({
-        titulo: 'Este evento se repite',
-        texto: mismoDia
-          ? `¿Cambio «${ev.titulo}» ${aLas(D.hmAMinutos(destino.inicio_hora))} solo el ${fechaCorta(inst.fechaOcurrencia)} o siempre?`
-          : `Se mueve solo el del ${fechaCorta(inst.fechaOcurrencia)}. Los demás días se quedan igual.`,
-        boton: mismoDia ? 'Solo esta fecha' : 'Mover',
-        otra: mismoDia ? 'Toda la serie' : '',
+      let alcance = '';
+      if (mismoDia) {
+        alcance = await elegirAlcance(
+          esPrimeraFecha(ev, inst.fechaOcurrencia) ? ['solo', 'todos'] : ['solo', 'siguientes', 'todos'],
+          'Cambiar la hora',
+          `«${ev.titulo}» se repite. Pasa ${aLas(D.hmAMinutos(destino.inicio_hora))}.`, false);
+      } else if (await pedirConfirmacion({
+        titulo: 'Mover una fecha',
+        texto: `Se mueve solo el del ${fechaCorta(inst.fechaOcurrencia)}. Los demás días se quedan igual.`,
+        boton: 'Mover',
         peligro: false
-      });
-      if (!respuesta) return;
-      if (respuesta === 'ok') {
-        // Esa fecha sale de la serie y queda como un evento suelto
-        const suelto = Object.assign({}, ev, destino, {
-          repeticion: 'nunca', completado: Boolean(inst.completado), completados_fechas: '', excepciones_fechas: ''
-        });
-        ['id', 'creado_en', 'servidor_en', 'cifrado'].forEach(k => delete suelto[k]);
-        const nuevo = Store.guardarEvento(suelto, true);
-        Store.eliminarEvento(ev.id, 'solo_este', inst.fechaOcurrencia);
-        deshacer = () => {
-          Store.eliminarEvento(nuevo.id, 'todos');
-          Store.deshacerEliminacion(ev.id, 'solo_este', inst.fechaOcurrencia);
-        };
-      }
+      })) alcance = 'solo';
+      if (!alcance) return;
+      deshacer = Store.guardarEnSerie(ev.id, alcance, inst.fechaOcurrencia, destino).deshacer;
     }
     if (!deshacer) {
       const previo = {};
@@ -1801,6 +1812,10 @@
       pintarSheetBandeja(header, body);
     } else if (sh.tipo === 'finanzas') {
       pintarSheetFinanzas(header, body);
+    } else if (sh.tipo === 'importar') {
+      pintarSheetImportar(header, body);
+    } else if (sh.tipo === 'exportar') {
+      pintarSheetExportar(header, body);
     }
   }
 
@@ -1855,12 +1870,12 @@
     }
     Object.assign(f, {
       esNuevo: true, id: '', duplicado: true, fechaOriginal: f.inicio_fecha,
-      repeticion: 'nunca', horaElegida: true, talCual: true
+      repeticion: 'nunca', horaElegida: true, talCual: true, original: ''
     });
     pintarSheet();
   }
 
-  function iniciarFormularioEditar(ev) {
+  function iniciarFormularioEditar(ev, occ) {
     // Solo se usa si era de todo el día y ahora se le pone hora
     const horaSug = Math.min(22, horaInicialSugerida(ev.inicio_fecha || UI.fechaSel).hora);
     UI.form = {
@@ -1881,9 +1896,41 @@
       notas: ev.notas || '',
       para: paraDesdeCalendario(ev.calendario_id),
       enviarPropuesta: false,
-      reproponer: false
+      reproponer: false,
+      avisoElegido: true
     };
+    const f = UI.form;
+    if (occ && D.esSerieEvento(ev)) {
+      // Se edita desde la fecha que se tocó, no desde la primera de la serie
+      const dias = D.diferenciaDias(ev.inicio_fecha, occ);
+      f.occ = occ;
+      f.fin_fecha = D.sumarDias(f.fin_fecha, dias);
+      f.inicio_fecha = occ;
+    }
+    f.original = JSON.stringify(datosDeFormulario(f));
     abrirSheet({ tipo: 'form' });
+  }
+
+  /** Los datos del evento como van a guardarse. */
+  function datosDeFormulario(f) {
+    return {
+      tipo: f.tipo,
+      titulo: String(f.entendido ? f.entendido.titulo : f.titulo || '').trim(),
+      todo_el_dia: f.todo_el_dia,
+      inicio_fecha: f.inicio_fecha,
+      inicio_hora: f.todo_el_dia ? '' : f.inicio_hora,
+      fin_fecha: f.fin_fecha,
+      fin_hora: f.todo_el_dia ? '' : f.fin_hora,
+      repeticion: f.repeticion,
+      ubicacion: f.ubicacion.trim(),
+      invitados: f.invitados.trim(),
+      calendario_id: f.calendario_id,
+      avisos: f.avisos,
+      notas: f.notas.trim(),
+      ...(f.enviarPropuesta && (f.para === 'pareja' || f.para === 'juntos')
+        ? { propuesta: 'pendiente', propuesta_para: perfilPareja() }
+        : (f.esNuevo ? { propuesta: '', propuesta_para: '' } : {}))
+    };
   }
 
   /** 'yo' | 'pareja' | 'juntos' | '' según el calendario elegido. */
@@ -1985,9 +2032,7 @@
   function htmlEntendido(f) {
     const r = f.entendido;
     let html = '';
-    if (r && r.nota) {
-      html += `<p class="leido-nota">${esc(r.nota)}</p>`;
-    } else if (r) {
+    if (r) {
       const dia = textoFechaForm(f.inicio_fecha) + (f.fin_fecha > f.inicio_fecha && f.todo_el_dia ? ` al ${fechaCorta(f.fin_fecha)}` : '');
       const hora = f.todo_el_dia ? 'Todo el día'
         : f.tipo === 'recordatorio' ? D.textoHora(f.inicio_hora)
@@ -2048,6 +2093,7 @@
     f.invitados = ev.invitados || '';
     f.ubicacion = ev.ubicacion || '';
     f.avisos = String(ev.avisos ?? '15');
+    f.avisoElegido = true;
     if (!conHora) {
       f.todo_el_dia = Boolean(ev.todo_el_dia);
       if (f.todo_el_dia) f.fin_fecha = f.inicio_fecha;
@@ -2063,6 +2109,7 @@
   /** Cambia solo lo que depende del título, sin tocar el campo donde se está escribiendo. */
   function repintarPartesForm() {
     const f = UI.form;
+    ponerAvisoDeCalendario(f);
     const poner = (id, html) => {
       const el = document.getElementById(id);
       if (!el || el.agHtml === html) return;
@@ -2074,10 +2121,12 @@
     poner('form-cuando', htmlCuando(f));
     poner('form-disponibilidad', htmlDisponibilidadFormulario(f));
     poner('form-propuesta', htmlEnviarPropuesta(f));
+    poner('form-repetir', htmlRepetir(f));
+    poner('form-avisos', htmlAvisos(f));
     poner('form-resumen-extras', resumenExtrasForm(f));
     const punto = document.getElementById('form-punto-cal');
     if (punto) punto.style.background = colorCal(obtenerCalendario(f.calendario_id));
-    [['form-repeticion', 'repeticion'], ['form-calendario', 'calendario_id'], ['form-avisos', 'avisos'], ['form-ubicacion', 'ubicacion'], ['form-invitados', 'invitados']]
+    [['form-calendario', 'calendario_id'], ['form-ubicacion', 'ubicacion'], ['form-invitados', 'invitados']]
       .forEach(([id, campo]) => {
         const el = document.getElementById(id);
         if (el && el.value !== f[campo]) el.value = f[campo];
@@ -2225,6 +2274,132 @@
         </div>` : ''}`;
   }
 
+  const opciones = (lista, elegida) => lista.map(([k, lbl]) =>
+    `<option value="${esc(k)}" ${String(elegida) === String(k) ? 'selected' : ''}>${esc(lbl)}</option>`).join('');
+
+  const htmlSelect = (id, etiqueta, lista, elegida) => `
+    <div class="row-select-wrap">
+      <select id="${id}" aria-label="${esc(etiqueta)}">${opciones(lista, elegida)}</select>
+      ${ICONOS.chevRight}
+    </div>`;
+
+  /** «El día 14», «El segundo lunes»… según la fecha de inicio. Cada opción es [valor, texto]. */
+  function opcionesDelMes(f, r) {
+    const d = D.parseYmd(f.inicio_fecha);
+    const dia = D.indiceLunes(d);
+    const n = Math.ceil(d.getDate() / 7);
+    const mes = r.freq === 'A' ? ` de ${D.MESES[d.getMonth()].toLowerCase()}` : '';
+    const mayus = s => s[0].toUpperCase() + s.slice(1);
+    const lista = [['dia', `El ${r.freq === 'A' ? '' : 'día '}${d.getDate()}${mes}`]];
+    if (n <= 4) lista.push([`pos:${n}`, mayus(D.textoPosicion(n, dia)) + mes]);
+    if (d.getDate() > D.diasEnMes(d.getFullYear(), d.getMonth()) - 7) lista.push(['pos:-1', mayus(D.textoPosicion(-1, dia)) + mes]);
+    if (r.freq === 'M') lista.push(['ultimo', 'El último día']);
+    const elegida = r.pos ? `pos:${r.pos}` : r.diasMes ? (r.diasMes.length === 1 && r.diasMes[0] === -1 ? 'ultimo' : 'varios') : 'dia';
+    if (elegida === 'varios') lista.push(['varios', `Los días ${r.diasMes.map(x => (x < 0 ? 'último' : x)).join(' y ')}`]);
+    return { lista, elegida };
+  }
+
+  function htmlRepetir(f) {
+    const r = D.leerRegla(f.repeticion);
+    const corto = D.nombreRegla(r);
+    const medida = Boolean(r) && (f.repMedida || !corto);
+    const dias = r && r.freq === 'W' ? (r.dias || [D.indiceLunes(D.parseYmd(f.inicio_fecha))]) : [];
+    const mes = medida && (r.freq === 'M' || r.freq === 'A') ? opcionesDelMes(f, r) : null;
+    return `
+      <div class="card-row">
+        <span class="card-row-label">Repetir</span>
+        ${htmlSelect('form-repeticion', 'Repetir', ['nunca', 'diario', 'laboral', 'semanal', 'quincenal', 'quincena_mes', 'mensual', 'anual']
+          .map(k => [k, D.textoRepeticion(k)]).concat([['medida', 'A la medida']]), medida ? 'medida' : corto)}
+      </div>
+      ${medida ? `
+        <div class="card-row">
+          <label class="card-row-label" for="form-rep-cada">Cada</label>
+          <div class="rep-cada">
+            <input type="number" id="form-rep-cada" class="rep-num tabular" inputmode="numeric" min="1" max="99" value="${r.cada}">
+            ${htmlSelect('form-rep-unidad', 'Unidad', [['D', 'días'], ['W', 'semanas'], ['M', 'meses'], ['A', 'años']], r.freq)}
+          </div>
+        </div>` : ''}
+      ${medida && r.freq === 'W' ? `
+        <div class="card-row rep-dias" role="group" aria-label="Días de la semana">
+          ${D.DIAS_LARGOS.map((n, i) => `<button type="button" class="rep-dia ${dias.indexOf(i) >= 0 ? 'on' : ''}" aria-pressed="${dias.indexOf(i) >= 0}" aria-label="${n}" data-action="form-rep-dia" data-d="${i}">${n === 'Miércoles' ? 'Mi' : n[0]}</button>`).join('')}
+        </div>` : ''}
+      ${mes ? `
+        <div class="card-row">
+          <span class="card-row-label">Cuándo</span>
+          ${htmlSelect('form-rep-mes', 'Qué día', mes.lista, mes.elegida)}
+        </div>` : ''}
+      ${r ? `
+        <div class="card-row">
+          <span class="card-row-label">Termina</span>
+          <div class="rep-fin">
+            ${htmlSelect('form-rep-fin', 'Cuándo termina', [['nunca', 'Nunca'], ['fecha', 'En una fecha'], ['veces', 'Tras varias veces']], r.hasta ? 'fecha' : r.veces ? 'veces' : 'nunca')}
+            ${r.hasta ? `
+              <label class="dt-chip tabular">
+                <span>${esc(D.formatearFechaCortaChip(r.hasta).split(', ')[1])}</span>
+                <input type="date" id="form-rep-hasta" aria-label="Última fecha" value="${esc(r.hasta)}" min="${esc(f.inicio_fecha)}">
+              </label>` : ''}
+            ${!r.hasta && r.veces ? `<input type="number" id="form-rep-veces" class="rep-num tabular" aria-label="Número de veces" inputmode="numeric" min="1" max="999" value="${r.veces}">` : ''}
+          </div>
+        </div>` : ''}
+      <p class="rep-resumen" id="form-rep-resumen" aria-live="polite" ${medida || (r && (r.hasta || r.veces)) ? '' : 'hidden'}>${esc(resumenRepeticion(f))}</p>`;
+  }
+
+  function resumenRepeticion(f) {
+    const primera = D.siguienteOcurrencia(f, f.inicio_fecha);
+    if (!primera) return 'Termina antes de empezar: no queda ninguna fecha.';
+    return D.textoRepeticion(f.repeticion) + (primera !== f.inicio_fecha ? `. Empieza el ${fechaCorta(primera)}` : '');
+  }
+
+  /** Cambia partes de la regla del borrador. Un valor undefined quita esa parte. */
+  function cambiarRegla(cambios) {
+    const f = UI.form;
+    f.repeticion = D.escribirRegla(Object.assign({ freq: 'W', cada: 1 }, D.leerRegla(f.repeticion), cambios));
+  }
+
+  /** Al cambiar la fecha de inicio, «el segundo lunes» o los días elegidos siguen a la fecha nueva. */
+  function ajustarReglaAFecha(f, antes) {
+    const r = D.leerRegla(f.repeticion);
+    if (!r || antes === f.inicio_fecha) return;
+    const d = D.parseYmd(f.inicio_fecha);
+    const dia = D.indiceLunes(d);
+    if (r.pos) {
+      const n = Math.ceil(d.getDate() / 7);
+      const esUltimo = d.getDate() > D.diasEnMes(d.getFullYear(), d.getMonth()) - 7;
+      cambiarRegla({ dias: [dia], pos: n > 4 || (r.pos < 0 && esUltimo) ? -1 : n });
+    } else if (r.freq === 'W' && r.dias && D.nombreRegla(r) !== 'laboral') {
+      const viejo = D.indiceLunes(D.parseYmd(antes));
+      if ((f.occ || r.dias.length === 1) && r.dias.indexOf(viejo) >= 0 && r.dias.indexOf(dia) < 0) {
+        cambiarRegla({ dias: r.dias.filter(x => x !== viejo).concat(dia).sort((a, b) => a - b) });
+      }
+    }
+  }
+
+  const avisoDeCalendario = calId => (Store.P.avisosCal || {})[calId] || '15';
+
+  /** Un evento nuevo toma el aviso de su calendario, salvo que ya se haya elegido otro. */
+  function ponerAvisoDeCalendario(f) {
+    if (f.esNuevo && !f.avisoElegido) f.avisos = avisoDeCalendario(f.calendario_id);
+  }
+
+  function htmlAvisos(f) {
+    const lista = D.listaAvisos(f.avisos);
+    // Un aviso que vino de un archivo puede no estar entre las opciones
+    const con = (min, quitar) => {
+      const ops = D.OPCIONES_AVISO.filter(o => Number(o[0]) !== quitar);
+      return min == null || ops.some(o => Number(o[0]) === min) ? ops : ops.concat([[String(min), D.textoMinutosAviso(min)]]);
+    };
+    return `
+      <div class="card-row">
+        <span class="card-row-label">Aviso</span>
+        ${htmlSelect('form-aviso-1', 'Aviso', [['sin', 'Sin aviso']].concat(con(lista[0])), lista.length ? lista[0] : 'sin')}
+      </div>
+      ${lista.length ? `
+        <div class="card-row">
+          <span class="card-row-label">Segundo aviso</span>
+          ${htmlSelect('form-aviso-2', 'Segundo aviso', [['sin', 'Ninguno']].concat(con(lista[1], lista[0])), lista.length > 1 ? lista[1] : 'sin')}
+        </div>` : ''}`;
+  }
+
   function htmlEnviarPropuesta(f) {
     if (f.tipo === 'recordatorio' || !((f.para === 'pareja' || f.para === 'juntos') && (f.esNuevo || f.reproponer))) return '';
     return `
@@ -2253,6 +2428,7 @@
 
   function pintarSheetFormulario(header, body) {
     const f = UI.form;
+    ponerAvisoDeCalendario(f);
     const esRec = f.tipo === 'recordatorio';
     const calSel = obtenerCalendario(f.calendario_id);
     const cals = Store.calendariosActivos();
@@ -2310,24 +2486,7 @@
         </summary>
         <div class="form-more-body">
           <div class="card-group">
-            <div class="card-row">
-              <span class="card-row-label">Repetir</span>
-              <div class="row-select-wrap">
-                <select id="form-repeticion" aria-label="Repetir">
-                  ${[
-                    ['nunca', 'Nunca'],
-                    ['diario', 'Todos los días'],
-                    ['laboral', 'Entre semana (L–V)'],
-                    ['semanal', 'Cada semana'],
-                    ['quincenal', 'Cada 2 semanas'],
-                    ['quincena_mes', 'Quincenal (15 y fin de mes)'],
-                    ['mensual', 'Cada mes'],
-                    ['anual', 'Cada año']
-                  ].map(([k, lbl]) => `<option value="${k}" ${f.repeticion === k ? 'selected' : ''}>${lbl}</option>`).join('')}
-                </select>
-                ${ICONOS.chevRight}
-              </div>
-            </div>
+            <div id="form-repetir">${htmlRepetir(f)}</div>
             <div class="card-row">
               <span class="card-row-label">Calendario</span>
               <div class="row-select-wrap">
@@ -2338,23 +2497,7 @@
                 ${ICONOS.chevRight}
               </div>
             </div>
-            <div class="card-row">
-              <span class="card-row-label">Avisos</span>
-              <div class="row-select-wrap">
-                <select id="form-avisos" aria-label="Avisos">
-                  ${[
-                    ['sin', 'Sin aviso'],
-                    ['0', 'A la hora'],
-                    ['5', '5 min antes'],
-                    ['15', '15 min antes'],
-                    ['30', '30 min antes'],
-                    ['60', '1 hora antes'],
-                    ['1440', '1 día antes']
-                  ].map(([k, lbl]) => `<option value="${k}" ${String(f.avisos) === k ? 'selected' : ''}>${lbl}</option>`).join('')}
-                </select>
-                ${ICONOS.chevRight}
-              </div>
-            </div>
+            <div id="form-avisos">${htmlAvisos(f)}</div>
           </div>
 
           <div class="card-group">
@@ -2423,20 +2566,16 @@
     const u = document.getElementById('form-ubicacion');
     const inv = document.getElementById('form-invitados');
     const n = document.getElementById('form-notas');
-    const rep = document.getElementById('form-repeticion');
     const cal = document.getElementById('form-calendario');
-    const av = document.getElementById('form-avisos');
 
     if (t) UI.form.titulo = t.value;
     if (u) UI.form.ubicacion = u.value;
     if (inv) UI.form.invitados = inv.value;
     if (n) UI.form.notas = n.value;
-    if (rep) UI.form.repeticion = rep.value;
     if (cal) UI.form.calendario_id = cal.value;
-    if (av) UI.form.avisos = av.value;
   }
 
-  function guardarFormularioActual() {
+  async function guardarFormularioActual() {
     sincronizarCamposFormEnMemoria();
     const f = UI.form;
     if (!f) return;
@@ -2466,25 +2605,38 @@
       Store.toggleCalendarioVisible(f.calendario_id);
     }
 
-    const guardado = Store.guardarEvento({
-      id: f.esNuevo ? Store.uid('ev_') : f.id,
-      tipo: f.tipo,
-      titulo,
-      todo_el_dia: f.todo_el_dia,
-      inicio_fecha: f.inicio_fecha,
-      inicio_hora: f.todo_el_dia ? '' : f.inicio_hora,
-      fin_fecha: f.fin_fecha,
-      fin_hora: f.todo_el_dia ? '' : f.fin_hora,
-      repeticion: f.repeticion,
-      ubicacion: f.ubicacion.trim(),
-      invitados: f.invitados.trim(),
-      calendario_id: f.calendario_id,
-      avisos: f.avisos,
-      notas: f.notas.trim(),
-      ...(f.enviarPropuesta && (f.para === 'pareja' || f.para === 'juntos')
-        ? { propuesta: 'pendiente', propuesta_para: perfilPareja() }
-        : (f.esNuevo ? { propuesta: '', propuesta_para: '' } : {}))
-    }, f.esNuevo);
+    const datos = datosDeFormulario(f);
+    if (!f.esNuevo && f.original === JSON.stringify(datos)) {
+      cerrarSheet();
+      return;
+    }
+    // En una serie con final puede no quedar ninguna fecha
+    if (!D.siguienteOcurrencia(datos, datos.inicio_fecha)) {
+      mostrarToast('La repetición termina antes de empezar. Cambia cuándo termina.');
+      return;
+    }
+
+    const original = f.esNuevo ? null : Store.S.eventos.find(x => x.id === f.id);
+    let guardado;
+    let deshacer;
+    if (f.occ && original && D.esSerieEvento(original)) {
+      const primera = esPrimeraFecha(original, f.occ);
+      const alcances = ['solo', 'siguientes', 'todos'].filter(x =>
+        x === 'solo' ? datos.repeticion === original.repeticion
+          : x === 'siguientes' ? !primera
+            : primera || datos.inicio_fecha === f.occ);
+      const alcance = alcances.length < 2 ? alcances[0] : await elegirAlcance(alcances, 'Guardar cambios',
+        `«${original.titulo}» se repite. Elige qué fechas cambian.`, false);
+      if (!alcance) return;
+      const r = Store.guardarEnSerie(f.id, alcance, f.occ, datos);
+      guardado = alcance === 'todos' ? Object.assign({}, r.evento, { inicio_fecha: datos.inicio_fecha }) : r.evento;
+      deshacer = r.deshacer;
+    } else {
+      const antes = original && Object.assign({}, original);
+      Store.empezarEnPrimeraFecha(datos);
+      guardado = Store.guardarEvento(Object.assign({ id: f.esNuevo ? Store.uid('ev_') : f.id }, datos), f.esNuevo);
+      deshacer = () => (antes ? Store.guardarEvento(antes, false) : Store.eliminarEvento(guardado.id, 'todos'));
+    }
 
     UI.fechaSel = guardado.inicio_fecha;
     const dObj = D.parseYmd(UI.fechaSel);
@@ -2493,17 +2645,16 @@
 
     cerrarSheet();
     renderTodo(false);
-    if (!f.esNuevo) {
-      mostrarToast(f.enviarPropuesta ? `Propuesta enviada a ${perfilPareja()}` : 'Cambios guardados');
-      return;
-    }
     const cuando = textoCuando({ fecha: guardado.inicio_fecha, todoElDia: guardado.todo_el_dia, iniMinDia: D.hmAMinutos(guardado.inicio_hora) });
-    mostrarToast(f.enviarPropuesta ? `Propuesta enviada: ${cuando}` : `Guardado: ${cuando}`, {
+    const texto = f.esNuevo
+      ? (f.enviarPropuesta ? `Propuesta enviada: ${cuando}` : `Guardado: ${cuando}`)
+      : (f.enviarPropuesta ? `Propuesta enviada a ${perfilPareja()}` : 'Cambios guardados');
+    mostrarToast(texto, {
       texto: 'Deshacer',
       alTocar: () => {
-        Store.eliminarEvento(guardado.id, 'todos');
+        deshacer();
         renderTodo(false);
-        mostrarToast('Evento eliminado');
+        mostrarToast(f.esNuevo ? 'Evento eliminado' : 'Listo, quedó como estaba');
       }
     });
   }
@@ -2528,7 +2679,7 @@
       <button type="button" class="sheet-btn-cancel" data-action="close-sheet">Cerrar</button>
       <h2 class="sheet-header-title" id="sheet-title">${inst.tipo === 'recordatorio' ? 'Recordatorio' : 'Detalle'}</h2>
       ${!esAuto && !bloqueado
-        ? `<button type="button" class="sheet-btn-primary" data-action="edit-from-detail" data-event-id="${esc(inst.eventoId)}">Editar</button>`
+        ? `<button type="button" class="sheet-btn-primary" data-action="edit-from-detail" data-event-id="${esc(inst.eventoId)}" data-occ="${inst.fechaOcurrencia}">Editar</button>`
         : '<span style="min-width:68px"></span>'
       }
     `;
@@ -2600,21 +2751,10 @@
 
         ${!bloqueado ? `<button type="button" class="btn-block" data-action="duplicate-event" data-event-id="${esc(inst.eventoId)}" data-occ="${inst.fechaOcurrencia}">${ICONOS.copy}<span>Duplicar</span></button>` : ''}
 
-        ${inst.esSerie ? `
-          <div class="btn-row-2">
-            <button type="button" class="btn-block danger" data-action="delete-event" data-event-id="${esc(inst.eventoId)}" data-mode="solo_este" data-date="${inst.fecha}" data-occ="${inst.fechaOcurrencia}">
-              ${inst.finFecha > inst.fechaOcurrencia ? 'Solo esta vez' : 'Solo este día'}
-            </button>
-            <button type="button" class="btn-block danger" data-action="delete-event" data-event-id="${esc(inst.eventoId)}" data-mode="todos" data-date="${inst.fecha}">
-              Toda la serie
-            </button>
-          </div>
-        ` : `
-          <button type="button" class="btn-block danger" data-action="delete-event" data-event-id="${esc(inst.eventoId)}" data-mode="todos" data-date="${inst.fecha}">
-            ${ICONOS.trash}
-            <span>Eliminar</span>
-          </button>
-        `}
+        <button type="button" class="btn-block danger" data-action="delete-event" data-event-id="${esc(inst.eventoId)}" data-occ="${inst.fechaOcurrencia}">
+          ${ICONOS.trash}
+          <span>Eliminar</span>
+        </button>
       ` : ''}
     `;
   }
@@ -2811,6 +2951,10 @@
                 <button type="button" class="color-swatch ${edit.color === col ? 'active' : ''}" style="background:${col}" data-action="pick-edit-cal-color" data-color="${col}" aria-label="Color ${col}"></button>
               `).join('')}
             </div>
+            <div class="cal-aviso-row">
+              <span><b>Aviso de los eventos nuevos</b><small>Solo en este teléfono</small></span>
+              ${htmlSelect('edit-cal-aviso', 'Aviso de los eventos nuevos', [['sin', 'Sin aviso']].concat(D.OPCIONES_AVISO), edit.aviso)}
+            </div>
             <div class="btn-row-2" style="margin-top:6px">
               <button type="button" class="btn-block" data-action="cancel-edit-cal">Cancelar</button>
               <button type="button" class="btn-block primary-white" data-action="save-edit-cal">Guardar</button>
@@ -2913,7 +3057,190 @@
           + Agregar calendario
         </button>
       `}
+
+      <section>
+        <p class="section-caption">Archivos de calendario (.ics)</p>
+        <div class="btn-row-2">
+          <label class="btn-block file-btn">
+            <span>Importar</span>
+            <input type="file" id="ics-archivo" accept=".ics,text/calendar" aria-label="Importar un archivo .ics">
+          </label>
+          <button type="button" class="btn-block" data-action="open-export">Exportar</button>
+        </div>
+      </section>
     `;
+  }
+
+  /* --- 3b. Importar y exportar archivos .ics --- */
+  const MAX_IMPORTAR = 1500;
+  const MAX_TEXTO_IMPORTAR = 1200000;
+  const contar = (n, uno, varios) => `${n.toLocaleString('es-MX')} ${n === 1 ? uno : varios}`;
+
+  async function abrirImportacion(archivo) {
+    let leido;
+    try {
+      if (archivo.size > 8 * 1024 * 1024) throw new Error('El archivo es muy grande (más de 8 MB)');
+      leido = AG.ics.leer(await archivo.text());
+    } catch (err) {
+      mostrarToast(err.message || 'No se pudo leer el archivo');
+      return;
+    }
+    if (!leido.eventos.length) {
+      mostrarToast('El archivo no trae eventos');
+      return;
+    }
+    const hoy = D.hoyYmd();
+    const yaEstan = new Set(Store.S.eventos.filter(e => !e.borrado).map(e => e.id));
+    const nuevos = leido.eventos.filter(e => !yaEstan.has(e.id)).sort((a, b) => (a.inicio_fecha < b.inicio_fecha ? -1 : 1));
+    const esFuturo = e => (D.esSerieEvento(e) ? Boolean(D.siguienteOcurrencia(e, hoy < e.inicio_fecha ? e.inicio_fecha : hoy)) : (e.fin_fecha || e.inicio_fecha) >= hoy);
+    const futuros = nuevos.filter(esFuturo);
+    abrirSheet({
+      tipo: 'importar', nombre: archivo.name, nuevos, futuros,
+      repetidos: leido.eventos.length - nuevos.length,
+      parciales: leido.parciales, ilegibles: leido.ilegibles,
+      calId: calIdDePersona(perfilYo()),
+      pasados: !futuros.length
+    });
+  }
+
+  function pintarSheetImportar(header, body) {
+    const sh = UI.sheet;
+    const lista = sh.pasados ? sh.nuevos : sh.futuros;
+    const nPasados = sh.nuevos.length - sh.futuros.length;
+    const cals = Store.calendariosActivos().filter(c => c.id !== 'festivos_mx' && !Store.estaBloqueado(c.id) && !Store.esPrivadoDeOtro(c.id));
+    const cal = obtenerCalendario(sh.calId);
+    const privado = Store.esPrivadoMio(sh.calId);
+    const avisos = [
+      sh.repetidos ? `${contar(sh.repetidos, 'evento ya estaba', 'eventos ya estaban')} y no se duplica${sh.repetidos === 1 ? '' : 'n'}.` : '',
+      sh.parciales ? `${contar(sh.parciales, 'evento tiene', 'eventos tienen')} una repetición que Agenda no maneja: entra solo la primera fecha.` : '',
+      sh.ilegibles ? `${contar(sh.ilegibles, 'evento no se pudo', 'eventos no se pudieron')} leer.` : ''
+    ].filter(Boolean);
+
+    header.innerHTML = `
+      <button type="button" class="sheet-btn-cancel" data-action="close-sheet">Cancelar</button>
+      <h2 class="sheet-header-title" id="sheet-title">Importar</h2>
+      <button type="button" class="sheet-btn-primary" data-action="do-import" ${lista.length ? '' : 'disabled'}>Agregar</button>
+    `;
+    body.innerHTML = `
+      <div>
+        <p class="ics-total tabular">${contar(lista.length, 'evento nuevo', 'eventos nuevos')}</p>
+        <p class="ics-sub">${esc(sh.nombre)}</p>
+        ${avisos.map(a => `<p class="ics-sub">${esc(a)}</p>`).join('')}
+      </div>
+      ${sh.nuevos.length ? `
+      <div class="card-group">
+        <div class="card-row">
+          <span class="card-row-label">Calendario</span>
+          <div class="row-select-wrap">
+            <span class="cal-dot-inline" style="background:${colorCal(cal)}"></span>
+            <select id="import-cal" aria-label="Calendario">${opciones(cals.map(c => [c.id, c.nombre]), sh.calId)}</select>
+            ${ICONOS.chevRight}
+          </div>
+        </div>
+        ${nPasados && sh.futuros.length ? `
+          <div class="card-row">
+            <span class="card-row-label">Incluir pasados (${nPasados.toLocaleString('es-MX')})</span>
+            <button type="button" class="ios-switch ${sh.pasados ? 'on' : ''}" role="switch" aria-checked="${sh.pasados}" aria-label="Incluir eventos pasados" data-action="import-past"><span class="ios-switch-knob"></span></button>
+          </div>` : ''}
+      </div>
+      <section>
+        <p class="section-caption">${lista.length > 5 ? 'Primeros 5' : 'Eventos'}</p>
+        <div class="card-group">
+          ${lista.slice(0, 5).map(e => `
+            <div class="card-row"><span class="ics-ev">
+              <b>${esc(e.titulo)}</b>
+              <small class="tabular">${esc([D.formatearFechaCortaChip(e.inicio_fecha), e.todo_el_dia ? 'Todo el día' : D.textoHora(e.inicio_hora), D.esSerieEvento(e) ? D.textoRepeticion(e.repeticion) : ''].filter(Boolean).join(' · '))}</small>
+            </span></div>`).join('')}
+        </div>
+      </section>
+      <p class="ics-sub">${privado ? `Solo tú los verás: «${esc(cal.nombre)}» es privado.` : 'Se agregan en los dos teléfonos. Es una copia: si luego cambias el original, aquí no cambia.'}</p>` : ''}
+    `;
+  }
+
+  function importarElegidos() {
+    const sh = UI.sheet;
+    const lista = (sh.pasados ? sh.nuevos : sh.futuros).map(e => Object.assign({}, e, { calendario_id: sh.calId }));
+    if (!lista.length) return;
+    if (lista.length > MAX_IMPORTAR || JSON.stringify(lista).length > MAX_TEXTO_IMPORTAR) {
+      mostrarToast(`Son demasiados de una vez (máximo ${MAX_IMPORTAR.toLocaleString('es-MX')}). ${sh.pasados && sh.futuros.length ? 'Quita los pasados.' : 'Divide el archivo.'}`);
+      return;
+    }
+    if (!Store.calendariosVisiblesSet().has(sh.calId)) Store.toggleCalendarioVisible(sh.calId);
+    const ids = Store.importarEventos(lista);
+    cerrarSheet();
+    renderTodo(false);
+    mostrarToast(contar(ids.length, 'evento agregado', 'eventos agregados'), {
+      texto: 'Deshacer',
+      alTocar: () => {
+        Store.deshacerImportacion(ids);
+        renderTodo(false);
+        mostrarToast('Listo, quedó como estaba');
+      }
+    });
+  }
+
+  const eventosParaExportar = calId => Store.S.eventos.filter(e => !e.borrado && e.calendario_id === calId && e.propuesta !== 'rechazada');
+
+  function calendariosExportables() {
+    return Store.calendariosActivos().filter(c => !Store.estaBloqueado(c.id) && !Store.esPrivadoDeOtro(c.id) && eventosParaExportar(c.id).length);
+  }
+
+  function pintarSheetExportar(header, body) {
+    const sh = UI.sheet;
+    const cals = calendariosExportables();
+    const elegidos = cals.filter(c => sh.cals.has(c.id));
+    const total = elegidos.reduce((n, c) => n + eventosParaExportar(c.id).length, 0);
+    const privados = elegidos.filter(c => Store.esPrivadoMio(c.id));
+    header.innerHTML = `
+      <button type="button" class="sheet-btn-cancel" data-action="close-sheet">Cancelar</button>
+      <h2 class="sheet-header-title" id="sheet-title">Exportar</h2>
+      <button type="button" class="sheet-btn-primary" data-action="do-export" ${total ? '' : 'disabled'}>Exportar</button>
+    `;
+    body.innerHTML = cals.length ? `
+      <div>
+        <p class="ics-total tabular">${contar(total, 'evento', 'eventos')}</p>
+        <p class="ics-sub">Una copia para abrir en Calendario de iPhone, Google u Outlook. No se actualiza sola.</p>
+      </div>
+      <div class="card-group">
+        ${cals.map(c => {
+          const on = sh.cals.has(c.id);
+          return `
+          <button type="button" class="cal-filter-row" style="--cal:${colorCal(c)}" data-action="export-cal" data-cal-id="${esc(c.id)}" role="checkbox" aria-checked="${on}">
+            <span class="cal-filter-left"><span class="cal-filter-dot" style="background:${colorCal(c)}"></span><span class="cal-filter-name">${esc(c.nombre)}</span></span>
+            <span class="cal-count tabular">${eventosParaExportar(c.id).length}</span>
+            <span class="check-circle ${on ? 'checked' : ''}">${on ? ICONOS.check : ''}</span>
+          </button>`;
+        }).join('')}
+      </div>
+      ${privados.length ? `<p class="avail-empalme">${esc(privados.map(c => `«${c.nombre}»`).join(' y '))} ${privados.length === 1 ? 'es privado' : 'son privados'}. En el archivo se puede leer todo: guárdalo en un lugar seguro.</p>` : ''}
+    ` : '<div class="empty-day-box">Todavía no hay eventos que exportar.</div>';
+  }
+
+  async function exportarElegidos() {
+    const elegidos = calendariosExportables().filter(c => UI.sheet.cals.has(c.id));
+    const eventos = [].concat(...elegidos.map(c => eventosParaExportar(c.id)));
+    if (!eventos.length) return;
+    const texto = AG.ics.escribir(eventos, elegidos.length === 1 ? elegidos[0].nombre : 'Agenda');
+    const archivo = new File([texto], `agenda-${D.hoyYmd()}.ics`, { type: 'text/calendar' });
+    if (navigator.canShare && navigator.canShare({ files: [archivo] })) {
+      try {
+        await navigator.share({ files: [archivo] });
+        cerrarSheet();
+      } catch (err) {
+        if (!err || err.name !== 'AbortError') mostrarToast('No se pudo compartir el archivo');
+      }
+      return;
+    }
+    const url = URL.createObjectURL(archivo);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = archivo.name;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 10000);
+    cerrarSheet();
+    mostrarToast(`Archivo guardado: ${archivo.name}`);
   }
 
   /* --- 4. Buscador Global --- */
@@ -3314,23 +3641,26 @@
     const ahoraMs = Date.now();
     const desdeMs = Math.max(Number(estado.ultimaRevision) || ahoraMs - 60000, ahoraMs - 15 * 60000);
     const hoy = D.hoyYmd();
-    // Incluye mañana y pasado para los avisos de «1 día antes»
-    const evs = expandirVista(Store.filtroVisibilidad(), D.sumarDias(hoy, -1), D.sumarDias(hoy, 2));
+    // Hasta 8 días adelante para los avisos de «1 semana antes»
+    const evs = expandirVista(Store.filtroVisibilidad(), D.sumarDias(hoy, -1), D.sumarDias(hoy, 8));
 
     evs.forEach(ev => {
       if (ev.completado || ev.avisos === 'sin' || ev.esFestivoAuto) return;
       if (ev.fecha !== ev.fechaOcurrencia) return; // solo el día en que empieza
-      const minAntes = parseInt(ev.avisos, 10);
-      if (isNaN(minAntes)) return;
       const baseDt = D.parseYmd(ev.fecha);
       const hm = ev.todoElDiaEvento ? 9 * 60 : D.hmAMinutos(ev.inicioHora || '09:00');
       const eventoMs = new Date(baseDt.getFullYear(), baseDt.getMonth(), baseDt.getDate(), Math.floor(hm / 60), hm % 60, 0).getTime();
-      const disparoMs = eventoMs - minAntes * 60000;
-      const clave = `${ev.eventoId}::${ev.fechaOcurrencia}::${minAntes}`;
-      if (disparoMs > desdeMs && disparoMs <= ahoraMs && !enviados[clave]) {
+      D.listaAvisos(ev.avisos).forEach(minAntes => {
+        const disparoMs = eventoMs - minAntes * 60000;
+        const clave = `${ev.eventoId}::${ev.fechaOcurrencia}::${minAntes}`;
+        if (disparoMs <= desdeMs || disparoMs > ahoraMs || enviados[clave]) return;
         enviados[clave] = ahoraMs;
-        dispararNotificacion(ev.titulo, `${ev.todoElDiaEvento ? 'Todo el día' : D.textoHora(ev.inicioHora)} · ${obtenerCalendario(ev.calendarioId).nombre}`);
-      }
+        const dia = minAntes >= 1440 ? `${fechaCorta(ev.fecha)}, ` : '';
+        const hora = ev.todoElDiaEvento ? 'todo el día' : D.textoHora(ev.inicioHora);
+        // La notificación se ve con el teléfono bloqueado: lo privado no dice qué es
+        const privado = Store.esPrivadoMio(ev.calendarioId);
+        dispararNotificacion(privado ? 'Privado' : ev.titulo, `${dia}${hora}${privado ? '' : ` · ${obtenerCalendario(ev.calendarioId).nombre}`}`);
+      });
     });
 
     // Limpia registros de hace más de 3 días
@@ -3477,29 +3807,78 @@
   }
 
   /** Borra al instante y deja «Deshacer» unos segundos. Una serie completa se confirma antes. */
-  async function borrarConDeshacer(eventoId, modo, fecha) {
+  async function borrarConDeshacer(eventoId, fecha) {
     const evento = Store.S.eventos.find(x => x.id === eventoId);
     if (!evento) return;
-    const serieCompleta = modo !== 'solo_este' && D.esSerieEvento(evento);
-    if (serieCompleta) {
-      const ok = await pedirConfirmacion({
-        titulo: 'Eliminar toda la serie',
-        texto: `Se borrarán todas las fechas de «${evento.titulo}», pasadas y futuras, en los dos teléfonos.`,
-        boton: 'Eliminar serie'
-      });
-      if (!ok) return;
+    let alcance = 'todos';
+    const serie = D.esSerieEvento(evento);
+    if (serie) {
+      alcance = await elegirAlcance(esPrimeraFecha(evento, fecha) ? ['solo', 'todos'] : ['solo', 'siguientes', 'todos'],
+        'Eliminar evento', `«${evento.titulo}» se repite. Lo que elijas se borra en los dos teléfonos.`, true);
+      if (!alcance) return;
     }
+    const antes = Object.assign({}, evento);
+    const modo = alcance === 'solo' ? 'solo_este' : alcance;
     if (!Store.eliminarEvento(eventoId, modo, fecha)) return;
     cerrarSheet();
     renderTodo(false);
-    mostrarToast(serieCompleta ? 'Serie eliminada' : modo === 'solo_este' ? 'Fecha eliminada' : 'Evento eliminado', {
+    mostrarToast(!serie ? 'Evento eliminado' : { solo: 'Fecha eliminada', siguientes: 'Esta y las siguientes, eliminadas', todos: 'Serie eliminada' }[alcance], {
       texto: 'Deshacer',
       alTocar: () => {
-        const listo = Store.deshacerEliminacion(eventoId, modo, fecha);
+        const listo = alcance === 'siguientes' ? Store.guardarEvento(antes, false) : Store.deshacerEliminacion(eventoId, modo, fecha);
         renderTodo(false);
         mostrarToast(listo ? 'Listo, sigue en la agenda' : 'No se pudo deshacer');
       }
     });
+  }
+
+  /** Aplica al borrador lo que se eligió en «Repetir», «Termina» o los avisos. */
+  function cambiarRepeticionOAviso(t) {
+    const f = UI.form;
+    const v = t.value;
+    const r = D.leerRegla(f.repeticion);
+    const dia = D.indiceLunes(D.parseYmd(f.inicio_fecha));
+    const entero = (max) => Math.max(1, Math.min(max, parseInt(v, 10) || 1));
+    switch (t.id) {
+      case 'form-repeticion':
+        f.repMedida = v === 'medida';
+        if (v === 'medida') cambiarRegla(r && r.freq === 'W' && r.dias ? {} : !r || r.freq === 'W' ? { freq: 'W', dias: [dia] } : {});
+        else if (v === 'nunca') f.repeticion = 'nunca';
+        else f.repeticion = D.escribirRegla(Object.assign({}, D.leerRegla(v), r && r.hasta ? { hasta: r.hasta } : r && r.veces ? { veces: r.veces } : {}));
+        break;
+      case 'form-rep-cada':
+        cambiarRegla({ cada: entero(99) });
+        break;
+      case 'form-rep-unidad':
+        cambiarRegla({ freq: v, dias: v === 'W' ? [dia] : undefined, pos: undefined, diasMes: undefined });
+        break;
+      case 'form-rep-mes':
+        if (v === 'varios') break;
+        cambiarRegla({
+          pos: v.startsWith('pos:') ? Number(v.slice(4)) : undefined,
+          dias: v.startsWith('pos:') ? [dia] : undefined,
+          diasMes: v === 'ultimo' ? [-1] : undefined
+        });
+        break;
+      case 'form-rep-fin':
+        cambiarRegla({ hasta: v === 'fecha' ? D.sumarDias(f.inicio_fecha, r.freq === 'A' ? 365 * 3 : 90) : undefined, veces: v === 'veces' ? 10 : undefined });
+        break;
+      case 'form-rep-hasta':
+        if (v) cambiarRegla({ hasta: v });
+        break;
+      case 'form-rep-veces':
+        cambiarRegla({ veces: entero(999) });
+        break;
+      case 'form-aviso-1':
+      case 'form-aviso-2': {
+        const uno = document.getElementById('form-aviso-1');
+        const dos = document.getElementById('form-aviso-2');
+        const lista = uno.value === 'sin' ? [] : [uno.value].concat(dos && dos.value !== 'sin' && dos.value !== uno.value ? [dos.value] : []);
+        f.avisos = lista.join('|') || 'sin';
+        f.avisoElegido = true;
+        break;
+      }
+    }
   }
 
   async function manejarAccion(accion, el, ev) {
@@ -3523,6 +3902,19 @@
         aplicarSugerencia(molde);
         document.getElementById('form-titulo-input').value = UI.form.titulo;
         repintarPartesForm();
+        break;
+      }
+
+      case 'form-rep-dia': {
+        const f = UI.form;
+        const d = Number(el.dataset.d);
+        const actuales = D.leerRegla(f.repeticion).dias || [D.indiceLunes(D.parseYmd(f.inicio_fecha))];
+        const dias = actuales.indexOf(d) >= 0 ? actuales.filter(x => x !== d) : actuales.concat(d).sort((a, b) => a - b);
+        if (dias.length) cambiarRegla({ dias });
+        f.repMedida = true;
+        repintarPartesForm();
+        const boton = document.querySelector(`.rep-dia[data-d="${d}"]`);
+        if (boton) boton.focus({ preventScroll: true });
         break;
       }
 
@@ -3659,7 +4051,7 @@
 
       case 'edit-from-detail': {
         const encontrado = Store.S.eventos.find(x => x.id === el.dataset.eventId);
-        if (encontrado) iniciarFormularioEditar(encontrado);
+        if (encontrado) iniciarFormularioEditar(encontrado, el.dataset.occ);
         break;
       }
 
@@ -3670,7 +4062,7 @@
       }
 
       case 'delete-event':
-        await borrarConDeshacer(el.dataset.eventId, el.dataset.mode, el.dataset.occ || el.dataset.date);
+        await borrarConDeshacer(el.dataset.eventId, el.dataset.occ);
         break;
 
       case 'open-calendars':
@@ -3687,6 +4079,34 @@
         pintarSheet();
         break;
 
+      case 'open-export':
+        abrirSheet({
+          tipo: 'exportar',
+          cals: new Set(calendariosExportables().filter(c => !Store.esPrivadoMio(c.id) && Store.calendariosVisiblesSet().has(c.id)).map(c => c.id))
+        });
+        break;
+
+      case 'export-cal': {
+        const id = el.dataset.calId;
+        if (UI.sheet.cals.has(id)) UI.sheet.cals.delete(id);
+        else UI.sheet.cals.add(id);
+        pintarSheet();
+        break;
+      }
+
+      case 'do-export':
+        await exportarElegidos();
+        break;
+
+      case 'import-past':
+        UI.sheet.pasados = !UI.sheet.pasados;
+        pintarSheet();
+        break;
+
+      case 'do-import':
+        importarElegidos();
+        break;
+
       case 'open-new-cal':
         UI.nuevoCalAbierto = true;
         UI.calEdit = null;
@@ -3696,7 +4116,7 @@
       case 'edit-cal': {
         const cal = Store.calendariosActivos().find(c => c.id === el.dataset.calId);
         if (!cal) return;
-        UI.calEdit = { id: cal.id, nombre: cal.nombre, color: colorCal(cal) };
+        UI.calEdit = { id: cal.id, nombre: cal.nombre, color: colorCal(cal), aviso: avisoDeCalendario(cal.id) };
         UI.nuevoCalAbierto = false;
         pintarSheet();
         break;
@@ -3782,6 +4202,8 @@
           mostrarToast('Escribe el nombre del calendario');
           return;
         }
+        Store.P.avisosCal = Object.assign({}, Store.P.avisosCal, { [UI.calEdit.id]: UI.calEdit.aviso });
+        Store.guardarPrefs();
         Store.agregarOEditarCalendario({ id: UI.calEdit.id, nombre, color: UI.calEdit.color });
         UI.calEdit = null;
         pintarSheet();
@@ -4172,13 +4594,26 @@
 
     document.addEventListener('change', ev => {
       const t = ev.target;
+      if (t.id === 'edit-cal-aviso' && UI.calEdit) UI.calEdit.aviso = t.value;
+      if (t.id === 'ics-archivo' && t.files && t.files[0]) {
+        abrirImportacion(t.files[0]);
+        t.value = '';
+        return;
+      }
+      if (t.id === 'import-cal' && UI.sheet && UI.sheet.tipo === 'importar') {
+        UI.sheet.calId = t.value;
+        pintarSheet();
+        return;
+      }
       if (!UI.form) return;
       sincronizarCamposFormEnMemoria();
       if (t.id === 'form-titulo-input') return;
       fijarLoEntendido();
 
       if (t.id === 'form-inicio-fecha' && t.value) {
+        const antes = UI.form.inicio_fecha;
         moverInicioForm(t.value, UI.form.inicio_hora);
+        ajustarReglaAFecha(UI.form, antes);
         pintarSheet();
       } else if (t.id === 'form-fin-fecha' && t.value) {
         UI.form.fin_fecha = t.value;
@@ -4195,6 +4630,10 @@
         UI.form.para = paraDesdeCalendario(t.value);
         if (UI.form.para !== 'pareja' && UI.form.para !== 'juntos') UI.form.enviarPropuesta = false;
         pintarSheet();
+      } else if (/^form-(rep|aviso)/.test(t.id)) {
+        cambiarRepeticionOAviso(t);
+        // Los números ya se leyeron al escribirlos; repintar aquí se comería el siguiente toque
+        if (t.type !== 'number') repintarPartesForm();
       }
     });
 
@@ -4203,6 +4642,12 @@
         sincronizarCamposFormEnMemoria();
         interpretarFormulario();
         repintarPartesForm();
+        return;
+      }
+      if (ev.target && UI.form && /^form-rep-(cada|veces)$/.test(ev.target.id)) {
+        cambiarRepeticionOAviso(ev.target);
+        const res = document.getElementById('form-rep-resumen');
+        if (res) res.textContent = resumenRepeticion(UI.form);
         return;
       }
       if (ev.target && ev.target.id === 'note-input') {

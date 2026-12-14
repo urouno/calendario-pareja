@@ -26,17 +26,21 @@ Aplicación web progresiva (PWA) minimalista en modo oscuro (**Agenda Nocturna**
   - Los calendarios que no tienen eventos en el mes se pliegan en una sola fila («2 sin eventos en dic») para no estorbar.
   - **Calendarios privados**: al editar un calendario (por ejemplo *Finanzas y pagos*) puedes elegir **Hacer privado (solo yo)** con una frase. Tu pareja deja de verlo, y su título, lugar, invitados y notas se cifran en tu teléfono (AES-GCM) antes de subir a la hoja: ahí solo se lee «🔒 Privado». Las fechas y horas siguen en claro para poder sincronizar. En otro teléfono tuyo la app te pide la frase para abrirlos.
 - **Crear y mover rápido**:
-  - **En una línea**: escribe «Cena viernes 8 pm» y la fecha y la hora se llenan solas. También entiende «mañana», «el 20», «del 26 al 29 de diciembre», «de 4 a 6», «por 2 horas», «todos los martes» o «cada mes». Debajo del título se ve lo que entendió, con una ✕ para dejar el texto tal cual. La lectura está en `js/rapido.js` y funciona sin internet.
+  - **En una línea**: escribe «Cena viernes 8 pm» y la fecha y la hora se llenan solas. También entiende «mañana», «el 20», «del 26 al 29 de diciembre», «de 4 a 6», «por 2 horas», «todos los martes» o «cada mes». Debajo del título se ve lo que entendió, con una ✕ para dejar el texto tal cual. La lectura está en `js/rapido.js` y funciona sin internet. También entiende repeticiones: «lunes y miércoles», «primer lunes de cada mes», «cada 3 días», «10 veces», «hasta el 30 de enero».
   - **Sugerencias**: al escribir un título que ya usaron, un toque copia su calendario, lugar, duración y aviso.
   - **Mantener presionado** en Día y Varios días: sobre un evento, lo mueve de hora o de día (de 15 en 15 minutos, con *Deshacer*); sobre un espacio vacío, crea uno a esa hora. En Mes, sobre un día, crea uno en esa fecha.
-  - Al mover un evento que se repite se elige **Solo esta fecha** o **Toda la serie**. A otro día solo se mueve esa fecha.
+  - Al mover un evento que se repite se elige **Solo esta fecha**, **Esta y las siguientes** o **Toda la serie**. A otro día solo se mueve esa fecha.
   - **Duplicar** desde el detalle, con atajos para mañana, una semana o un mes después.
   - Si el horario **se empalma** con otro plan de quienes van, se avisa con cuál.
 - **Crear y borrar sin sustos**:
   - Un evento nuevo propone la siguiente hora completa (o la hora que tocaste en el día). Al mover el inicio, conserva su duración.
-  - Al crear, mover o borrar aparece **Deshacer** durante 7 segundos. Borrar una serie completa pide confirmación.
+  - Al crear, editar, mover, importar o borrar aparece **Deshacer** durante 7 segundos.
 - **Eventos y Recordatorios completos**:
-  - Título, inicio y fin, todo el día, repetición (diaria, L–V, semanal, quincenal 15/fin de mes, mensual, anual), ubicación o videollamada, invitados, calendario, avisos y notas.
+  - Título, inicio y fin, todo el día, repetición, ubicación o videollamada, invitados, calendario, avisos y notas.
+- **Repetición a la medida**: cada N días, semanas, meses o años; varios días de la semana; «el segundo martes», «el último viernes» o «el último día del mes». Termina nunca, en una fecha o tras varias veces.
+  - Al editar o borrar se elige **Solo esta fecha**, **Esta y las siguientes** o **Toda la serie**.
+- **Dos avisos por evento** y, al editar un calendario, el aviso que llevan sus eventos nuevos (se elige en cada teléfono). En una notificación, lo privado solo dice «Privado».
+- **Importar y exportar `.ics`** (Calendarios, hasta abajo): trae eventos de Calendario de iPhone, Google u Outlook, o guarda una copia. Importar el mismo archivo dos veces no duplica. Lo privado queda fuera de la copia salvo que lo elijas, porque en el archivo va sin cifrar.
 - **Base de datos privada fuera del repositorio público**:
   - Este repositorio no contiene IDs ni URLs de la base de datos. Todo se guarda primero en el dispositivo (*offline-first*) y se sincroniza con tu propia hoja de Google Sheets registrando además el historial de cambios en la pestaña `Cambios`.
 - **Vinculación en pareja con Código o QR**:
@@ -72,9 +76,15 @@ Esta versión agrega la columna `cifrado` a `Eventos` y `privado_de` y `verifica
 - La pestaña `Cambios` conserva el historial anterior con los títulos en claro. La app ya no se los manda a tu pareja, pero si quieres limpiarlo borra esas filas a mano en la hoja.
 - Las notas entre los dos y «¿Llegamos juntos?» no aparecen en eventos privados.
 
+### Repetición a la medida y dos avisos (sin cambio de hoja)
+
+No hay que tocar Apps Script: usan las columnas que ya existen. `repeticion` guarda el nombre de siempre (`semanal`) o una regla estándar (`RRULE:FREQ=WEEKLY;BYDAY=MO,WE`), y `avisos` guarda uno o dos valores en minutos (`15|1440`).
+
+**Actualiza los dos teléfonos el mismo día.** Uno con la versión `v9` o anterior no muestra los eventos con repetición nueva (no los borra; aparecen al actualizar).
+
 ## Publicar cambios
 
-1. Sube el número de `CACHE` en `sw.js` (por ejemplo `v9` → `v10`). **Es obligatorio**: la app abre siempre con la copia guardada en el teléfono y solo busca archivos nuevos cuando cambia ese número.
+1. Sube el número de `CACHE` en `sw.js` (por ejemplo `v10` → `v11`). **Es obligatorio**: la app abre siempre con la copia guardada en el teléfono y solo busca archivos nuevos cuando cambia ese número.
 2. Publica en `main`. GitHub Pages tarda 1 o 2 minutos.
 3. En cada iPhone aparece «Hay una versión nueva · **Actualizar**». También se aplica sola al cerrar y volver a abrir la app.
 

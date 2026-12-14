@@ -140,33 +140,251 @@
     return new Set();
   }
 
-  function textoRepeticion(rep) {
-    const mapa = {
-      nunca: 'Nunca',
-      '': 'Nunca',
-      diario: 'Todos los días',
-      laboral: 'Entre semana (L–V)',
-      semanal: 'Cada semana',
-      quincenal: 'Cada 2 semanas',
-      quincena_mes: 'Quincenal (15 y fin de mes)',
-      mensual: 'Cada mes',
-      anual: 'Cada año'
-    };
-    return mapa[rep || 'nunca'] || 'Nunca';
+  /* ================= Reglas de repetición =================
+   * La columna `repeticion` guarda un nombre corto («semanal») o, si es a la medida, la regla
+   * estándar de los archivos .ics: «RRULE:FREQ=WEEKLY;BYDAY=MO,WE;UNTIL=20270131».
+   * Aquí se manejan como { freq, cada, dias, pos, diasMes, hasta, veces }:
+   * - freq: 'D' días, 'W' semanas, 'M' meses, 'A' años; cada: de cuántos en cuántos.
+   * - dias: días de la semana (0 = lunes). Con `pos` es «el segundo martes» (-1 = el último).
+   * - diasMes: días fijos del mes (-1 = el último día).
+   * - hasta: última fecha posible; veces: cuántas fechas en total.
+   */
+  const REGLAS_CORTAS = {
+    diario: { freq: 'D', cada: 1 },
+    laboral: { freq: 'W', cada: 1, dias: [0, 1, 2, 3, 4] },
+    semanal: { freq: 'W', cada: 1 },
+    quincenal: { freq: 'W', cada: 2 },
+    quincena_mes: { freq: 'M', cada: 1, diasMes: [15, -1] },
+    mensual: { freq: 'M', cada: 1 },
+    anual: { freq: 'A', cada: 1 }
+  };
+  const TEXTO_CORTO = {
+    nunca: 'Nunca',
+    diario: 'Todos los días',
+    laboral: 'Entre semana (L–V)',
+    semanal: 'Cada semana',
+    quincenal: 'Cada 2 semanas',
+    quincena_mes: 'Quincenal (15 y fin de mes)',
+    mensual: 'Cada mes',
+    anual: 'Cada año'
+  };
+  const FREQ_ICS = { D: 'DAILY', W: 'WEEKLY', M: 'MONTHLY', A: 'YEARLY' };
+  const DIAS_ICS = ['MO', 'TU', 'WE', 'TH', 'FR', 'SA', 'SU'];
+  const cacheReglas = new Map();
+  const cacheFinales = new Map();
+
+  /** Regla de un texto de `repeticion`; null si no se repite o no se entiende. */
+  function leerRegla(rep) {
+    const txt = String(rep || 'nunca');
+    if (cacheReglas.has(txt)) return cacheReglas.get(txt);
+    let r = null;
+    if (REGLAS_CORTAS[txt]) r = Object.assign({}, REGLAS_CORTAS[txt]);
+    else if (/^RRULE:/i.test(txt)) r = leerRRule(txt.slice(6));
+    if (r) Object.freeze(r);
+    if (cacheReglas.size > 500) cacheReglas.clear();
+    cacheReglas.set(txt, r);
+    return r;
   }
 
-  function textoAviso(aviso) {
-    const mapa = {
-      sin: 'Sin aviso',
-      '': 'Sin aviso',
-      '0': 'A la hora del evento',
-      '5': '5 min antes',
-      '15': '15 min antes',
-      '30': '30 min antes',
-      '60': '1 hora antes',
-      '1440': '1 día antes'
-    };
-    return mapa[String(aviso ?? '15')] || '15 min antes';
+  function leerRRule(txt) {
+    const p = {};
+    txt.trim().toUpperCase().split(';').forEach(x => {
+      const i = x.indexOf('=');
+      if (i > 0) p[x.slice(0, i)] = x.slice(i + 1);
+    });
+    const freq = Object.keys(FREQ_ICS).find(k => FREQ_ICS[k] === p.FREQ);
+    if (!freq) return null;
+    const r = { freq, cada: Math.max(1, Math.min(99, parseInt(p.INTERVAL, 10) || 1)) };
+
+    if (p.BYDAY) {
+      const dias = [];
+      let pos = parseInt(p.BYSETPOS, 10) || 0;
+      const partes = p.BYDAY.split(',');
+      for (let i = 0; i < partes.length; i++) {
+        const m = /^([+-]?\d)?(MO|TU|WE|TH|FR|SA|SU)$/.exec(partes[i]);
+        if (!m) return null;
+        if (m[1]) pos = parseInt(m[1], 10);
+        dias.push(DIAS_ICS.indexOf(m[2]));
+      }
+      if (freq === 'D') {
+        if (r.cada > 1) return null;
+        r.freq = 'W';
+      }
+      r.dias = Array.from(new Set(dias)).sort((a, b) => a - b);
+      if (freq === 'M' || freq === 'A') {
+        if (r.dias.length !== 1 || !pos || pos < -1 || pos > 4) return null;
+        r.pos = pos;
+      }
+    } else if (p.BYMONTHDAY && freq === 'M') {
+      const dias = p.BYMONTHDAY.split(',').map(Number);
+      // «28,29,30,31 y el último de esos» es el día 31, o el último en meses cortos
+      if (p.BYSETPOS === '-1' && dias[0] === 28) { /* igual que «cada mes» */ }
+      else if (dias.some(d => !(d === -1 || (d >= 1 && d <= 31)))) return null;
+      else if (dias.length > 1 || dias[0] === -1) r.diasMes = dias;
+    }
+    if (p.BYWEEKNO || p.BYYEARDAY || p.BYHOUR || (p.BYSETPOS && !r.pos && p.BYSETPOS !== '-1')) return null;
+    if (p.BYMONTH && (freq !== 'A' || p.BYMONTH.includes(','))) return null;
+
+    const u = /^(\d{4})(\d{2})(\d{2})/.exec(p.UNTIL || '');
+    if (u) r.hasta = `${u[1]}-${u[2]}-${u[3]}`;
+    const veces = parseInt(p.COUNT, 10);
+    if (!r.hasta && veces > 0) r.veces = Math.min(999, veces);
+    return r;
+  }
+
+  /** Texto estándar de una regla, sin el prefijo «RRULE:». */
+  function reglaAIcs(r) {
+    const p = [`FREQ=${FREQ_ICS[r.freq]}`];
+    if (r.cada > 1) p.push(`INTERVAL=${r.cada}`);
+    if (r.dias && r.dias.length) p.push(`BYDAY=${r.dias.map(d => (r.pos || '') + DIAS_ICS[d]).join(',')}`);
+    if (r.diasMes) p.push(`BYMONTHDAY=${r.diasMes.join(',')}`);
+    if (r.hasta) p.push(`UNTIL=${r.hasta.replace(/-/g, '')}`);
+    else if (r.veces) p.push(`COUNT=${r.veces}`);
+    return p.join(';');
+  }
+
+  /** Nombre corto de la regla sin contar cuándo termina, o '' si es a la medida. */
+  function nombreRegla(r) {
+    if (!r) return 'nunca';
+    const base = x => JSON.stringify([x.freq, x.cada, x.dias || [], x.pos || 0, x.diasMes || []]);
+    return Object.keys(REGLAS_CORTAS).find(k => base(REGLAS_CORTAS[k]) === base(r)) || '';
+  }
+
+  /** Lo que se guarda en `repeticion`: el nombre corto si alcanza; si no, la regla completa. */
+  function escribirRegla(r) {
+    if (!r) return 'nunca';
+    const corto = nombreRegla(r);
+    return corto && !r.hasta && !r.veces ? corto : `RRULE:${reglaAIcs(r)}`;
+  }
+
+  /** Quita de la regla lo que ya dice la fecha de inicio: «cada semana: lun» que empieza en lunes es «cada semana». */
+  function simplificarRepeticion(rep, inicio) {
+    const r = leerRegla(rep);
+    if (!r) return rep || 'nunca';
+    const s = Object.assign({}, r);
+    if (s.freq === 'W' && s.dias && s.dias.length === 1 && s.dias[0] === indiceLunes(parseYmd(inicio))) delete s.dias;
+    return escribirRegla(s);
+  }
+
+  const ORDINALES = { 1: 'primer', 2: 'segundo', 3: 'tercer', 4: 'cuarto', '-1': 'último' };
+
+  /** «el segundo martes» */
+  function textoPosicion(pos, dia) {
+    return `el ${ORDINALES[pos]} ${DIAS_LARGOS[dia].toLowerCase()}`;
+  }
+
+  function unirLista(lista) {
+    return lista.length < 2 ? lista.join('') : `${lista.slice(0, -1).join(', ')} y ${lista[lista.length - 1]}`;
+  }
+
+  function textoRepeticion(rep) {
+    const r = leerRegla(rep);
+    if (!r) return rep && rep !== 'nunca' ? 'Se repite' : 'Nunca';
+    let txt = TEXTO_CORTO[nombreRegla(r)];
+    if (!txt) {
+      const n = r.cada;
+      txt = { D: n > 1 ? `Cada ${n} días` : 'Todos los días', W: n > 1 ? `Cada ${n} semanas` : 'Cada semana', M: n > 1 ? `Cada ${n} meses` : 'Cada mes', A: n > 1 ? `Cada ${n} años` : 'Cada año' }[r.freq];
+      if (r.pos) txt += `, ${textoPosicion(r.pos, r.dias[0])}`;
+      else if (r.dias) txt += `: ${unirLista(r.dias.map(d => DIAS_CORTOS[d].toLowerCase()))}`;
+      else if (r.diasMes) txt += `: día ${unirLista(r.diasMes.map(d => (d < 0 ? 'último' : String(d))))}`;
+    }
+    if (r.hasta) {
+      const d = parseYmd(r.hasta);
+      txt += `, hasta el ${d.getDate()} ${MESES_CORTOS[d.getMonth()].toLowerCase()} ${d.getFullYear()}`;
+    } else if (r.veces) txt += `, ${r.veces} ${r.veces === 1 ? 'vez' : 'veces'}`;
+    return txt;
+  }
+
+  /** ¿La fecha cumple la regla? Sin contar `veces`. */
+  function caeEnRegla(r, inicio, ymd) {
+    if (ymd < inicio || (r.hasta && ymd > r.hasta)) return false;
+    const d0 = parseYmd(inicio);
+    const d = parseYmd(ymd);
+    if (r.freq === 'D') return diferenciaDias(inicio, ymd) % r.cada === 0;
+    if (r.freq === 'W') {
+      const dia = indiceLunes(d);
+      if (r.dias && r.dias.length ? r.dias.indexOf(dia) < 0 : dia !== indiceLunes(d0)) return false;
+      if (r.cada === 1) return true;
+      const semanas = (diferenciaDias(inicio, ymd) + indiceLunes(d0) - dia) / 7;
+      return semanas % r.cada === 0;
+    }
+    const meses = (d.getFullYear() - d0.getFullYear()) * 12 + d.getMonth() - d0.getMonth();
+    if (r.freq === 'A' ? meses % (12 * r.cada) !== 0 : meses % r.cada !== 0) return false;
+    const ultimo = diasEnMes(d.getFullYear(), d.getMonth());
+    if (r.pos) {
+      if (indiceLunes(d) !== r.dias[0]) return false;
+      return r.pos < 0 ? d.getDate() > ultimo - 7 : Math.ceil(d.getDate() / 7) === r.pos;
+    }
+    if (r.diasMes) return r.diasMes.some(x => d.getDate() === (x < 0 ? ultimo : x));
+    return d.getDate() === Math.min(d0.getDate(), ultimo);
+  }
+
+  /** Última fecha de una serie con número de veces. */
+  function ultimaPorVeces(r, inicio) {
+    const k = `${inicio}|${reglaAIcs(r)}`;
+    if (cacheFinales.has(k)) return cacheFinales.get(k);
+    let quedan = r.veces;
+    let f = inicio;
+    let ultima = inicio;
+    for (let i = 0; i < 40000 && quedan > 0; i++) {
+      if (caeEnRegla(r, inicio, f)) { ultima = f; quedan--; }
+      f = sumarDias(f, 1);
+    }
+    if (cacheFinales.size > 500) cacheFinales.clear();
+    cacheFinales.set(k, ultima);
+    return ultima;
+  }
+
+  /** Primera fecha de la serie desde `desde`, o null si ya no hay. */
+  function siguienteOcurrencia(ev, desde) {
+    const r = leerRegla(ev.repeticion);
+    if (r && desde > ev.inicio_fecha && (r.hasta ? desde > r.hasta : r.veces && desde > ultimaPorVeces(r, ev.inicio_fecha))) return null;
+    let f = desde;
+    for (let i = 0; i < 1500; i++) {
+      if (esOcurrencia(ev, f)) return f;
+      f = sumarDias(f, 1);
+    }
+    return null;
+  }
+
+  /** Cuántas fechas de la serie caen antes de `ymd`. */
+  function ocurrenciasAntes(ev, ymd) {
+    let n = 0;
+    for (let f = ev.inicio_fecha; f < ymd; f = sumarDias(f, 1)) if (esOcurrencia(ev, f)) n++;
+    return n;
+  }
+
+  /* ================= Avisos =================
+   * `avisos` guarda minutos antes: «15», «15|1440» (dos avisos) o «sin».
+   */
+  const OPCIONES_AVISO = [
+    ['0', 'A la hora'],
+    ['5', '5 min antes'],
+    ['15', '15 min antes'],
+    ['30', '30 min antes'],
+    ['60', '1 hora antes'],
+    ['120', '2 horas antes'],
+    ['1440', '1 día antes'],
+    ['2880', '2 días antes'],
+    ['10080', '1 semana antes']
+  ];
+
+  function listaAvisos(avisos) {
+    return Array.from(new Set(String(avisos ?? '15').split('|').map(x => parseInt(x, 10)).filter(n => n >= 0))).slice(0, 2);
+  }
+
+  function textoMinutosAviso(min) {
+    const op = OPCIONES_AVISO.find(o => Number(o[0]) === min);
+    if (op) return op[1];
+    if (min % 1440 === 0) return `${min / 1440} días antes`;
+    return min % 60 === 0 ? `${min / 60} horas antes` : `${min} min antes`;
+  }
+
+  function textoAviso(avisos) {
+    const lista = listaAvisos(avisos);
+    if (!lista.length) return 'Sin aviso';
+    const txt = lista.map(textoMinutosAviso);
+    return txt.length === 2 && /antes$/.test(txt[0]) && /antes$/.test(txt[1]) ? `${txt[0].replace(/ antes$/, '')} y ${txt[1]}` : txt.join(' y ');
   }
 
   function esSerieEvento(ev) {
@@ -186,32 +404,11 @@
    */
   function esOcurrencia(ev, ymd) {
     if (!ev || !ev.inicio_fecha || !ymd || ymd < ev.inicio_fecha) return false;
-    const rep = ev.repeticion || 'nunca';
-    if (rep === 'nunca') return ymd === ev.inicio_fecha;
-
-    const dOrigen = parseYmd(ev.inicio_fecha);
-    const dc = parseYmd(ymd);
-    if (rep === 'diario') return true;
-    if (rep === 'laboral') return indiceLunes(dc) < 5;
-    if (rep === 'semanal') return indiceLunes(dc) === indiceLunes(dOrigen);
-    if (rep === 'quincenal') {
-      const diff = diferenciaDias(ev.inicio_fecha, ymd);
-      return diff >= 0 && diff % 14 === 0;
-    }
-    if (rep === 'quincena_mes') {
-      const ultimo = diasEnMes(dc.getFullYear(), dc.getMonth());
-      return dc.getDate() === 15 || dc.getDate() === ultimo;
-    }
-    if (rep === 'mensual') {
-      const ultimo = diasEnMes(dc.getFullYear(), dc.getMonth());
-      return dc.getDate() === Math.min(dOrigen.getDate(), ultimo);
-    }
-    if (rep === 'anual') {
-      if (dc.getMonth() !== dOrigen.getMonth()) return false;
-      const ultimo = diasEnMes(dc.getFullYear(), dc.getMonth());
-      return dc.getDate() === Math.min(dOrigen.getDate(), ultimo);
-    }
-    return false;
+    if (!esSerieEvento(ev)) return ymd === ev.inicio_fecha;
+    const r = leerRegla(ev.repeticion);
+    // Una regla que esta versión no entiende: al menos se ve su primera fecha
+    if (!r) return ymd === ev.inicio_fecha;
+    return caeEnRegla(r, ev.inicio_fecha, ymd) && (!r.veces || ymd <= ultimaPorVeces(r, ev.inicio_fecha));
   }
 
   /**
@@ -515,6 +712,17 @@
     normalizarTextoBusqueda,
     aConjuntoFechas,
     textoRepeticion,
+    textoPosicion,
+    leerRegla,
+    escribirRegla,
+    simplificarRepeticion,
+    nombreRegla,
+    reglaAIcs,
+    siguienteOcurrencia,
+    ocurrenciasAntes,
+    OPCIONES_AVISO,
+    listaAvisos,
+    textoMinutosAviso,
     textoAviso,
     esSerieEvento,
     esOcurrencia,
