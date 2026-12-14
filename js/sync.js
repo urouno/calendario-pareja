@@ -775,6 +775,29 @@
     return true;
   }
 
+  /** Revierte eliminarEvento(): recupera el evento, la serie o la fecha omitida. */
+  function deshacerEliminacion(eventoId, modoSerie, fechaInstanciaYmd) {
+    const ev = S.eventos.find(e => e.id === eventoId);
+    if (!ev) return false;
+    const ahora = ahoraIso();
+    ev.actualizado_por = P.perfil || 'Pareja';
+    // Nunca anterior al borrado: la hoja se queda con el cambio más reciente
+    ev.actualizado_en = ahora > String(ev.actualizado_en || '') ? ahora : ev.actualizado_en;
+
+    if (modoSerie === 'solo_este' && fechaInstanciaYmd && ev.repeticion && ev.repeticion !== 'nunca') {
+      const exc = AG.dates.aConjuntoFechas(ev.excepciones_fechas);
+      exc.delete(fechaInstanciaYmd);
+      ev.excepciones_fechas = Array.from(exc).sort().join(',');
+      encolarOperacion('Eventos', serializarEventoFila(ev), 'restaurar',
+        { campo: 'excepciones_fechas', fecha: fechaInstanciaYmd, marcar: false });
+    } else {
+      ev.borrado = false;
+      encolarOperacion('Eventos', serializarEventoFila(ev), 'restaurar');
+    }
+    notificar('datos');
+    return true;
+  }
+
   /** Responde una propuesta de la pareja: 'aceptada' o 'rechazada'. */
   function responderPropuesta(eventoId, estado) {
     const ev = S.eventos.find(e => e.id === eventoId);
@@ -1117,6 +1140,7 @@
     guardarEvento,
     alternarCompletadoInstancia,
     eliminarEvento,
+    deshacerEliminacion,
     responderPropuesta,
     fijarLlegada,
     agregarComentario,

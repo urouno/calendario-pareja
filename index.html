@@ -20,13 +20,14 @@
   <!-- Tipografía Inter con fallback inmediato a SF Pro en iOS -->
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <!-- media="print" + onload: la letra se carga después y no detiene la apertura con mala señal -->
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" media="print" onload="this.media='all'">
 
   <link rel="stylesheet" href="css/styles.css">
 </head>
 <body>
   <div class="app-shell" id="app-shell">
-    <!-- Barra superior flotante con efecto cristal -->
+    <!-- Barra superior con fondo sólido -->
     <header class="topbar" id="topbar">
       <div class="topbar-row" id="topbar-row"></div>
       <div class="segmented-wrap" id="level-bar">
@@ -50,7 +51,7 @@
     <!-- Escenario principal de niveles: Año -> Mes -> Día -->
     <main class="view-stage" id="view-stage" aria-live="polite"></main>
 
-    <!-- Controles inferiores flotantes con efecto de cristal -->
+    <!-- Barra inferior fija: el contenido termina antes de ella y nunca queda debajo de los botones -->
     <div class="floating-dock" aria-label="Acciones rápidas">
       <div class="floating-dock-inner">
         <button type="button" class="glass-fab fab-today" id="btn-floating-today" data-action="go-today">
@@ -79,6 +80,18 @@
     <div class="sheet-header" id="sheet-header"></div>
     <div class="sheet-body" id="sheet-body"></div>
   </aside>
+
+  <!-- Confirmación antes de borrar una serie completa -->
+  <dialog class="confirm-dialog" id="confirm-dialog" aria-labelledby="confirm-title" aria-describedby="confirm-text">
+    <form method="dialog">
+      <h2 id="confirm-title"></h2>
+      <p id="confirm-text"></p>
+      <div class="btn-row-2">
+        <button type="submit" class="btn-block" value="" autofocus>Cancelar</button>
+        <button type="submit" class="btn-block danger" id="confirm-ok" value="ok"></button>
+      </div>
+    </form>
+  </dialog>
 
   <!-- Mensajes breves -->
   <div class="toast" id="app-toast" role="status" aria-live="polite"></div>

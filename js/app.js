@@ -68,6 +68,8 @@
   let ultimoHoy = hoyInicial;
   let toastTimer = null;
   const LS_AVISOS = 'agenda_pareja.avisos.v1';
+  const MS_TOAST_BOTON = 7000;         // tiempo para alcanzar a tocar «Deshacer»
+  let avisoSync = false;               // la última sincronización falló (se borra al lograrse)
 
   /* =========================================================================
      Utilidades Visuales
@@ -130,13 +132,47 @@
     return `https://maps.apple.com/?q=${encodeURIComponent(u)}`;
   }
 
-  function mostrarToast(msg) {
+  /** Mensaje breve. Con `boton` ({ texto, alTocar }) se queda más tiempo y se puede tocar. */
+  function mostrarToast(msg, boton) {
     const el = document.getElementById('app-toast');
     if (!el) return;
-    el.textContent = msg;
+    el.textContent = '';
+    const txt = document.createElement('span');
+    txt.className = 'toast-txt';
+    txt.textContent = msg;
+    el.appendChild(txt);
+    el.classList.toggle('con-boton', Boolean(boton));
+    if (boton) {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'toast-btn';
+      b.textContent = boton.texto;
+      b.addEventListener('click', () => {
+        clearTimeout(toastTimer);
+        el.classList.remove('show');
+        boton.alTocar();
+      }, { once: true });
+      el.appendChild(b);
+    }
     el.classList.add('show');
     clearTimeout(toastTimer);
-    toastTimer = setTimeout(() => el.classList.remove('show'), 2400);
+    toastTimer = setTimeout(() => el.classList.remove('show'), boton ? MS_TOAST_BOTON : 2400);
+  }
+
+  /** Pregunta antes de algo importante. Resuelve true solo si se toca el botón de acción. */
+  function pedirConfirmacion({ titulo, texto, boton }) {
+    const dlg = document.getElementById('confirm-dialog');
+    if (!dlg || typeof dlg.showModal !== 'function') {
+      return Promise.resolve(global.confirm(`${titulo}\n\n${texto}`));
+    }
+    document.getElementById('confirm-title').textContent = titulo;
+    document.getElementById('confirm-text').textContent = texto;
+    document.getElementById('confirm-ok').textContent = boton;
+    dlg.returnValue = '';
+    return new Promise(resolve => {
+      dlg.addEventListener('close', () => resolve(dlg.returnValue === 'ok'), { once: true });
+      dlg.showModal();
+    });
   }
 
   function esIOS() {
@@ -249,6 +285,61 @@
     }
     if (hasta - cursor >= minDur) res.push([cursor, hasta]);
     return res;
+  }
+
+  /**
+   * ¿Ya hay algún plan capturado de Arturo, de Mariana o de los dos?
+   * Sin ninguno no se puede afirmar que estén libres: la agenda solo está vacía.
+   */
+  function hayPlanesCapturados() {
+    return Store.eventosVisibles().some(e =>
+      !e.borrado && e.propuesta !== 'rechazada' && e.tipo !== 'recordatorio' &&
+      cuentaComoPlan({ calendarioId: e.calendario_id, invitados: e.invitados, creadoPor: e.creado_por })
+    );
+  }
+
+  /** Minuto desde el que tiene sentido ofrecer horas: en días futuros 8:00; hoy, la siguiente media hora. */
+  function desdeLibreDia(fecha) {
+    return fecha === D.hoyYmd() ? Math.max(8 * 60, Math.ceil(D.ahoraMinutos() / 30) * 30) : 8 * 60;
+  }
+
+  /** ¿Se puede ofrecer el día como libre? Nunca si ya pasó, si hoy ya no queda hueco o si no hay datos. */
+  function sePuedeOfrecerLibre(fecha) {
+    const hoy = D.hoyYmd();
+    if (fecha < hoy || !hayPlanesCapturados()) return false;
+    if (expandirVista(null, fecha, fecha).some(cuentaComoPlan)) return false;
+    return fecha > hoy || huecosLibres(fecha, desdeLibreDia(fecha), 23 * 60, 60).length > 0;
+  }
+
+  /** Hora para proponer un plan: las 20:00 si los dos pueden; si no, la primera hora libre (o null). */
+  function horaParaProponer(fecha) {
+    const huecos = huecosLibres(fecha, desdeLibreDia(fecha), 23 * 60, 60);
+    if (huecos.some(([a, b]) => a <= 20 * 60 && b >= 21 * 60)) return 20;
+    for (let i = 0; i < huecos.length; i++) {
+      const h = Math.ceil(huecos[i][0] / 60);
+      if (h * 60 + 60 <= huecos[i][1]) return h;
+    }
+    return null;
+  }
+
+  /**
+   * Hora con la que abre un evento nuevo: la siguiente hora completa.
+   * Hoy después de las 23:00 pasa a mañana a las 0:00; en otros días se mantiene entre 8:00 y 22:00.
+   */
+  function horaInicialSugerida(fecha) {
+    const sig = Math.floor(D.ahoraMinutos() / 60) + 1;
+    if (fecha === D.hoyYmd()) {
+      return sig >= 24 ? { fecha: D.sumarDias(fecha, 1), hora: 0 } : { fecha, hora: sig };
+    }
+    return { fecha, hora: Math.max(8, Math.min(22, sig)) };
+  }
+
+  function htmlInvitaPrimerEvento() {
+    return `
+      <div class="first-event">
+        <p><b>Aún no hay eventos</b><span>Agrega el primero de los dos</span></p>
+        <button type="button" class="btn-block primary-white" data-action="open-create">Agregar</button>
+      </div>`;
   }
 
   /** Fechas de [desde, hasta] en que ninguno de los dos tiene nada. */
@@ -446,7 +537,7 @@
       <button type="button" class="glass-fab next-together" style="--cal:${colorJuntos()}" data-action="open-detail" data-event-id="${esc(prox.eventoId)}" data-date="${prox.fecha}">
         ${ICONOS.heart}
         <span class="next-together-txt">
-          <span class="next-together-cap">Próximo juntos · ${esc(textoRelativoDias(prox.fecha))}</span>
+          <span class="next-together-cap">Juntos · ${esc(textoRelativoDias(prox.fecha))}</span>
           <span class="next-together-title">${esc(prox.titulo)}</span>
         </span>
       </button>` : '';
@@ -473,19 +564,17 @@
     const vis = Store.calendariosVisiblesSet();
     const hayOcultos = vis.size < cals.length;
 
-    const inicialPerfil = (Store.P.perfil || 'Arturo').slice(0, 1).toUpperCase();
+    // El aviso se queda mientras se reintenta y se quita hasta que la sincronización funcione
+    if (infoSync.codigo === 'err') avisoSync = true;
+    else if (infoSync.codigo === 'ok' || infoSync.codigo === 'off') avisoSync = false;
     const derechaHTML = `
       <div class="topbar-right">
-        <button type="button" class="sync-pill-btn" data-sync="${infoSync.codigo}" data-action="open-sync" aria-label="Pareja y sincronización: ${esc(infoSync.titulo)}" title="${esc(infoSync.titulo)}">
-          <span class="sync-dot"></span>
-          <span>${esc(inicialPerfil)}</span>
-        </button>
         <button type="button" class="icon-btn" data-action="open-search" aria-label="Buscar eventos">
           ${ICONOS.search}
         </button>
-        <button type="button" class="icon-btn" data-action="open-calendars" aria-label="Calendarios y filtros">
+        <button type="button" class="icon-btn" data-action="open-calendars" aria-label="Calendarios y filtros${avisoSync ? '. No se pudo sincronizar' : hayOcultos ? '. Hay calendarios ocultos' : ''}">
           ${ICONOS.calendars}
-          ${hayOcultos ? '<span class="filter-badge" aria-hidden="true"></span>' : ''}
+          ${avisoSync ? '<span class="sync-alert" aria-hidden="true">!</span>' : hayOcultos ? '<span class="filter-badge" aria-hidden="true"></span>' : ''}
         </button>
       </div>
     `;
@@ -701,6 +790,7 @@
       { clave: 'festivo', avatar: `<span class="avatar avatar-star" style="--av:${obtenerCalendario('festivos_mx').color};width:20px;height:20px" aria-hidden="true">★</span>` }
     ];
 
+    const hayPlanes = hayPlanesCapturados();
     let filas = '';
     for (let i = 0; i < 7; i++) {
       const f = D.sumarDias(lunes, i);
@@ -724,7 +814,8 @@
           </div>`;
       }).join('');
 
-      const libre = !lista.some(cuentaComoPlan);
+      // Se revisa la agenda completa, no solo lo que deja ver el filtro
+      const libre = sePuedeOfrecerLibre(f);
       const destacarLibre = esHoy || i >= 5;
       filas += `
         <section class="week-row ${esHoy ? 'today' : ''}">
@@ -738,7 +829,7 @@
               <div class="free-pill ${destacarLibre ? 'is-accent' : 'is-subtle'}" style="--cal:${colorJuntos()}">
                 <span>Libres los dos</span>
                 <button type="button" class="free-pill-btn" data-action="propose-on" data-date="${f}">Proponer</button>
-              </div>` : ''}
+              </div>` : !carriles ? '<span class="week-empty">Sin eventos</span>' : ''}
           </div>
           ${pagos.length ? `
             <button type="button" class="pay-badge ${pagosPend ? '' : 'all-done'}" style="--cal:${obtenerCalendario('finanzas').color}" data-action="open-finanzas" aria-label="${pagos.length} de finanzas">
@@ -755,6 +846,7 @@
         ${tile(totales.Mariana, obtenerCalendario('mariana').nombre, colorPersona('Mariana'))}
         ${tile(totales.ambos, 'Juntos', colorJuntos())}
       </div>
+      ${hayPlanes ? '' : htmlInvitaPrimerEvento()}
       <div class="week-rows">${filas}</div>
     `;
   }
@@ -877,7 +969,7 @@
     return `
       ${htmlFiltroPersonas()}
       ${cabDias}
-      <div class="month-grid mode-${modo}" id="month-grid">${htmlCeldas}</div>
+      <div class="month-grid mode-${modo}" id="month-grid" style="--filas:${celdas.length / 7}">${htmlCeldas}</div>
       ${leyendaHTML}
       ${resumenHTML}
     `;
@@ -888,7 +980,7 @@
     const lista = delDiaSel || expandirVista(Store.filtroVisibilidad(), fecha, fecha);
     const esSelHoy = fecha === hoy;
     const juntosSel = lista.filter(ev => duenoInstancia(ev) === 'ambos').length;
-    const libreSel = !expandirVista(null, fecha, fecha).some(cuentaComoPlan);
+    const libreSel = sePuedeOfrecerLibre(fecha);
 
     return `
       <section class="day-summary-panel" id="day-summary-panel">
@@ -906,6 +998,7 @@
           ? `<div class="agenda-card-list">${lista.map(ev => htmlTarjetaEventoFila(ev, hoy)).join('')}</div>`
           : libreSel
             ? `<div class="free-pill free-pill-lg" style="--cal:${colorJuntos()}"><span>Día libre para los dos</span><button type="button" class="free-pill-btn" data-action="propose-on" data-date="${fecha}">Proponer plan</button></div>`
+            : !hayPlanesCapturados() ? htmlInvitaPrimerEvento()
             : `<button type="button" class="empty-day-box" style="width:100%" data-action="open-create">Sin eventos programados · Toca aquí o <b>+</b> para agregar</button>`
         }
       </section>
@@ -985,7 +1078,7 @@
           </div>
           ${lista.length
             ? lista.map(ev => htmlTarjetaEventoFila(ev, hoy)).join('')
-            : '<div class="empty-day-box">Hoy está libre · Toca + para programar algo</div>'
+            : '<div class="empty-day-box">Sin eventos hoy · Toca + para agregar</div>'
           }
         </section>
       `;
@@ -1157,9 +1250,8 @@
     });
 
     // Franjas en que los dos están libres (de 8:00 a 23:00, de al menos 1 h)
-    const esHoySel = UI.fechaSel === hoy;
-    const desdeLibre = esHoySel ? Math.max(8 * 60, Math.ceil(D.ahoraMinutos() / 30) * 30) : 8 * 60;
-    const libres = UI.fechaSel < hoy ? [] : huecosLibres(UI.fechaSel, desdeLibre, 23 * 60, 60);
+    const hayPlanes = hayPlanesCapturados();
+    const libres = UI.fechaSel < hoy || !hayPlanes ? [] : huecosLibres(UI.fechaSel, desdeLibreDia(UI.fechaSel), 23 * 60, 60);
     const franjasHTML = libres.map(([ini, fin]) => {
       const top = Math.round((ini / 60) * ALTO * 10) / 10;
       const alto = Math.round(((fin - ini) / 60) * ALTO * 10) / 10;
@@ -1185,6 +1277,7 @@
         </section>
         ${todoElDiaHTML}
         ${columnasHTML}
+        ${hayPlanes ? '' : '<p class="day-hint">Aún no hay eventos · Toca una hora para agregar el primero</p>'}
       </div>
       <div class="timeline-scroll" id="timeline-scroll">
         <div class="timeline-canvas">
@@ -1305,9 +1398,11 @@
   /* --- 1. Formulario Crear / Editar Evento o Recordatorio --- */
   function iniciarFormularioNuevo(opciones) {
     const opts = opciones || {};
-    const fechaBase = opts.fecha || UI.fechaSel || D.hoyYmd();
-    const horaIni = opts.hora != null ? `${D.pad2(opts.hora)}:00` : '18:00';
-    const horaFin = opts.hora != null ? `${D.pad2(Math.min(23, opts.hora + 1))}:${opts.hora >= 23 ? '59' : '00'}` : '19:00';
+    const fechaPedida = opts.fecha || UI.fechaSel || D.hoyYmd();
+    const sug = opts.hora != null ? { fecha: fechaPedida, hora: opts.hora } : horaInicialSugerida(fechaPedida);
+    const fechaBase = opts.todo_el_dia ? fechaPedida : sug.fecha;
+    const horaIni = `${D.pad2(sug.hora)}:00`;
+    const horaFin = sug.hora >= 23 ? '23:59' : `${D.pad2(sug.hora + 1)}:00`;
 
     UI.form = {
       esNuevo: true,
@@ -1338,6 +1433,8 @@
   }
 
   function iniciarFormularioEditar(ev) {
+    // Solo se usa si era de todo el día y ahora se le pone hora
+    const horaSug = Math.min(22, horaInicialSugerida(ev.inicio_fecha || UI.fechaSel).hora);
     UI.form = {
       esNuevo: false,
       id: ev.id,
@@ -1345,9 +1442,9 @@
       titulo: ev.titulo || '',
       todo_el_dia: !!ev.todo_el_dia,
       inicio_fecha: ev.inicio_fecha || UI.fechaSel,
-      inicio_hora: ev.inicio_hora || '18:00',
+      inicio_hora: ev.inicio_hora || `${D.pad2(horaSug)}:00`,
       fin_fecha: ev.fin_fecha || ev.inicio_fecha || UI.fechaSel,
-      fin_hora: ev.fin_hora || '19:00',
+      fin_hora: ev.fin_hora || (ev.inicio_hora ? ev.inicio_hora : `${D.pad2(horaSug + 1)}:00`),
       repeticion: ev.repeticion || 'nunca',
       ubicacion: ev.ubicacion || '',
       invitados: ev.invitados || '',
@@ -1391,6 +1488,8 @@
 
   /** Tarjeta de disponibilidad de los dos para el día elegido en el formulario. */
   function htmlDisponibilidadFormulario(f) {
+    // Sin eventos capturados o en un día que ya pasó no hay nada útil que comparar
+    if (f.inicio_fecha < D.hoyYmd() || !hayPlanesCapturados()) return '';
     const DESDE = 7 * 60;
     const HASTA = 24 * 60;
     const occ = ocupacionDia(f.inicio_fecha, f.id);
@@ -1410,6 +1509,7 @@
 
     const choca = PERSONAS.filter(p => occ[p].some(([a, b]) => a < ini + dur && b > ini));
     const hoy = D.hoyYmd();
+    const yaPaso = f.inicio_fecha === hoy && ini < D.ahoraMinutos();
     const desdeSug = f.inicio_fecha === hoy ? Math.max(8 * 60, Math.ceil(D.ahoraMinutos() / 60) * 60) : 8 * 60;
     const sugerencias = [];
     huecosLibres(f.inicio_fecha, desdeSug, 23 * 60, dur, f.id).forEach(([a, b]) => {
@@ -1422,9 +1522,9 @@
       <div class="card-group avail-card">
         <div class="avail-head">
           <span>Disponibilidad · ${esc(fechaCorta(f.inicio_fecha))}</span>
-          <span class="${choca.length ? 'avail-warn' : 'avail-ok'}">${choca.length
+          <span class="${choca.length || yaPaso ? 'avail-warn' : 'avail-ok'}">${choca.length
             ? (choca.length === 2 ? 'Los dos tienen algo' : `${esc(choca[0])} tiene algo`)
-            : 'Los dos libres'}</span>
+            : yaPaso ? 'Esa hora ya pasó' : 'Los dos libres'}</span>
         </div>
         ${carril('Arturo')}
         ${carril('Mariana')}
@@ -1638,6 +1738,25 @@
         </div>
       </details>
     `;
+  }
+
+  /** Cambia el inicio y recorre el fin para que el evento conserve su duración. */
+  function moverInicioForm(fecha, hora) {
+    const f = UI.form;
+    const dias = Math.max(0, D.diferenciaDias(f.inicio_fecha, f.fin_fecha));
+    if (f.todo_el_dia) {
+      f.fin_fecha = D.sumarDias(fecha, dias);
+    } else {
+      let dur = dias * 1440 + D.hmAMinutos(f.fin_hora) - D.hmAMinutos(f.inicio_hora);
+      // 23:59 es «hasta el final del día»: cuenta como la hora completa
+      if (f.fin_hora === '23:59') dur += 1;
+      if (!(dur > 0)) dur = 60;
+      const fin = D.hmAMinutos(hora) + dur;
+      f.fin_fecha = D.sumarDias(fecha, Math.floor(fin / 1440));
+      f.fin_hora = D.minutosAHm(fin % 1440);
+    }
+    f.inicio_fecha = fecha;
+    f.inicio_hora = hora;
   }
 
   function sincronizarCamposFormEnMemoria() {
@@ -1953,6 +2072,17 @@
       </div>`;
   }
 
+  /** Entrada a «Pareja y sincronización», con el estado a la vista. */
+  function htmlFilaSync() {
+    const info = Store.obtenerInfoEstado();
+    return `
+      <button type="button" class="sync-row" id="sync-row" data-sync="${info.codigo}" data-action="open-sync">
+        ${htmlAvatar('ambos', 28)}
+        <span class="sync-row-txt"><b>Pareja y sincronización</b><small><i class="sync-dot"></i>${esc(info.titulo)}</small></span>
+        ${ICONOS.chevRight}
+      </button>`;
+  }
+
   /* --- 3. Calendarios y Filtros (con palomitas por color) --- */
   function pintarSheetCalendarios(header, body) {
     const cals = Store.calendariosActivos();
@@ -1989,7 +2119,7 @@
       </div>` : '';
 
     header.innerHTML = `
-      <button type="button" class="sheet-btn-cancel" data-action="open-sync">Pareja / QR</button>
+      <span style="min-width:68px"></span>
       <h2 class="sheet-header-title" id="sheet-title">Calendarios</h2>
       <button type="button" class="sheet-btn-primary" data-action="close-sheet">Listo</button>
     `;
@@ -2071,6 +2201,7 @@
 
     body.innerHTML = `
       ${bannerRed}
+      ${htmlFilaSync()}
       ${bannerBloqueo}
       ${grupos.map(g => `
         <section>
@@ -2234,7 +2365,7 @@
 
     // Estado vacío útil: próximos días en que los dos están libres
     const hoy = D.hoyYmd();
-    const libres = diasLibresParaDos(D.sumarDias(hoy, 1), D.sumarDias(hoy, 45)).slice(0, 3);
+    const libres = hayPlanesCapturados() ? diasLibresParaDos(D.sumarDias(hoy, 1), D.sumarDias(hoy, 45)).slice(0, 3) : [];
     const vacio = `
       <div class="inbox-empty">
         <span class="inbox-empty-ico" style="color:${colorJuntos()}">${ICONOS.heart}</span>
@@ -2658,6 +2789,32 @@
     return null;
   }
 
+  /** Borra al instante y deja «Deshacer» unos segundos. Una serie completa se confirma antes. */
+  async function borrarConDeshacer(eventoId, modo, fecha) {
+    const evento = Store.S.eventos.find(x => x.id === eventoId);
+    if (!evento) return;
+    const serieCompleta = modo !== 'solo_este' && D.esSerieEvento(evento);
+    if (serieCompleta) {
+      const ok = await pedirConfirmacion({
+        titulo: 'Eliminar toda la serie',
+        texto: `Se borrarán todas las fechas de «${evento.titulo}», pasadas y futuras, en los dos teléfonos.`,
+        boton: 'Eliminar serie'
+      });
+      if (!ok) return;
+    }
+    if (!Store.eliminarEvento(eventoId, modo, fecha)) return;
+    cerrarSheet();
+    renderTodo(false);
+    mostrarToast(serieCompleta ? 'Serie eliminada' : modo === 'solo_este' ? 'Fecha eliminada' : 'Evento eliminado', {
+      texto: 'Deshacer',
+      alTocar: () => {
+        const listo = Store.deshacerEliminacion(eventoId, modo, fecha);
+        renderTodo(false);
+        mostrarToast(listo ? 'Listo, sigue en la agenda' : 'No se pudo deshacer');
+      }
+    });
+  }
+
   async function manejarAccion(accion, el, ev) {
     switch (accion) {
       case 'go-today':
@@ -2669,7 +2826,7 @@
         break;
 
       case 'create-at-hour':
-        iniciarFormularioNuevo({ fecha: UI.fechaSel, hora: parseInt(el.dataset.hour, 10) || 9 });
+        iniciarFormularioNuevo({ fecha: UI.fechaSel, hora: Math.max(0, Math.min(23, parseInt(el.dataset.hour, 10) || 0)) });
         break;
 
       case 'zoom-to-year':
@@ -2778,10 +2935,7 @@
       }
 
       case 'delete-event':
-        Store.eliminarEvento(el.dataset.eventId, el.dataset.mode, el.dataset.occ || el.dataset.date);
-        cerrarSheet();
-        renderTodo(false);
-        mostrarToast('Eliminado de la agenda');
+        await borrarConDeshacer(el.dataset.eventId, el.dataset.mode, el.dataset.occ || el.dataset.date);
         break;
 
       case 'open-calendars':
@@ -3149,7 +3303,7 @@
         ev.stopPropagation();
         const fecha = el.dataset.date || UI.fechaSel;
         const min = parseInt(el.dataset.min, 10);
-        const hora = isNaN(min) ? 20 : Math.min(22, Math.ceil(min / 60));
+        const hora = isNaN(min) ? horaParaProponer(fecha) : Math.min(22, Math.ceil(min / 60));
         iniciarFormularioNuevo({ fecha, hora, para: 'juntos' });
         if (UI.form) {
           UI.form.enviarPropuesta = true;
@@ -3284,18 +3438,13 @@
       sincronizarCamposFormEnMemoria();
 
       if (t.id === 'form-inicio-fecha' && t.value) {
-        UI.form.inicio_fecha = t.value;
-        if (UI.form.fin_fecha < t.value) UI.form.fin_fecha = t.value;
+        moverInicioForm(t.value, UI.form.inicio_hora);
         pintarSheet();
       } else if (t.id === 'form-fin-fecha' && t.value) {
         UI.form.fin_fecha = t.value;
         pintarSheet();
       } else if (t.id === 'form-inicio-hora' && t.value) {
-        UI.form.inicio_hora = t.value;
-        const mIni = D.hmAMinutos(t.value);
-        if (UI.form.inicio_fecha === UI.form.fin_fecha && D.hmAMinutos(UI.form.fin_hora) <= mIni) {
-          UI.form.fin_hora = D.minutosAHm(Math.min(1439, mIni + 60));
-        }
+        moverInicioForm(UI.form.inicio_fecha, t.value);
         pintarSheet();
       } else if (t.id === 'form-fin-hora' && t.value) {
         UI.form.fin_hora = t.value;
@@ -3321,6 +3470,8 @@
     });
 
     document.addEventListener('keydown', ev => {
+      const dlg = document.getElementById('confirm-dialog');
+      if (dlg && dlg.open) return; // el cuadro de confirmación maneja sus propias teclas
       if (ev.key === 'Escape') {
         if (UI.sheet) {
           cerrarSheet();
@@ -3521,6 +3672,8 @@
         ignorarProximoPop = false;
         return;
       }
+      const dlg = document.getElementById('confirm-dialog');
+      if (dlg && dlg.open) dlg.close('');
       if (UI.sheet) {
         cerrarSheet(true);
       }
@@ -3559,6 +3712,39 @@
     }
   }
 
+  /**
+   * La app abre siempre con la copia guardada en el teléfono. Si hay una versión nueva, se descarga
+   * completa en segundo plano y se avisa; se aplica al tocar «Actualizar» o al volver a abrir la app.
+   */
+  function registrarActualizaciones() {
+    const sw = navigator.serviceWorker;
+    let recargar = false;
+    sw.addEventListener('controllerchange', () => {
+      if (recargar) global.location.reload();
+    });
+    sw.register('./sw.js').then(reg => {
+      const avisar = () => {
+        if (!reg.waiting || !sw.controller) return;
+        mostrarToast('Hay una versión nueva', {
+          texto: 'Actualizar',
+          alTocar: () => {
+            recargar = true;
+            if (reg.waiting) reg.waiting.postMessage('activar');
+            else global.location.reload(); // ya se activó sola
+          }
+        });
+      };
+      avisar();
+      reg.addEventListener('updatefound', () => {
+        const nuevo = reg.installing;
+        if (nuevo) nuevo.addEventListener('statechange', () => { if (nuevo.state === 'installed') avisar(); });
+      });
+      document.addEventListener('visibilitychange', () => {
+        if (document.visibilityState === 'visible') reg.update().catch(() => {});
+      });
+    }).catch(() => {});
+  }
+
   function iniciar() {
     registrarEventosDOM();
     global.addEventListener('resize', medirTopbar);
@@ -3576,6 +3762,8 @@
       if (motivo === 'sync-status') {
         renderTopbar();
         if (UI.sheet && UI.sheet.tipo === 'sync') pintarSheet();
+        const filaSync = document.getElementById('sync-row');
+        if (filaSync) filaSync.outerHTML = htmlFilaSync();
       } else {
         datosVersion++;
         renderTodo(false);
@@ -3609,7 +3797,7 @@
     });
 
     if ('serviceWorker' in navigator && (global.location.protocol === 'https:' || global.location.hostname === 'localhost')) {
-      navigator.serviceWorker.register('./sw.js').catch(() => {});
+      registrarActualizaciones();
     }
   }
 

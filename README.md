@@ -11,7 +11,7 @@ Aplicación web progresiva (PWA) minimalista en modo oscuro (**Agenda Nocturna**
 - **Pensada para dos**:
   - **Selector Año · Mes · Semana · Día** siempre visible y **filtros rápidos por persona** (Todos, Arturo, Mariana, Juntos, Finanzas).
   - **Año con mapa de calor**: cada día se ve más intenso según cuántos eventos tiene; un punto marca los planes juntos.
-  - **Semana en carriles**: una fila por día y un carril por persona. Los días sin nada de los dos dicen «Libres los dos» con botón *Proponer*, y los pagos quedan como una insignia pequeña.
+  - **Semana en carriles**: una fila por día y un carril por persona. Los días sin nada de los dos dicen «Libres los dos» con botón *Proponer* (nunca en días que ya pasaron ni con la agenda vacía, aunque haya un filtro puesto), y los pagos quedan como una insignia pequeña.
   - **Día en dos columnas** (Arturo | Mariana): lo de *Novios* ocupa el ancho completo, los pagos de todo el día se juntan en una píldora de Finanzas y una franja verde marca las horas en que los dos están libres.
   - **Nuevo evento → ¿Para quién?** (Para mí · Para mi pareja · Juntos) elige el calendario y los invitados. Muestra la disponibilidad de los dos ese día, con horas sugeridas.
   - **Propuestas y Bandeja**: un plan puede mandarse como propuesta. A tu pareja le llega a la Bandeja (botón abajo a la derecha, con contador) para *Aceptar*, pedir *Otra fecha* o rechazar. Mientras está pendiente se ve con borde punteado.
@@ -23,6 +23,9 @@ Aplicación web progresiva (PWA) minimalista en modo oscuro (**Agenda Nocturna**
   - Cada persona puede mostrar u ocultar calendarios con una palomita en su teléfono sin borrar nada.
   - Los calendarios que no tienen eventos en el mes se pliegan en una sola fila («2 sin eventos en dic») para no estorbar.
   - **Calendarios privados**: al editar un calendario (por ejemplo *Finanzas y pagos*) puedes elegir **Hacer privado (solo yo)** con una frase. Tu pareja deja de verlo, y su título, lugar, invitados y notas se cifran en tu teléfono (AES-GCM) antes de subir a la hoja: ahí solo se lee «🔒 Privado». Las fechas y horas siguen en claro para poder sincronizar. En otro teléfono tuyo la app te pide la frase para abrirlos.
+- **Crear y borrar sin sustos**:
+  - Un evento nuevo propone la siguiente hora completa (o la hora que tocaste en el día). Al mover el inicio, conserva su duración.
+  - Al borrar aparece **Deshacer** durante 7 segundos. Borrar una serie completa pide confirmación.
 - **Eventos y Recordatorios completos**:
   - Título, inicio y fin, todo el día, repetición (diaria, L–V, semanal, quincenal 15/fin de mes, mensual, anual), ubicación o videollamada, invitados, calendario, avisos y notas.
 - **Base de datos privada fuera del repositorio público**:
@@ -41,7 +44,7 @@ Aplicación web progresiva (PWA) minimalista en modo oscuro (**Agenda Nocturna**
    - **Tipo**: Aplicación web
    - **Ejecutar como**: Yo
    - **Quién tiene acceso**: Cualquier persona
-5. Copia la URL terminada en `/exec`, abre la app, toca **Vincular** arriba a la derecha y pega la URL junto con tu clave.
+5. Copia la URL terminada en `/exec`, abre la app, toca **Calendarios** (arriba a la derecha) → **Pareja y sincronización** y pega la URL junto con tu clave.
 6. Para instalar en iPhone: abre el enlace de GitHub Pages en **Safari → Compartir → Agregar a pantalla de inicio** y comparte el QR o código `AG-...` con tu pareja.
 
 ## Actualizar el Apps Script
@@ -60,9 +63,18 @@ Esta versión agrega la columna `cifrado` a `Eventos` y `privado_de` y `verifica
 - La pestaña `Cambios` conserva el historial anterior con los títulos en claro. La app ya no se los manda a tu pareja, pero si quieres limpiarlo borra esas filas a mano en la hoja.
 - Las notas entre los dos y «¿Llegamos juntos?» no aparecen en eventos privados.
 
+## Publicar cambios
+
+1. Sube el número de `CACHE` en `sw.js` (por ejemplo `v7` → `v8`). **Es obligatorio**: la app abre siempre con la copia guardada en el teléfono y solo busca archivos nuevos cuando cambia ese número.
+2. Publica en `main`. GitHub Pages tarda 1 o 2 minutos.
+3. En cada iPhone aparece «Hay una versión nueva · **Actualizar**». También se aplica sola al cerrar y volver a abrir la app.
+
+La versión nueva se descarga completa antes de usarse: si se corta la señal a la mitad, sigue funcionando la anterior.
+
 ## Notas importantes
 
 - **El código `AG-…`, el QR y el enlace `#vincular=` contienen la clave**: trátalos como una contraseña y compártelos solo con tu pareja. Si se filtran, cambia `CLAVE_ACCESO` y vuelve a vincular ambos teléfonos.
+- **Sincronización**: el estado y el código de vinculación están en **Calendarios → Pareja y sincronización**. Si algo falla, el botón de Calendarios muestra un «!» hasta que se logre.
 - **Avisos**: una web instalada en iPhone no puede programar notificaciones con la app cerrada (eso requeriría un servidor de notificaciones push). Los avisos suenan con la app abierta o recién suspendida; si se retrasan hasta 15 minutos, se muestran al volver a abrirla.
 - **Widgets**: una app web no puede poner widgets en la pantalla de inicio ni de bloqueo del iPhone; eso solo lo permiten las apps nativas.
 - **Conflictos**: las horas de cada cambio se corrigen con el reloj del servidor, y marcar como completada u omitir una fecha de una serie se fusiona en la hoja, así que dos personas pueden marcar fechas distintas sin pisarse. Si los dos editan el mismo evento a la vez, gana el último cambio.
