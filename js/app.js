@@ -197,6 +197,16 @@
     });
   }
 
+  /** Pregunta quién usa este teléfono. Regresa 'Arturo', 'Mariana' o '' si cancela. */
+  async function elegirPerfil(texto) {
+    const r = await pedirConfirmacion({
+      titulo: '¿Quién usa este teléfono?',
+      texto: texto || 'Lo que hagas aquí quedará a tu nombre en el historial, y solo aquí verás tus calendarios privados.',
+      boton: 'Arturo', otra: 'Mariana', peligro: false
+    });
+    return r === 'ok' ? 'Arturo' : r === 'otra' ? 'Mariana' : '';
+  }
+
   const TEXTO_ALCANCE = { solo: 'Solo esta fecha', siguientes: 'Esta y las siguientes', todos: 'Toda la serie' };
 
   /** Pregunta a qué fechas de una serie se aplica algo. Regresa 'solo', 'siguientes', 'todos' o ''. */
@@ -3337,7 +3347,7 @@
     const bannerBloqueo = bloqueados.map(c => `
       <div class="unlock-card" style="--cal:${colorCal(c)}">
         <p class="unlock-title">${ICONOS.lock}<span>«${esc(c.nombre)}» es privado y está bloqueado aquí</span></p>
-        <p class="unlock-sub">Escribe la frase que usaste al hacerlo privado para leer sus eventos en este teléfono.</p>
+        <p class="unlock-sub">Escribe la frase que usaste al hacerlo privado. Se pide otra vez al reinstalar la app o cambiar de teléfono, porque solo se guarda en tu teléfono.</p>
         <div class="unlock-row">
           <label class="visually-hidden" for="unlock-pass-${esc(c.id)}">Frase de ${esc(c.nombre)}</label>
           <input type="password" id="unlock-pass-${esc(c.id)}" class="field-input" autocomplete="current-password" placeholder="Tu frase">
@@ -3345,11 +3355,24 @@
         </div>
       </div>`).join('');
 
+    const ajenos = Store.S.calendarios.filter(c => !c.borrado && Store.esPrivadoDeOtro(c.id)).length;
+    const bannerAjenos = ajenos ? `
+      <div class="unlock-card">
+        <p class="unlock-title">${ICONOS.lock}<span>${ajenos === 1 ? `Hay 1 calendario privado de ${esc(perfilPareja())}` : `Hay ${ajenos} calendarios privados de ${esc(perfilPareja())}`}</span></p>
+        <p class="unlock-sub">No los ves porque son de ${esc(perfilPareja())}. Si alguno lo hiciste privado tú (por ejemplo, cuando este teléfono tenía el nombre equivocado), escribe tu frase y vuelve a ser tuyo.</p>
+        <div class="unlock-row">
+          <label class="visually-hidden" for="recover-pass">Tu frase</label>
+          <input type="password" id="recover-pass" class="field-input" autocomplete="current-password" placeholder="Tu frase">
+          <button type="button" class="btn-block primary-white" data-action="recover-private">Es mío</button>
+        </div>
+      </div>` : '';
+
     body.innerHTML = `
       ${bannerRed}
       ${htmlFilaSync()}
       ${htmlFilaWidget()}
       ${bannerBloqueo}
+      ${bannerAjenos}
       <p class="priv-sub" style="margin:4px 2px 0">Todos los calendarios los ven los dos. Solo los que hagas privados (🔒) los ves tú nada más: toca el lápiz de uno → «Hacer privado».</p>
       ${grupos.map(g => `
         <section>
@@ -4113,7 +4136,14 @@
       ${avisoSafariPWA}
 
       <section>
-        <p class="section-caption">¿Quién usa este teléfono?</p>
+        ${Store.S.perfilDuplicado ? `
+          <div class="card-group" style="border-color:rgba(255,59,48,0.45);margin-bottom:10px">
+            <div class="field-stack">
+              <label style="color:#ffb4aa">Los dos teléfonos están como ${esc(perfilActual)}</label>
+              <p style="margin:0;font-size:13px;color:var(--text-soft);line-height:1.45">Así el historial confunde quién hizo qué y los privados se cruzan. Si este teléfono no es de ${esc(perfilActual)}, toca ${esc(perfilPareja)} abajo.</p>
+            </div>
+          </div>` : ''}
+        <p class="section-caption">Este teléfono es de</p>
         <div class="form-segmented" role="radiogroup" aria-label="Perfil activo">
           <button type="button" class="form-seg-btn ${perfilActual === 'Arturo' ? 'active' : ''}" data-action="set-profile" data-profile="Arturo">
             <span class="cal-dot-inline" style="background:#38BDF8;display:inline-block;margin-right:6px"></span>Arturo
@@ -4859,13 +4889,36 @@
         abrirSheet({ tipo: 'sync' });
         break;
 
-      case 'set-profile':
-        Store.P.perfil = el.dataset.profile || 'Arturo';
-        Store.guardarPrefs();
+      case 'set-profile': {
+        const nuevo = el.dataset.profile === 'Mariana' ? 'Mariana' : 'Arturo';
+        if (nuevo === Store.P.perfil && Store.P.perfilConfirmado) break;
+        if (nuevo !== Store.P.perfil) {
+          const r = await pedirConfirmacion({
+            titulo: `¿Este teléfono es de ${nuevo}?`,
+            texto: `Desde ahora lo que hagas aquí quedará a nombre de ${nuevo} y verás los calendarios privados de ${nuevo} (con su frase). Cámbialo solo si el teléfono es de ${nuevo}.`,
+            boton: `Sí, soy ${nuevo}`, peligro: false
+          });
+          if (r !== 'ok') break;
+        }
+        Store.fijarPerfil(nuevo);
         pintarSheet();
         renderTopbar();
-        mostrarToast(`Perfil activo: ${Store.P.perfil}`);
+        mostrarToast(`Este teléfono es de ${nuevo}`);
         break;
+      }
+
+      case 'recover-private': {
+        const inp = document.getElementById('recover-pass');
+        const frase = inp ? inp.value : '';
+        if (!frase) { mostrarToast('Escribe tu frase'); return; }
+        el.disabled = true;
+        const r = await Store.recuperarPrivados(frase);
+        el.disabled = false;
+        if (!r.ok) { mostrarToast(r.error); return; }
+        pintarSheet();
+        mostrarToast(r.n === 1 ? 'Calendario recuperado: es tuyo otra vez' : `${r.n} calendarios recuperados`);
+        break;
+      }
 
       case 'sync-now': {
         mostrarToast('Sincronizando con Google Sheets…');
@@ -4938,12 +4991,14 @@
           mostrarToast(raw ? 'Eso no parece un código AG-… ni una URL /exec' : 'Pega el código de pareja');
           return;
         }
+        const quien = await elegirPerfil();
+        if (!quien) return;
         const opcionesVinculo = confirmarVinculo(datos ? datos.url : urlSola);
         if (!opcionesVinculo) return;
         mostrarToast('Vinculando agenda…');
         const res = datos
-          ? await Store.configurarConexion(datos.url, datos.clave, datos.perfilSugerido || Store.P.perfil, opcionesVinculo)
-          : await Store.configurarConexion(urlSola, '', null, opcionesVinculo);
+          ? await Store.configurarConexion(datos.url, datos.clave, quien, opcionesVinculo)
+          : await Store.configurarConexion(urlSola, '', quien, opcionesVinculo);
         UI.codigoPegado = '';
         pintarSheet();
         mostrarToast(res.ok ? '¡Agenda vinculada en pareja!' : (res.error || 'Error al vincular'));
@@ -5613,10 +5668,12 @@
 
       if (dec) {
         abrirSheet({ tipo: 'sync' });
+        const quien = await elegirPerfil();
+        if (!quien) return;
         const opcionesVinculo = confirmarVinculo(dec.url);
         if (!opcionesVinculo) return;
         mostrarToast('Conectando agenda compartida…');
-        const res = await Store.configurarConexion(dec.url, dec.clave, dec.perfilSugerido || Store.P.perfil, opcionesVinculo);
+        const res = await Store.configurarConexion(dec.url, dec.clave, quien, opcionesVinculo);
         pintarSheet();
         mostrarToast(res.ok ? '¡Agenda sincronizada!' : (res.error || 'Revisa la conexión'));
         return;
@@ -5685,6 +5742,13 @@
       return !!(ae && ae.closest && ae.closest('#sheet-body') && /^(INPUT|TEXTAREA)$/.test(ae.tagName) && ae.type !== 'checkbox');
     };
     Store.suscribir(motivo => {
+      if (motivo === 'perfil') {
+        if (Store.S.perfilDuplicado) {
+          mostrarToast(`Los dos teléfonos están como ${Store.S.perfilDuplicado}`, { texto: 'Revisar', alTocar: () => abrirSheet({ tipo: 'sync' }) });
+        }
+        if (UI.sheet && UI.sheet.tipo === 'sync') pintarSheet();
+        return;
+      }
       if (motivo === 'sync-status') {
         renderTopbar();
         if (UI.sheet && UI.sheet.tipo === 'sync') pintarSheet();
@@ -5718,6 +5782,15 @@
     });
 
     if (Store.S.conn.url && Store.S.conn.clave) {
+      if (!Store.P.perfilConfirmado && !(global.location.hash || '').includes('vincular=')) {
+        setTimeout(async () => {
+          const quien = await elegirPerfil('Confirma quién usa este teléfono. Lo que hagas aquí quedará a ese nombre en el historial, y solo aquí verás sus calendarios privados.');
+          if (quien) {
+            Store.fijarPerfil(quien);
+            renderTodo(false);
+          }
+        }, 400);
+      }
       Store.sincronizar(false, false);
     }
 

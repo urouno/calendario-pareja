@@ -368,6 +368,8 @@
 
     const preferencias = Object.assign({
       perfil: 'Arturo',          // 'Arturo' | 'Mariana'
+      perfilConfirmado: false,   // la persona eligió quién es en este teléfono (no es el valor por omisión)
+      dispositivo: '',           // id al azar de este teléfono, para detectar dos teléfonos con el mismo perfil
       modoMes: 'detallada',      // 'compacta' | 'apilada' | 'detallada' | 'lista'
       avisosCal: {},             // Aviso de los eventos nuevos en cada calendario (solo este teléfono)
       ocultos: [],               // IDs de calendarios ocultos localmente con la palomita
@@ -381,6 +383,10 @@
       avisosLocales: false
     }, prefs || {});
     if (!preferencias.frasesPrivadas || typeof preferencias.frasesPrivadas !== 'object') preferencias.frasesPrivadas = {};
+    if (!preferencias.dispositivo) {
+      preferencias.dispositivo = uid('tel_');
+      try { localStorage.setItem(LS_PREFS, JSON.stringify(preferencias)); } catch (_) {}
+    }
 
     return { estado, preferencias };
   }
@@ -535,6 +541,65 @@
     return huboCambios;
   }
 
+  /**
+   * ¿Hay otro teléfono usando mi mismo perfil? Solo cuenta si ese otro teléfono se ha
+   * conectado después de que este se registró (un teléfono viejo que se borró no cuenta).
+   */
+  function revisarDispositivos(lista) {
+    const yo = lista.find(d => d && d.id === P.dispositivo);
+    const miAlta = yo ? String(yo.desde || '') : '';
+    const hace7 = new Date(Date.now() - 7 * 86400000).toISOString();
+    const otro = lista.find(d => d && d.id !== P.dispositivo && d.perfil === P.perfil &&
+      String(d.visto || '') > hace7 && (!miAlta || String(d.visto || '') > miAlta));
+    const antes = S.perfilDuplicado || '';
+    S.perfilDuplicado = otro ? P.perfil : '';
+    if (antes !== S.perfilDuplicado) notificar('perfil');
+  }
+
+  /** Cambia quién usa este teléfono. Los cambios de aquí en adelante quedan a su nombre. */
+  function fijarPerfil(perfil) {
+    P.perfil = perfil === 'Mariana' ? 'Mariana' : 'Arturo';
+    P.perfilConfirmado = true;
+    S.perfilDuplicado = '';
+    guardarPrefs();
+    notificar('datos');
+    programarSync(300);
+  }
+
+  /**
+   * Calendarios marcados como privados de la otra persona que en realidad son tuyos
+   * (se hicieron privados cuando este teléfono tenía el perfil equivocado). La frase lo prueba:
+   * solo quien lo hizo privado la conoce. Regresa cuántos se recuperaron.
+   */
+  async function recuperarPrivados(frase) {
+    const f = String(frase || '');
+    if (!cifradoDisponible()) return { ok: false, error: 'Este navegador no permite descifrar.' };
+    const candidatos = S.calendarios.filter(c => !c.borrado && c.privado_de && c.privado_de !== P.perfil);
+    let n = 0;
+    for (const cal of candidatos) {
+      const llave = await llaveConFrase(cal.id, f);
+      let coincide = false;
+      try {
+        if (cal.verificador) coincide = await descifrarTexto(llave, cal.verificador) === MARCA_VERIFICADOR;
+        else {
+          const muestra = S.eventos.find(e => e.calendario_id === cal.id && e.cifrado);
+          if (muestra) { await descifrarTexto(llave, muestra.cifrado); coincide = true; }
+        }
+      } catch (_) { coincide = false; }
+      if (!coincide) continue;
+      P.frasesPrivadas = Object.assign({}, P.frasesPrivadas, { [cal.id]: f });
+      agregarOEditarCalendario({ id: cal.id, privado_de: P.perfil });
+      await descifrarEventos(S.eventos.filter(e => e.calendario_id === cal.id));
+      n++;
+    }
+    if (!n) return { ok: false, error: 'Esa frase no abre ningún calendario.' };
+    guardarPrefs();
+    guardarLocal();
+    notificar('datos');
+    programarSync(300);
+    return { ok: true, n };
+  }
+
   async function sincronizar(manual, alSalir) {
     if (!S.conn.url || !S.conn.clave) {
       estadoRed = 'off';
@@ -587,6 +652,7 @@
         clave: S.conn.clave,
         accion: 'sync',
         autor: P.perfil || 'Pareja',
+        dispositivo: P.dispositivo || '',
         desde: completa ? '' : S.cursor,
         ops
       });
@@ -650,6 +716,7 @@
             !(json.eventos || []).some(r => r && r.id === e.id && (r.monto || r.horarios))).map(e => ({ id: e.id, monto: e.monto || '', horarios: e.horarios || '' }))
         : [];
       fusionarDesdeServidor(json);
+      if (Array.isArray(json.dispositivos)) revisarDispositivos(json.dispositivos);
       porSubir.forEach(x => {
         const ev = S.eventos.find(e => e.id === x.id);
         if (ev && !ev.borrado) guardarEvento(x, false);
@@ -1273,7 +1340,8 @@
 
     S.conn = { url: u, clave: k };
     if (perfilOpcional) {
-      P.perfil = perfilOpcional;
+      P.perfil = perfilOpcional === 'Mariana' ? 'Mariana' : 'Arturo';
+      P.perfilConfirmado = true;
       guardarPrefs();
     }
     guardarLocal();
@@ -1393,6 +1461,8 @@
     colorSeguro,
     analizarVinculo,
     configurarConexion,
+    fijarPerfil,
+    recuperarPrivados,
     desconectarHoja,
     obtenerInfoEstado,
     // Lo privado de la pareja no existe para este teléfono

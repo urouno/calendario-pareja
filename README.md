@@ -112,6 +112,9 @@ La versión nueva se descarga completa antes de usarse: si se corta la señal a 
 ## Notas importantes
 
 - **La URL `/exec`, el código `AG-…`, el QR y el enlace `#vincular=` dan acceso a la agenda**: compártelos solo con tu pareja. Si se filtran, haz una implementación nueva (cambia la URL), borra la propiedad `CLAVE_ACCESO` en Apps Script y vuelve a vincular los dos teléfonos.
+- **Quién es quién**: al vincular, la app pregunta quién usa el teléfono (Arturo o Mariana). Eso decide a nombre de quién quedan los cambios y qué calendarios privados ves. Se puede cambiar en **Pareja y Nube → Este teléfono es de**. Si los dos teléfonos quedan con el mismo nombre, la app lo avisa (cada teléfono se anota en la pestaña `Ajustes`).
+- **Historial**: cada cambio queda a nombre del teléfono que lo envió.
+- **Calendarios privados**: la frase solo se guarda en tu teléfono; al reinstalar la app hay que escribirla otra vez. Si uno quedó a nombre de la otra persona, en **Calendarios** escribe tu frase en «Es mío» y vuelve a ser tuyo.
 - **Puedes volver a vincular cuando quieras** pegando la URL `/exec` (por ejemplo, si borras la app para reinstalarla).
 - **Sincronización**: el estado y el código de vinculación están en el botón de personas → **Calendarios y sincronización** → **Pareja y sincronización**. Si algo falla, ese botón muestra un «!» hasta que se logre.
 - **Avisos**: una web instalada en iPhone no puede programar notificaciones con la app cerrada. En cada teléfono se elige quién avisa: nadie, Agenda (solo abierta) o Scriptable (también cerrada). Nunca los dos, para que no suenen dos veces.

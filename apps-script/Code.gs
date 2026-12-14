@@ -33,6 +33,8 @@ const CLAVE_ACCESO = '';
 const CLAVES_PROHIBIDAS = ['pareja-2026', 'cambia-esta-clave', 'clave', '1234', 'password'];
 const LONGITUD_MINIMA_CLAVE = 12;
 
+const PERSONAS = ['Arturo', 'Mariana'];
+
 // Margen de tolerancia para relojes adelantados de los teléfonos.
 const MARGEN_RELOJ_MS = 2 * 60 * 1000;
 
@@ -245,6 +247,8 @@ function doPost(e) {
 
     const ops = Array.isArray(cuerpo.ops) ? cuerpo.ops : [];
     const autorDefecto = String(cuerpo.autor || 'Pareja').slice(0, 40);
+    // Quien envía la petición es quien hizo los cambios: así el historial no se confunde
+    const autorPersona = PERSONAS.indexOf(autorDefecto) >= 0 ? autorDefecto : '';
     const desde = typeof cuerpo.desde === 'string' ? cuerpo.desde : '';
 
     const tablas = {};
@@ -265,6 +269,10 @@ function doPost(e) {
       if (!tabla) continue;
       const fila = op.fila;
       if (fila.id) tocados[String(fila.id)] = true;
+      if (autorPersona && op.hoja === HOJAS.eventos) {
+        fila.actualizado_por = autorPersona;
+        if ((op.tipoCambio === 'crear' || op.tipoCambio === 'importar') && !fila.creado_por) fila.creado_por = autorPersona;
+      }
 
       // El reloj del teléfono no puede adelantarse al del servidor: evita que un iPhone con
       // la hora adelantada gane siempre los conflictos.
@@ -294,6 +302,7 @@ function doPost(e) {
     guardarTabla_(tablas[HOJAS.eventos]);
     guardarTabla_(tablas[HOJAS.calendarios]);
     agregarCambios_(ss, cambios);
+    const dispositivos = registrarDispositivo_(ss, cuerpo.dispositivo, autorPersona, ahoraIso);
 
     const calendarios = filasComoObjetos_(tablas[HOJAS.calendarios], '');
     return json_({
@@ -305,7 +314,8 @@ function doPost(e) {
       parcial: !!desde,
       eventos: filasComoObjetos_(tablas[HOJAS.eventos], desde, tocados),
       calendarios: calendarios,
-      cambiosRecientes: ocultarCambiosPrivados_(leerUltimosCambios_(ss, 80), calendarios)
+      cambiosRecientes: ocultarCambiosPrivados_(leerUltimosCambios_(ss, 80), calendarios),
+      dispositivos: dispositivos
     });
   } catch (err) {
     return json_({ ok: false, error: String((err && err.message) || err) });
@@ -562,7 +572,9 @@ function ocultarCambiosPrivados_(cambios, calendarios) {
 function filaCambio_(op, autorDefecto, diferencias) {
   const f = op.fila || {};
   const accion = op.tipoCambio || (String(f.borrado || '') === 'sí' ? 'eliminar' : 'guardar');
-  const autor = String(f.actualizado_por || f.creado_por || autorDefecto || 'Pareja');
+  const autor = PERSONAS.indexOf(autorDefecto) >= 0
+    ? autorDefecto
+    : String(f.actualizado_por || f.creado_por || autorDefecto || 'Pareja');
   const idCambio = 'chg_' + new Date().getTime() + '_' + Math.floor(Math.random() * 100000);
   const titulo = String(f.titulo || f.nombre || '');
   const calId = String(f.calendario_id || (op.hoja === HOJAS.calendarios ? f.id : '') || '');
@@ -585,4 +597,45 @@ function agregarCambios_(ss, filas) {
   const prox = sh.getLastRow() + 1;
   sh.getRange(prox, 2, filas.length, 1).setNumberFormat('@');
   sh.getRange(prox, 1, filas.length, 8).setValues(filas);
+}
+
+/**
+ * Anota qué perfil usa cada teléfono (pestaña Ajustes, filas «dispositivo:…») y devuelve
+ * los de los últimos 30 días. Con eso la app avisa si dos teléfonos dicen ser la misma persona.
+ */
+function registrarDispositivo_(ss, id, perfil, ahoraIso) {
+  const sh = ss.getSheetByName(HOJAS.ajustes);
+  if (!sh) return [];
+  const idLimpio = String(id || '').replace(/[^\w-]/g, '').slice(0, 40);
+  const n = sh.getLastRow();
+  const datos = n > 1 ? sh.getRange(2, 1, n - 1, 3).getValues() : [];
+  const lista = [];
+  let filaMia = -1;
+  let mio = null;
+  datos.forEach(function (r, i) {
+    const k = String(r[0] || '');
+    if (k.indexOf('dispositivo:') !== 0) return;
+    let v = {};
+    try { v = JSON.parse(String(r[1] || '{}')); } catch (_) {}
+    const d = { id: k.slice(12), perfil: String(v.perfil || ''), desde: String(v.desde || ''), visto: String(v.visto || '') };
+    if (d.id === idLimpio) { filaMia = i + 2; mio = d; }
+    lista.push(d);
+  });
+  if (idLimpio && perfil) {
+    const cambioPerfil = !mio || mio.perfil !== perfil;
+    // Un teléfono que cambia de perfil cuenta como nuevo desde ahora
+    const desde = cambioPerfil ? ahoraIso : mio.desde;
+    const viejo = mio ? Date.parse(mio.visto) : 0;
+    if (cambioPerfil || !viejo || Date.now() - viejo > 10 * 60 * 1000) {
+      const fila = [['dispositivo:' + idLimpio, JSON.stringify({ perfil: perfil, desde: desde, visto: ahoraIso }), ahoraIso]];
+      if (filaMia > 0) sh.getRange(filaMia, 1, 1, 3).setValues(fila);
+      else {
+        sh.getRange(sh.getLastRow() + 1, 1, 1, 3).setNumberFormat('@').setValues(fila);
+      }
+      if (mio) { mio.perfil = perfil; mio.desde = desde; mio.visto = ahoraIso; }
+      else lista.push({ id: idLimpio, perfil: perfil, desde: desde, visto: ahoraIso });
+    }
+  }
+  const hace30 = new Date(Date.now() - 30 * 86400000).toISOString();
+  return lista.filter(function (d) { return d.visto > hace30; });
 }
