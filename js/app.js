@@ -4153,13 +4153,14 @@
         <button type="button" class="btn-block danger" data-action="disconnect-sheet">Desvincular este teléfono</button>
       ` : `
         <section>
-          <p class="section-caption">Vincular con el código de ${esc(perfilPareja)}</p>
+          <p class="section-caption">Vincular este teléfono</p>
           <div class="card-group">
             <div class="field-stack">
               <p style="margin:0 0 4px;font-size:13px;color:var(--text-soft);line-height:1.45">
-                En el teléfono de ${esc(perfilPareja)} abre <b>Pareja y Nube</b> y escanea su QR, o pega aquí su código.
+                Pega el <b>código de pareja</b> (AG-…) que aparece en el teléfono de ${esc(perfilPareja)}.<br>
+                Si eres el primero en conectar, pega aquí la <b>URL /exec</b> de tu Apps Script.
               </p>
-              <input type="text" id="pair-code-input" class="field-input" placeholder="Código AG-… o enlace" value="${esc(UI.codigoPegado)}" autocomplete="off" autocapitalize="off" spellcheck="false">
+              <input type="text" id="pair-code-input" class="field-input" placeholder="Código AG-… o URL /exec" value="${esc(UI.codigoPegado)}" autocomplete="off" autocapitalize="off" spellcheck="false">
               <div class="btn-row-2" style="margin-top:4px">
                 <button type="button" class="btn-block" data-action="paste-clipboard-code">Pegar</button>
                 <button type="button" class="btn-block primary-white" data-action="apply-pair-code">Vincular</button>
@@ -4167,16 +4168,6 @@
             </div>
           </div>
         </section>
-
-        <details class="card-group">
-          <summary style="cursor:pointer;padding:12px 14px;font-size:14px;color:var(--text-soft)">¿Nadie ha conectado la agenda todavía?</summary>
-          <div class="field-stack">
-            <label for="cfg-gas-url">Pega la URL de tu Apps Script (/exec)</label>
-            <input type="url" id="cfg-gas-url" class="field-input" placeholder="https://script.google.com/…/exec" value="${esc(Store.S.conn.url)}" autocomplete="off" autocapitalize="off" spellcheck="false">
-            <p style="margin:2px 0 0;font-size:12px;color:var(--muted);line-height:1.4">Solo la primera vez y en un solo teléfono. Después ${esc(perfilPareja)} se vincula con tu código.</p>
-            <button type="button" class="btn-block primary-white" style="margin-top:8px" data-action="save-manual-conn">Conectar agenda</button>
-          </div>
-        </details>
       `}
 
       ${Store.cambiosVisibles().length ? `
@@ -4875,26 +4866,6 @@
         break;
       }
 
-      case 'save-manual-conn': {
-        const uEl = document.getElementById('cfg-gas-url');
-        const url = uEl ? uEl.value.trim() : '';
-        if (!url) {
-          mostrarToast('Pega la URL /exec de tu Apps Script');
-          return;
-        }
-        // Pegaron un código de pareja aquí: también sirve
-        const dec = AG.qr.decodificarCodigoPareja(url);
-        const opcionesVinculo = confirmarVinculo(dec ? dec.url : url);
-        if (!opcionesVinculo) return;
-        mostrarToast('Conectando…');
-        const res = dec
-          ? await Store.configurarConexion(dec.url, dec.clave, dec.perfilSugerido || Store.P.perfil, opcionesVinculo)
-          : await Store.configurarConexion(url, '', null, opcionesVinculo);
-        pintarSheet();
-        mostrarToast(res.ok ? 'Conectado y sincronizado' : (res.error || 'Error de conexión'));
-        break;
-      }
-
       case 'disconnect-sheet':
         Store.desconectarHoja();
         pintarSheet();
@@ -4952,14 +4923,18 @@
         const inp = document.getElementById('pair-code-input');
         const raw = inp ? inp.value.trim() : UI.codigoPegado;
         const datos = AG.qr.decodificarCodigoPareja(raw);
-        if (!datos) {
-          mostrarToast('Código AG-… no válido');
+        // Sin código válido: si es la URL de Apps Script, es el primer teléfono que conecta
+        const urlSola = !datos && /^https:\/\/script\.google(usercontent)?\.com\/\S+/.test(raw) ? raw : '';
+        if (!datos && !urlSola) {
+          mostrarToast(raw ? 'Eso no parece un código AG-… ni una URL /exec' : 'Pega el código de pareja');
           return;
         }
-        const opcionesVinculo = confirmarVinculo(datos.url);
+        const opcionesVinculo = confirmarVinculo(datos ? datos.url : urlSola);
         if (!opcionesVinculo) return;
-        mostrarToast('Vinculando agenda compartida…');
-        const res = await Store.configurarConexion(datos.url, datos.clave, datos.perfilSugerido || Store.P.perfil, opcionesVinculo);
+        mostrarToast('Vinculando agenda…');
+        const res = datos
+          ? await Store.configurarConexion(datos.url, datos.clave, datos.perfilSugerido || Store.P.perfil, opcionesVinculo)
+          : await Store.configurarConexion(urlSola, '', null, opcionesVinculo);
         UI.codigoPegado = '';
         pintarSheet();
         mostrarToast(res.ok ? '¡Agenda vinculada en pareja!' : (res.error || 'Error al vincular'));

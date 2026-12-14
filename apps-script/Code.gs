@@ -121,18 +121,22 @@ function generarClave_() {
  * se crea una al azar y se le entrega. Después ya nadie puede reclamarla:
  * el segundo teléfono entra con el código de pareja AG-… que contiene la clave.
  */
-function reclamar_() {
+function reclamar_(propuesta) {
   const lock = LockService.getScriptLock();
   try {
     lock.waitLock(15000);
-    if (claveEsSegura_(obtenerClave_())) {
+    const actual = obtenerClave_();
+    if (claveEsSegura_(actual)) {
+      if (String(propuesta || '').trim() === actual) return json_({ ok: true, clave: actual });
       return json_({
         ok: false,
         yaVinculada: true,
         error: 'Esta agenda ya está vinculada. Abre la app en el otro teléfono y usa su código de pareja (AG-…).'
       });
     }
-    const clave = generarClave_();
+    // Un teléfono ya vinculado puede devolverle a la hoja su clave (si se borró al pegar un Code.gs nuevo)
+    const p = String(propuesta || '').trim();
+    const clave = claveEsSegura_(p) ? p : generarClave_();
     PropertiesService.getScriptProperties().setProperty('CLAVE_ACCESO', clave);
     return json_({ ok: true, clave: clave });
   } finally {
@@ -217,12 +221,13 @@ function doPost(e) {
     const raw = (e && e.postData && e.postData.contents) || '{}';
     const cuerpo = JSON.parse(raw);
 
-    if (cuerpo && cuerpo.accion === 'reclamar') return reclamar_();
+    if (cuerpo && cuerpo.accion === 'reclamar') return reclamar_(cuerpo.clave);
 
     const claveEsperada = obtenerClave_();
     if (!claveEsSegura_(claveEsperada)) {
       return json_({
         ok: false,
+        sinClave: true,
         error: 'Esta agenda aún no está vinculada. Pega la URL /exec en la app para conectarla.'
       });
     }

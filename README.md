@@ -63,8 +63,9 @@ Aplicación web progresiva (PWA) minimalista en modo oscuro (**Agenda Nocturna**
    - **Tipo**: Aplicación web
    - **Ejecutar como**: Yo
    - **Quién tiene acceso**: Cualquier persona
-5. Copia la URL terminada en `/exec`, abre la app, toca el botón de personas (arriba a la derecha) → **Calendarios y sincronización** → **Pareja y sincronización** → **¿Nadie ha conectado la agenda todavía?** y pega solo la URL. La clave se crea sola.
-6. Para instalar en iPhone: abre el enlace de GitHub Pages en **Safari → Compartir → Agregar a pantalla de inicio** En el iPhone de tu pareja: **Pareja y Nube → Vincular** con el QR o el código `AG-...`.
+5. Copia la URL terminada en `/exec`, abre la app, toca el botón de personas (arriba a la derecha) → **Calendarios y sincronización** → **Pareja y Nube** → **Vincular este teléfono**, pega solo la URL y toca **Vincular**. La clave se crea sola.
+6. Para instalar en iPhone: abre el enlace de GitHub Pages en **Safari → Compartir → Agregar a pantalla de inicio** En el iPhone de tu pareja: **Pareja y Nube → Vincular este teléfono** con el QR o el código `AG-...` (en el mismo campo).
+   - Si al pegar un `Code.gs` nuevo la hoja se queda sin clave, el primer teléfono vinculado que sincroniza se la devuelve solo.
 
 ## Actualizar el Apps Script
 

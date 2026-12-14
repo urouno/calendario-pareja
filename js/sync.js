@@ -592,22 +592,28 @@
       });
 
       // Sin header Content-Type explícito para evitar preflight CORS OPTIONS en Google Apps Script desde Safari iOS
-      const res = await fetch(S.conn.url, {
-        method: 'POST',
-        body: cuerpo,
-        signal: ctrl.signal,
-        keepalive: !!alSalir && cuerpo.length < 60000
-      });
+      const enviar = async () => {
+        const res = await fetch(S.conn.url, {
+          method: 'POST',
+          body: cuerpo,
+          signal: ctrl.signal,
+          keepalive: !!alSalir && cuerpo.length < 60000
+        });
+        if (!res.ok) {
+          throw new Error(`El servidor respondió con código ${res.status}.`);
+        }
+        try {
+          return await res.json();
+        } catch (_) {
+          throw new Error('La URL no devolvió JSON válido. Verifica que termine en /exec y tenga acceso para «Cualquier persona».');
+        }
+      };
 
-      if (!res.ok) {
-        throw new Error(`El servidor respondió con código ${res.status}.`);
-      }
-
-      let json;
-      try {
-        json = await res.json();
-      } catch (_) {
-        throw new Error('La URL no devolvió JSON válido. Verifica que termine en /exec y tenga acceso para «Cualquier persona».');
+      let json = await enviar();
+      // La hoja se quedó sin clave (por ejemplo, al pegar un Code.gs nuevo): se le devuelve la nuestra
+      if (json && !json.ok && json.sinClave) {
+        const r = await reclamarHoja(S.conn.url, S.conn.clave);
+        if (r.ok && r.clave === S.conn.clave) json = await enviar();
       }
 
       if (!json.ok) {
@@ -1216,12 +1222,12 @@
    * Primer teléfono: con solo la URL /exec, la hoja genera su clave y nos la entrega.
    * Si la hoja ya tiene dueño, avisa que hay que usar el código de pareja.
    */
-  async function reclamarHoja(url) {
+  async function reclamarHoja(url, clavePropuesta) {
     if (!/^https:\/\/script\.google(usercontent)?\.com\//.test(url)) {
       return { ok: false, error: 'Pega la URL de Apps Script que termina en /exec.' };
     }
     try {
-      const res = await fetch(url, { method: 'POST', body: JSON.stringify({ accion: 'reclamar' }) });
+      const res = await fetch(url, { method: 'POST', body: JSON.stringify({ accion: 'reclamar', clave: clavePropuesta || '' }) });
       const json = await res.json();
       if (json && json.ok && json.clave) return { ok: true, clave: String(json.clave) };
       if (json && json.ok) {
