@@ -941,6 +941,35 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
 .time-block.angosto.compact .time-block-time { display: none; }
 .time-block.is-proposal { background: var(--bg); }
 
+/* Mantener presionado para mover o crear */
+.timeline, .m-dia { -webkit-touch-callout: none; user-select: none; -webkit-user-select: none; }
+.time-block.tomado { opacity: 0.35; }
+.time-block.flotando {
+  z-index: 6;
+  pointer-events: none;
+  background: color-mix(in srgb, var(--cal) 45%, #000);
+  box-shadow: inset 3px 0 0 var(--cal), 0 8px 24px rgba(0, 0, 0, 0.7);
+  animation: levantar 0.16s var(--ease);
+}
+@keyframes levantar { from { transform: scale(0.97); } to { transform: scale(1); } }
+.hora-flotante {
+  position: absolute;
+  z-index: 7;
+  left: -54px;
+  width: 48px;
+  transform: translateY(-50%);
+  padding: 3px 0;
+  border-radius: 12px;
+  background: var(--text);
+  color: #000;
+  font-size: 12px;
+  line-height: 16px;
+  font-weight: 600;
+  text-align: center;
+  pointer-events: none;
+}
+.m-dia.presionado { background: rgba(255, 255, 255, 0.14); }
+
 .free-band {
   position: absolute;
   left: 0;
@@ -1344,6 +1373,9 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
   font-size: 14.5px;
 }
 
+.row-select-wrap { min-width: 0; }
+.row-select-wrap select { min-width: 0; max-width: 100%; text-overflow: ellipsis; }
+
 .row-select-wrap select {
   appearance: none;
   -webkit-appearance: none;
@@ -1725,6 +1757,9 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
 }
 
 .toast.con-boton.show { pointer-events: auto; }
+/* Un mensaje largo con botón usa dos renglones en lugar de cortarse */
+.toast.con-boton .toast-txt { white-space: normal; line-height: 1.35; padding: 6px 0; }
+.toast.con-boton { border-radius: 24px; width: max-content; }
 
 .toast-txt {
   min-width: 0;
@@ -1756,6 +1791,12 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
 .confirm-dialog h2 { margin: 0 0 8px; font-size: 18px; font-weight: 600; }
 .confirm-dialog p { margin: 0 0 18px; font-size: 14.5px; line-height: 1.45; color: var(--text-soft); overflow-wrap: anywhere; }
 .confirm-dialog .btn-block { min-height: 46px; padding: 10px 8px; }
+.confirm-dialog [hidden] { display: none; }
+/* Con dos caminos, los botones van uno sobre otro y Cancelar al final */
+.confirm-dialog.con-opciones .btn-row-2 { grid-template-columns: 1fr; }
+.confirm-dialog.con-opciones #confirm-ok { order: 1; }
+.confirm-dialog.con-opciones #confirm-otra { order: 2; }
+.confirm-dialog.con-opciones #confirm-cancelar { order: 3; background: none; border-color: transparent; }
 
 
 /* ==========================================================================
@@ -1904,6 +1945,47 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
 .avail-sugs-scroll .guest-pill {
   flex-shrink: 0;
 }
+
+.avail-empalme { margin: 0; font-size: 13.5px; line-height: 1.4; color: var(--warn); overflow-wrap: anywhere; }
+
+/* Escribir en una línea: lo que se entendió y eventos parecidos */
+.leido {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 8px 0 0 15px;
+  font-size: 15px;
+  line-height: 1.35;
+}
+.leido > span { display: flex; flex-direction: column; min-width: 0; }
+.leido b { font-weight: 600; }
+.leido span span { color: var(--text-soft); }
+.leido-nota { margin: 10px 4px 0 15px; font-size: 14px; line-height: 1.4; color: var(--warn); }
+
+.sug-fila { display: flex; gap: 8px; margin-top: 10px; overflow-x: auto; scrollbar-width: none; }
+.sug-fila::-webkit-scrollbar { display: none; }
+.sug {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  max-width: 230px;
+  min-height: 48px;
+  padding: 5px 14px 5px 12px;
+  border-radius: 12px;
+  background: var(--surface-high);
+  text-align: left;
+  flex-shrink: 0;
+}
+.sug > span:last-child { display: flex; flex-direction: column; min-width: 0; line-height: 1.3; }
+.sug b { font-size: 14.5px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.sug small { font-size: 12.5px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+.dup-fechas { display: flex; gap: 8px; margin-top: 10px; }
+.dup-fechas .guest-pill { flex: 1; color: var(--text); }
+
+/* Los bloques vacíos del formulario no dejan hueco */
+.sheet-body > div:empty { display: none; }
 
 /* Detalle: quién va, propuesta, llegada y notas */
 .who-row {

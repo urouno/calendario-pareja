@@ -25,9 +25,16 @@ Aplicación web progresiva (PWA) minimalista en modo oscuro (**Agenda Nocturna**
   - Cada persona puede mostrar u ocultar calendarios con una palomita en su teléfono sin borrar nada.
   - Los calendarios que no tienen eventos en el mes se pliegan en una sola fila («2 sin eventos en dic») para no estorbar.
   - **Calendarios privados**: al editar un calendario (por ejemplo *Finanzas y pagos*) puedes elegir **Hacer privado (solo yo)** con una frase. Tu pareja deja de verlo, y su título, lugar, invitados y notas se cifran en tu teléfono (AES-GCM) antes de subir a la hoja: ahí solo se lee «🔒 Privado». Las fechas y horas siguen en claro para poder sincronizar. En otro teléfono tuyo la app te pide la frase para abrirlos.
+- **Crear y mover rápido**:
+  - **En una línea**: escribe «Cena viernes 8 pm» y la fecha y la hora se llenan solas. También entiende «mañana», «el 20», «del 26 al 29 de diciembre», «de 4 a 6», «por 2 horas», «todos los martes» o «cada mes». Debajo del título se ve lo que entendió, con una ✕ para dejar el texto tal cual. La lectura está en `js/rapido.js` y funciona sin internet.
+  - **Sugerencias**: al escribir un título que ya usaron, un toque copia su calendario, lugar, duración y aviso.
+  - **Mantener presionado** en Día y Varios días: sobre un evento, lo mueve de hora o de día (de 15 en 15 minutos, con *Deshacer*); sobre un espacio vacío, crea uno a esa hora. En Mes, sobre un día, crea uno en esa fecha.
+  - Al mover un evento que se repite se elige **Solo esta fecha** o **Toda la serie**. A otro día solo se mueve esa fecha.
+  - **Duplicar** desde el detalle, con atajos para mañana, una semana o un mes después.
+  - Si el horario **se empalma** con otro plan de quienes van, se avisa con cuál.
 - **Crear y borrar sin sustos**:
   - Un evento nuevo propone la siguiente hora completa (o la hora que tocaste en el día). Al mover el inicio, conserva su duración.
-  - Al borrar aparece **Deshacer** durante 7 segundos. Borrar una serie completa pide confirmación.
+  - Al crear, mover o borrar aparece **Deshacer** durante 7 segundos. Borrar una serie completa pide confirmación.
 - **Eventos y Recordatorios completos**:
   - Título, inicio y fin, todo el día, repetición (diaria, L–V, semanal, quincenal 15/fin de mes, mensual, anual), ubicación o videollamada, invitados, calendario, avisos y notas.
 - **Base de datos privada fuera del repositorio público**:
@@ -67,7 +74,7 @@ Esta versión agrega la columna `cifrado` a `Eventos` y `privado_de` y `verifica
 
 ## Publicar cambios
 
-1. Sube el número de `CACHE` en `sw.js` (por ejemplo `v8` → `v9`). **Es obligatorio**: la app abre siempre con la copia guardada en el teléfono y solo busca archivos nuevos cuando cambia ese número.
+1. Sube el número de `CACHE` en `sw.js` (por ejemplo `v9` → `v10`). **Es obligatorio**: la app abre siempre con la copia guardada en el teléfono y solo busca archivos nuevos cuando cambia ese número.
 2. Publica en `main`. GitHub Pages tarda 1 o 2 minutos.
 3. En cada iPhone aparece «Hay una versión nueva · **Actualizar**». También se aplica sola al cerrar y volver a abrir la app.
 

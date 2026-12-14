@@ -347,6 +347,7 @@
       ocultos: [],               // IDs de calendarios ocultos localmente con la palomita
       foco: 'todos',             // filtro rápido por persona
       hora24: false,             // horas como 17:00 en lugar de 5 pm
+      sabeArrastrar: false,      // ya se explicó cómo mover un evento con el dedo
       calsPlegados: true,        // calendarios sin eventos del mes, plegados
       frasesPrivadas: {},        // calId -> frase de los calendarios privados propios (solo este teléfono)
       avisosLocales: false
