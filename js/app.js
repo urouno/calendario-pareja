@@ -121,10 +121,14 @@
 
   function subtituloCompartido(cal) {
     if (Store.esPrivadoMio(cal.id)) return Store.estaBloqueado(cal.id) ? 'Privado · bloqueado en este teléfono' : 'Privado · solo tú lo ves';
-    if (!cal.compartido) return '';
+    // Todo calendario que no es privado lo ven los dos: la etiqueta sale de eso, no de la hoja
+    if (cal.id === 'festivos_mx') return 'Automático · lo ven los dos';
+    if (cal.id === 'novios') return 'De los dos';
     const pareja = Store.P.perfil === 'Mariana' ? 'Arturo' : 'Mariana';
-    if (cal.id === 'novios') return `Compartido con ${pareja}`;
-    return cal.compartido;
+    if (cal.id === 'arturo' || cal.id === 'mariana') {
+      return cal.id === (Store.P.perfil || 'Arturo').toLowerCase() ? `Tuyo · lo ve ${pareja}` : `De ${pareja} · lo ves tú`;
+    }
+    return 'Compartido · lo ven los dos';
   }
 
   function esLinkVideollamada(ubicacion) {
@@ -2798,7 +2802,7 @@
               <div class="row-select-wrap">
                 <span class="cal-dot-inline" style="background:${colorCal(calSel)}"></span>
                 <select id="form-calendario" aria-label="Calendario">
-                  ${cals.map(c => `<option value="${esc(c.id)}" ${f.calendario_id === c.id ? 'selected' : ''}>${esc(c.nombre)}${c.compartido ? ' (Compartido)' : ''}</option>`).join('')}
+                  ${cals.map(c => `<option value="${esc(c.id)}" ${f.calendario_id === c.id ? 'selected' : ''}>${esc(c.nombre)}${Store.esPrivadoMio(c.id) ? ' (Privado)' : ''}</option>`).join('')}
                 </select>
                 ${ICONOS.chevRight}
               </div>
@@ -3174,8 +3178,13 @@
 
   /** Sección «Privado (solo yo)» dentro de la edición de un calendario. */
   function htmlPrivacidadCal(c, edit) {
-    if (!Store.puedeSerPrivado(c.id)) return '';
     const pareja = perfilPareja();
+    if (!Store.puedeSerPrivado(c.id)) {
+      const motivo = c.id === 'festivos_mx' ? 'Se llena solo y lo ven los dos.'
+        : c.id === 'novios' ? 'Es el calendario de los dos: siempre compartido.'
+        : 'Es el calendario personal que se comparte para coordinarse: siempre lo ven los dos. Para algo que solo veas tú, crea otro calendario y hazlo privado.';
+      return `<p class="priv-sub" style="margin:8px 0 0">${esc(motivo)}</p>`;
+    }
     if (Store.esPrivadoMio(c.id)) {
       if (Store.estaBloqueado(c.id)) return '';
       return `
@@ -3222,12 +3231,12 @@
     const visibles = Store.calendariosVisiblesSet();
     const edit = UI.calEdit;
     const todosVisibles = visibles.size === cals.length;
-    // Agrupados por persona: Juntos · Arturo · Mariana · Compartidos y otros
+    // Agrupados por persona: Juntos · Arturo · Mariana · Más calendarios
     const grupos = [
       { titulo: 'Juntos', icono: htmlAvatar('ambos', 20), cals: cals.filter(c => c.id === 'novios') },
       { titulo: perfilYo() === 'Arturo' ? 'Arturo (tú)' : 'Arturo', icono: htmlAvatar('Arturo', 20), cals: cals.filter(c => c.id === 'arturo') },
       { titulo: perfilYo() === 'Mariana' ? 'Mariana (tú)' : 'Mariana', icono: htmlAvatar('Mariana', 20), cals: cals.filter(c => c.id === 'mariana') },
-      { titulo: 'Compartidos y otros', icono: '', cals: cals.filter(c => ['novios', 'arturo', 'mariana'].indexOf(c.id) < 0) }
+      { titulo: 'Más calendarios', icono: '', cals: cals.filter(c => ['novios', 'arturo', 'mariana'].indexOf(c.id) < 0) }
     ].filter(g => g.cals.length);
 
     // Eventos de cada calendario en el mes que se está viendo
@@ -3341,6 +3350,7 @@
       ${htmlFilaSync()}
       ${htmlFilaWidget()}
       ${bannerBloqueo}
+      <p class="priv-sub" style="margin:4px 2px 0">Todos los calendarios los ven los dos. Solo los que hagas privados (🔒) los ves tú nada más: toca el lápiz de uno → «Hacer privado».</p>
       ${grupos.map(g => `
         <section>
           <p class="section-caption cal-group-caption">${g.icono}<span>${esc(g.titulo)}</span></p>
