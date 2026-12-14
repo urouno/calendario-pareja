@@ -68,7 +68,7 @@
    * Fechas y horas siguen en claro para poder sincronizar; título, lugar, invitados y notas no.
    */
   const TITULO_PRIVADO = '🔒 Privado';
-  const CAMPOS_CIFRADOS = ['titulo', 'ubicacion', 'invitados', 'notas'];
+  const CAMPOS_CIFRADOS = ['titulo', 'ubicacion', 'invitados', 'notas', 'monto'];
   const MARCA_VERIFICADOR = 'agenda-pareja:frase-ok';
   const ITERACIONES_PBKDF2 = 150000;
   const PERSONAS_VALIDAS = ['Arturo', 'Mariana'];
@@ -191,6 +191,8 @@
     fila.ubicacion = '';
     fila.invitados = '';
     fila.notas = '';
+    fila.monto = '';
+    fila.horarios = '';
     fila.comentarios = '';
     fila.llegada = '';
     return fila;
@@ -214,8 +216,23 @@
     }
   }
 
+  /** «1,250.5», «$850» → '1250.5', '850'. Vacío si no es una cantidad. */
+  function normalizarMonto(v) {
+    const n = Number(String(v ?? '').replace(/[$,\s]/g, ''));
+    return n > 0 && n < 1e9 ? String(Math.round(n * 100) / 100) : '';
+  }
+
+  /** Otros horarios de una propuesta: «2026-12-18 19:00|2026-12-19» → [{ fecha, hora }], máximo 2. */
+  function leerHorarios(texto) {
+    return String(texto || '').split('|')
+      .map(x => /^(\d{4}-\d\d-\d\d)(?: (\d\d:\d\d))?$/.exec(x.trim()))
+      .filter(Boolean)
+      .slice(0, 2)
+      .map(m => ({ fecha: m[1], hora: m[2] || '' }));
+  }
+
   function normalizarEventoRemoto(r) {
-    return {
+    const ev = {
       id: String(r.id || ''),
       tipo: r.tipo === 'recordatorio' ? 'recordatorio' : 'evento',
       titulo: String(r.titulo || '').trim(),
@@ -244,6 +261,10 @@
       actualizado_en: String(r.actualizado_en || ''),
       borrado: esVerdadero(r.borrado)
     };
+    // Una hoja con el Apps Script anterior no trae estas columnas: no se borra lo local
+    if (r.monto !== undefined) ev.monto = normalizarMonto(r.monto);
+    if (r.horarios !== undefined) ev.horarios = String(r.horarios || '');
+    return ev;
   }
 
   function serializarEventoFila(ev) {
@@ -267,6 +288,8 @@
       llegada: ev.llegada || '',
       comentarios: ev.comentarios || '',
       cifrado: '',
+      monto: ev.monto || '',
+      horarios: ev.horarios || '',
       completado: ev.completado ? 'sí' : '',
       completados_fechas: Array.isArray(ev.completados_fechas) ? ev.completados_fechas.join(',') : String(ev.completados_fechas || ''),
       excepciones_fechas: Array.isArray(ev.excepciones_fechas) ? ev.excepciones_fechas.join(',') : String(ev.excepciones_fechas || ''),
@@ -322,7 +345,9 @@
       // Diferencia entre el reloj del servidor y el de este teléfono (ms)
       desfaseMs: (guardado && Number(guardado.desfaseMs)) || 0,
       // ¿El Apps Script ya guarda calendarios privados? (undefined hasta la primera sincronización)
-      servidorV5: guardado ? guardado.servidorV5 : undefined
+      servidorV5: guardado ? guardado.servidorV5 : undefined,
+      // ¿Ya guarda montos y varios horarios por propuesta?
+      servidorV6: guardado ? guardado.servidorV6 : undefined
     };
 
     // Migración: quien ya sincronizaba con la versión anterior tiene datos de esa hoja
@@ -351,6 +376,7 @@
       sabeArrastrar: false,      // ya se explicó cómo mover un evento con el dedo
       calsPlegados: true,        // calendarios sin eventos del mes, plegados
       frasesPrivadas: {},        // calId -> frase de los calendarios privados propios (solo este teléfono)
+      cambiosVistos: '',         // hasta cuándo se han visto los cambios de la pareja
       avisosScriptable: false,   // los avisos los pone el widget de Scriptable, no la app
       avisosLocales: false
     }, prefs || {});
@@ -383,14 +409,15 @@
         conn: S.conn,
         calendarios: S.calendarios,
         eventos: S.eventos,
-        cambiosRecientes: S.cambiosRecientes.slice(0, 40),
+        cambiosRecientes: S.cambiosRecientes.slice(0, 80),
         cola: S.cola,
         ultSync: S.ultSync,
         urlDatos: S.urlDatos,
         cursor: S.cursor,
         ultSyncCompleta: S.ultSyncCompleta,
         desfaseMs: S.desfaseMs,
-        servidorV5: S.servidorV5
+        servidorV5: S.servidorV5,
+        servidorV6: S.servidorV6
       }));
     } catch (_) {}
   }
@@ -609,7 +636,18 @@
         }
       }
 
+      const eraV6 = S.servidorV6;
+      S.servidorV6 = Number(json.esquema) >= 6;
+      // La hoja acaba de aprender a guardar montos: suben los que se escribieron antes
+      const porSubir = S.servidorV6 && eraV6 === false
+        ? S.eventos.filter(e => !e.borrado && (e.monto || e.horarios) && !esPrivadoMio(e.calendario_id) &&
+            !(json.eventos || []).some(r => r && r.id === e.id && (r.monto || r.horarios))).map(e => ({ id: e.id, monto: e.monto || '', horarios: e.horarios || '' }))
+        : [];
       fusionarDesdeServidor(json);
+      porSubir.forEach(x => {
+        const ev = S.eventos.find(e => e.id === x.id);
+        if (ev && !ev.borrado) guardarEvento(x, false);
+      });
       if (json.cursor) S.cursor = String(json.cursor);
       if (!json.parcial) S.ultSyncCompleta = Date.now();
       S.urlDatos = urlEnvio;
@@ -672,6 +710,8 @@
         propuesta_para: '',
         llegada: '',
         comentarios: '',
+        monto: '',
+        horarios: '',
         completado: false,
         completados_fechas: '',
         excepciones_fechas: '',
@@ -939,10 +979,29 @@
     return true;
   }
 
-  /** Responde una propuesta de la pareja: 'aceptada' o 'rechazada'. */
-  function responderPropuesta(eventoId, estado) {
+  /**
+   * Responde una propuesta de la pareja: 'aceptada' o 'rechazada'.
+   * `horario` es el elegido cuando trae varios: 0 es el del evento; 1 y 2, los de `horarios`.
+   */
+  function responderPropuesta(eventoId, estado, horario) {
+    const D = AG.dates;
     const ev = S.eventos.find(e => e.id === eventoId);
     if (!ev) return null;
+    const elegido = estado === 'aceptada' && horario > 0 ? leerHorarios(ev.horarios)[horario - 1] : null;
+    if (elegido) {
+      const dias = D.diferenciaDias(ev.inicio_fecha, ev.fin_fecha || ev.inicio_fecha);
+      if (ev.todo_el_dia || !elegido.hora) {
+        ev.fin_fecha = D.sumarDias(elegido.fecha, Math.max(0, dias));
+      } else {
+        const largo = Math.max(0, dias * 1440 + D.hmAMinutos(ev.fin_hora) - D.hmAMinutos(ev.inicio_hora));
+        const fin = D.hmAMinutos(elegido.hora) + largo;
+        ev.fin_fecha = D.sumarDias(elegido.fecha, Math.floor(fin / 1440));
+        ev.fin_hora = D.minutosAHm(fin % 1440);
+        ev.inicio_hora = elegido.hora;
+      }
+      ev.inicio_fecha = elegido.fecha;
+    }
+    ev.horarios = '';
     ev.propuesta = normalizarEstadoPropuesta(estado);
     ev.actualizado_por = P.perfil || 'Pareja';
     ev.actualizado_en = ahoraIso();
@@ -1290,6 +1349,8 @@
     fijarLlegada,
     agregarComentario,
     leerComentarios,
+    leerHorarios,
+    normalizarMonto,
     agregarOEditarCalendario,
     eliminarCalendario,
     contarEventosCalendario,

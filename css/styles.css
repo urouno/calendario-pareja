@@ -2791,3 +2791,93 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
 .pasos p { margin: 4px 0 0; font-size: 14px; line-height: 1.45; color: var(--text-soft); }
 .pasos .btn-block { margin-top: 10px; text-decoration: none; }
 .pasos .btn-block:disabled { opacity: 0.5; }
+
+/* ---------- Coordinarse: horarios, huecos, cambios y resumen ---------- */
+.inbox-badge.solo-punto { min-width: 10px; width: 10px; height: 10px; padding: 0; top: 2px; right: 2px; }
+.opciones { border: 1px solid var(--hairline); border-radius: var(--r-md); overflow: hidden; background: var(--surface-low); }
+.opcion {
+  width: 100%;
+  min-height: 56px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 9px 14px;
+  text-align: left;
+  border-bottom: 1px solid var(--hairline-soft);
+}
+.opcion:last-child { border-bottom: 0; }
+.opcion[aria-checked="true"] { background: var(--surface-high); }
+.opcion .check-circle { --cal: var(--text); }
+.opcion-txt { min-width: 0; display: flex; flex-direction: column; gap: 1px; font-size: 14.5px; color: var(--text-soft); }
+.opcion-txt b { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 8px; font-size: 15.5px; font-weight: 600; color: var(--text); }
+.opcion-txt em { font-style: normal; font-size: 12px; font-weight: 600; color: var(--ok); }
+.opcion-txt small { font-size: 13px; color: var(--muted); }
+.opcion-txt small.ok { color: var(--ok); }
+.opcion-txt small.warn, .otros-nota.warn { color: var(--warn); }
+.chips { display: flex; flex-wrap: wrap; gap: 8px; }
+.btn-block:disabled { opacity: 0.5; }
+.otros-nota { margin: 0; padding: 0 14px 12px; font-size: 13px; line-height: 1.4; color: var(--muted); }
+.otro-horario { flex-wrap: wrap; }
+.otro-horario .otros-nota { width: 100%; padding: 0; }
+.otro-agregar { width: 100%; min-height: 48px; padding: 0 14px; text-align: left; font-size: 15px; font-weight: 500; color: var(--text); }
+.monto-campo { display: flex; align-items: center; gap: 4px; font-size: 16px; }
+.monto-campo .inline-input { width: 120px; text-align: right; }
+.inbox-sec { display: flex; flex-direction: column; gap: 10px; }
+.inbox-sec .section-caption { margin-bottom: 0; }
+.cambio {
+  width: 100%;
+  min-height: 56px;
+  display: grid;
+  grid-template-columns: 28px minmax(0, 1fr) auto;
+  gap: 12px;
+  align-items: start;
+  padding: 11px 14px;
+  text-align: left;
+  border-bottom: 1px solid var(--hairline-soft);
+}
+.cambio:last-child { border-bottom: 0; }
+.cambio-txt { display: flex; flex-direction: column; gap: 2px; font-size: 14px; line-height: 1.35; color: var(--text-soft); overflow-wrap: anywhere; }
+.cambio-txt b { font-size: 15px; font-weight: 600; color: var(--text); }
+.cambio-det { font-size: 13px; color: var(--muted); }
+.cambio-hora { display: flex; align-items: center; gap: 6px; font-size: 12.5px; line-height: 1.6; color: var(--muted); white-space: nowrap; }
+.cambio-nuevo { width: 8px; height: 8px; border-radius: 50%; background: var(--text); }
+.semana-resumen {
+  width: calc(100% - 32px);
+  min-height: 56px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin: 10px 16px 8px;
+  padding: 9px 14px;
+  border-radius: var(--r-md);
+  background: var(--surface-low);
+  text-align: left;
+}
+.semana-resumen b { display: block; font-size: 15px; font-weight: 600; }
+.semana-resumen small { font-size: 13px; color: var(--muted); }
+.semana-resumen svg { width: 18px; height: 18px; flex-shrink: 0; color: var(--muted); }
+.res-cab { display: flex; justify-content: space-between; gap: 12px; margin-right: 4px; }
+.res-vacio { margin: 0 4px; font-size: 14px; color: var(--muted); }
+.res-fila {
+  width: 100%;
+  min-height: 48px;
+  display: grid;
+  grid-template-columns: 78px minmax(0, 1fr) auto;
+  gap: 10px;
+  align-items: center;
+  padding: 8px 14px;
+  text-align: left;
+  border-bottom: 1px solid var(--hairline-soft);
+}
+.res-fila:last-child { border-bottom: 0; }
+.res-dia, .res-dato { font-size: 13px; color: var(--muted); }
+.res-tit { font-size: 15px; font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.res-fila.done .res-tit { color: var(--muted); }
+.fin-cifras { display: grid; grid-template-columns: 1fr 1fr auto; gap: 12px; margin-top: 12px; }
+.fin-cifras small { display: block; font-size: 12.5px; color: var(--muted); }
+.fin-cifras b { font-size: 16px; font-weight: 600; }
+.fin-summary-top b { font-size: 20px; }
+.fin-monto { flex-shrink: 0; font-size: 15px; font-weight: 600; }
+.fin-row.done .fin-monto { color: var(--muted); }

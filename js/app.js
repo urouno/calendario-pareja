@@ -64,7 +64,10 @@
     nuevoCalColor: '#F472B6',
     calEdit: null,                     // { id, nombre, color } calendario en edición
     codigoPegado: '',
-    bandejaTab: 'nuevas',              // 'nuevas' | 'enviadas' | 'respondidas'
+    bandejaTab: 'nuevas',              // 'nuevas' | 'propuestas' | 'cambios'
+    cambiosDesde: null,                // los cambios posteriores se marcan como nuevos mientras se ven
+    eleccion: {},                      // id de propuesta -> horario elegido (0, 1 o 2)
+    hueco: { dur: 120, periodo: 'semana', franja: 'todo', elegidos: [] },
     comentarioBorrador: ''
   };
 
@@ -304,7 +307,10 @@
 
   /** Huecos en que los dos están libres entre `desde` y `hasta` (minutos) de al menos `minDur`. */
   function huecosLibres(fecha, desde, hasta, minDur, excluirId) {
-    const occ = ocupacionDia(fecha, excluirId);
+    return huecosEn(ocupacionDia(fecha, excluirId), desde, hasta, minDur);
+  }
+
+  function huecosEn(occ, desde, hasta, minDur) {
     const todos = occ.Arturo.concat(occ.Mariana).sort((a, b) => a[0] - b[0]);
     const res = [];
     let cursor = desde;
@@ -414,6 +420,211 @@
     return val;
   }
 
+  /* --- Buscar hueco: los mejores ratos en que los dos pueden --- */
+  const FRANJAS = {
+    todo: ['Cualquier hora', 8 * 60, 23 * 60],
+    manana: ['Mañana', 8 * 60, 12 * 60],
+    tarde: ['Tarde', 12 * 60, 19 * 60],
+    noche: ['Noche', 19 * 60, 23 * 60]
+  };
+
+  /** [desde, hasta] de cada periodo; nunca empieza antes de hoy. */
+  function rangoPeriodo(periodo) {
+    const hoy = D.hoyYmd();
+    const lunes = D.inicioSemanaLunes(hoy);
+    if (periodo === 'proxima') return [D.sumarDias(lunes, 7), D.sumarDias(lunes, 13)];
+    if (periodo === 'finde') {
+      const sabado = D.sumarDias(lunes, hoy > D.sumarDias(lunes, 5) ? 12 : 5);
+      return [sabado, D.sumarDias(sabado, 1)];
+    }
+    return [hoy, periodo === 'mes' ? D.sumarDias(hoy, 29) : D.sumarDias(lunes, 6)];
+  }
+
+  /**
+   * Hasta 6 horarios de `dur` minutos en que los dos están libres, del mejor al peor.
+   * Pesa más lo cercano, con aire entre un plan y otro, y la tarde-noche o el fin de semana.
+   */
+  function buscarHuecos(desde, hasta, franja, dur) {
+    const hoy = D.hoyYmd();
+    const lista = [];
+    for (let f = desde; f <= hasta; f = D.sumarDias(f, 1)) {
+      const occ = ocupacionDia(f);
+      const todos = occ.Arturo.concat(occ.Mariana);
+      const ini = f === hoy ? Math.max(franja[1], Math.ceil((D.ahoraMinutos() + 30) / 30) * 30) : franja[1];
+      const deTodoElDia = expandirVista(null, f, f).filter(it => it.todoElDia && it.tipo !== 'recordatorio' && cuentaComoPlan(it));
+      const finde = D.indiceLunes(f) >= 5;
+      const delDia = huecosEn(occ, ini, franja[2], dur).map(([a, b]) => {
+        const pegadoAntes = todos.some(x => x[1] === a);
+        const pegadoDespues = todos.some(x => x[0] === b);
+        let m = Math.ceil(a / 30) * 30;
+        if (m + dur > b) m = a;
+        if (pegadoAntes && m - a < 30 && m + 30 + dur <= b) m += 30;
+        // En un hueco largo entre semana conviene después del trabajo
+        if (franja === FRANJAS.todo && m < 19 * 60 && 19 * 60 + dur <= b) m = finde ? Math.max(m, Math.min(12 * 60, b - dur)) : 19 * 60;
+        const puntos = 100 - D.diferenciaDias(hoy, f) * 1.5 -
+          (pegadoAntes && m - a < 30 ? 12 : 0) - (pegadoDespues && b - m - dur < 30 ? 8 : 0) -
+          (deTodoElDia.length ? 30 : 0) + (finde || m >= 18 * 60 ? 10 : 0);
+        return { fecha: f, min: m, dur, libreDesde: a, libreHasta: b, puntos, notas: deTodoElDia.map(it => it.titulo) };
+      });
+      lista.push(...delDia.sort((x, y) => y.puntos - x.puntos).slice(0, 2));
+    }
+    return lista.sort((x, y) => y.puntos - x.puntos).slice(0, 6);
+  }
+
+  /* --- Pagos --- */
+  function textoMonto(n) {
+    const v = Number(n) || 0;
+    return `$${v.toLocaleString('es-MX', { minimumFractionDigits: v % 1 ? 2 : 0, maximumFractionDigits: 2 })}`;
+  }
+
+  /** Cortes y pagos que empiezan en [desde, hasta], una vez cada uno. */
+  function pagosEnRango(desde, hasta) {
+    const vistos = new Set();
+    return expandirVista(null, desde, hasta).filter(it => {
+      const k = `${it.eventoId}::${it.fechaOcurrencia}`;
+      if (it.calendarioId !== 'finanzas' || vistos.has(k)) return false;
+      vistos.add(k);
+      return true;
+    });
+  }
+
+  function totalesPagos(items) {
+    const suma = lista => lista.reduce((s, it) => s + (Number(it.origen.monto) || 0), 0);
+    const total = suma(items);
+    const pagado = suma(items.filter(it => it.completado));
+    return {
+      total,
+      pagado,
+      pendiente: Math.max(0, Math.round((total - pagado) * 100) / 100),
+      sinMonto: items.filter(it => !Number(it.origen.monto)).length,
+      pct: total ? Math.round((pagado / total) * 100) : items.length ? Math.round((items.filter(it => it.completado).length / items.length) * 100) : 0
+    };
+  }
+
+  /* --- Cambios que hizo la pareja --- */
+  const textoInicio = v => {
+    const [fecha, hora] = String(v || '').split(' ');
+    return /^\d{4}-\d\d-\d\d$/.test(fecha) ? `${fechaCorta(fecha)}${hora ? `, ${D.textoHora(hora)}` : ''}` : 'sin fecha';
+  };
+  const TEXTO_LLEGADA = { recoge_arturo: 'Arturo pasa por Mariana', recoge_mariana: 'Mariana pasa por Arturo', alla: 'Nos vemos allá' };
+
+  /** Un renglón por cada dato que cambió: «Hora: 7 pm → 8 pm». */
+  function renglonesCambio(lista) {
+    const movioInicio = lista.some(x => x.c === 'inicio');
+    const flecha = (a, d) => !a ? d : !d ? `se quitó (${a})` : `${a} → ${d}`;
+    return lista.map(({ c, a, d }) => {
+      if (c === 'titulo') return `Nombre: ${flecha(a, d)}`;
+      if (c === 'inicio') {
+        const [fa, ha] = a.split(' ');
+        const [fd, hd] = d.split(' ');
+        return fa === fd && ha && hd ? `Hora: ${flecha(D.textoHora(ha), D.textoHora(hd))}` : `Fecha: ${flecha(textoInicio(a), textoInicio(d))}`;
+      }
+      if (c === 'fin') return movioInicio ? '' : `Termina: ${flecha(textoInicio(a), textoInicio(d))}`;
+      if (c === 'ubicacion') return `Lugar: ${flecha(a, d)}`;
+      if (c === 'monto') return `Monto: ${flecha(a && textoMonto(a), d && textoMonto(d))}`;
+      if (c === 'calendario_id') return `Calendario: ${flecha(obtenerCalendario(a).nombre, obtenerCalendario(d).nombre)}`;
+      if (c === 'repeticion') return `Repetición: ${flecha(D.textoRepeticion(a || 'nunca'), D.textoRepeticion(d || 'nunca'))}`;
+      if (c === 'llegada') return `¿Llegamos juntos?: ${TEXTO_LLEGADA[d] || 'sin elegir'}`;
+      if (c === 'notas') return 'Cambió las notas';
+      if (c === 'avisos') return 'Cambió los avisos';
+      return '';
+    }).filter(Boolean);
+  }
+
+  /** Qué hizo, en palabras. Null si no hay nada que contar. */
+  function describirCambio(ch) {
+    let det = {};
+    try { det = JSON.parse(ch.detalle_json || '{}') || {}; } catch (_) {}
+    const detalle = Array.isArray(det.cambios) ? renglonesCambio(det.cambios) : [];
+    const delta = Array.isArray(det.deltas) ? det.deltas[det.deltas.length - 1] || {} : {};
+    const cuando = det.inicio ? textoInicio(det.inicio) : '';
+    if (det.hoja === 'Calendarios') return { accion: ch.accion === 'eliminar' ? 'Eliminó este calendario' : 'Cambió este calendario', detalle: [] };
+    switch (ch.accion) {
+      case 'crear': return { accion: det.propuesta === 'pendiente' ? 'Te lo propuso' : 'Lo agregó', detalle: [cuando].filter(Boolean) };
+      case 'importar': return { accion: 'Subió eventos', detalle: [] };
+      case 'eliminar': return { accion: 'Lo eliminó', detalle: [cuando && `Era ${cuando}`].filter(Boolean) };
+      case 'restaurar': return { accion: 'Lo recuperó', detalle: [] };
+      case 'completar': return { accion: delta.marcar === false ? 'Lo marcó como pendiente' : 'Lo marcó como hecho', detalle: delta.fecha ? [fechaCorta(delta.fecha)] : [] };
+      case 'omitir_fecha': return { accion: 'Quitó una fecha', detalle: delta.fecha ? [fechaCorta(delta.fecha)] : [] };
+      case 'aceptar': return { accion: 'Aceptó la propuesta', detalle: [cuando].filter(Boolean) };
+      case 'rechazar': return { accion: 'Rechazó la propuesta', detalle: [] };
+      case 'comentar': return { accion: 'Escribió una nota', detalle: [] };
+      default:
+        // Se volvió a guardar igual: no hay nada que contar
+        if (Array.isArray(det.cambios) && !detalle.length) return null;
+        return { accion: det.propuesta === 'pendiente' && detalle.some(x => x.startsWith('Fecha') || x.startsWith('Hora')) ? 'Propuso otro horario' : 'Lo cambió', detalle };
+    }
+  }
+
+  function cambiosDePareja() {
+    const pareja = perfilPareja();
+    return Store.cambiosVisibles()
+      .filter(ch => ch.autor === pareja)
+      .map(ch => ({ ch, texto: describirCambio(ch) }))
+      .filter(x => x.texto);
+  }
+
+  function cambiosSinVer() {
+    const visto = Store.P.cambiosVistos;
+    return visto ? cambiosDePareja().filter(x => String(x.ch.fecha_hora) > visto).length : 0;
+  }
+
+  /** «hace 5 min», «hoy, 5 pm», «ayer, 5 pm» o «vie 11 dic, 5 pm». */
+  function textoHace(iso) {
+    const t = new Date(iso);
+    if (isNaN(t)) return '';
+    const min = Math.floor((Date.now() - t.getTime()) / 60000);
+    if (min < 1) return 'ahora';
+    if (min < 60) return `hace ${min} min`;
+    const fecha = D.formatYmd(t);
+    const n = D.diferenciaDias(fecha, D.hoyYmd());
+    return `${n === 0 ? 'hoy' : n === 1 ? 'ayer' : fechaCorta(fecha)}, ${D.textoHora(t.getHours() * 60 + t.getMinutes())}`;
+  }
+
+  /* --- Propuestas con varios horarios --- */
+  /** Los horarios de una propuesta; el primero es el del evento. */
+  function opcionesPropuesta(e) {
+    const dur = e.todo_el_dia ? 0 : duracionMin(e);
+    return [{ fecha: e.inicio_fecha, hora: e.inicio_hora }].concat(e.propuesta === 'pendiente' ? Store.leerHorarios(e.horarios) : [])
+      .map(o => {
+        const ini = e.todo_el_dia ? 0 : D.hmAMinutos(o.hora || e.inicio_hora);
+        return { fecha: o.fecha, todoElDia: !!e.todo_el_dia, ini, fin: ini + dur };
+      });
+  }
+
+  const textoOpcion = o => o.todoElDia ? 'Todo el día' : `${D.textoHora(o.ini)} – ${D.textoHora(o.fin % 1440)}`;
+
+  /** El horario elegido; sin elegir, el primero que tengo libre. */
+  function eleccionDe(e) {
+    const ops = opcionesPropuesta(e);
+    const i = UI.eleccion[e.id];
+    if (i != null && i < ops.length) return i;
+    const libre = ops.findIndex(o => o.todoElDia || !empalmesDe(o.fecha, o.ini, o.fin, [perfilYo()], e.id).length);
+    return Math.max(0, libre);
+  }
+
+  /** Lista para elegir uno de los horarios, o solo para leerlos. */
+  function htmlOpcionesPropuesta(e, elegir) {
+    const ops = opcionesPropuesta(e);
+    if (ops.length < 2) return '';
+    const actual = eleccionDe(e);
+    const contenido = (o, i) => {
+      const choques = elegir && !o.todoElDia ? empalmesDe(o.fecha, o.ini, o.fin, [perfilYo()], e.id) : [];
+      return `
+        <span class="opcion-txt"><b>${esc(mayuscula(textoFechaForm(o.fecha)))}</b><span class="tabular">${textoOpcion(o)}</span>
+          ${elegir && !o.todoElDia ? `<small class="${choques.length ? 'warn' : 'ok'}">${choques.length ? `Tienes ${esc(textoEmpalmes(choques))}` : 'Lo tienes libre'}</small>` : ''}</span>
+        ${elegir ? `<span class="check-circle ${i === actual ? 'checked' : ''}">${i === actual ? ICONOS.check : ''}</span>` : ''}`;
+    };
+    return `
+      <div class="opciones" ${elegir ? 'role="radiogroup" aria-label="Elige un horario"' : ''}>
+        ${ops.map((o, i) => elegir
+          ? `<button type="button" class="opcion" role="radio" aria-checked="${i === actual}" data-action="proposal-pick" data-event-id="${esc(e.id)}" data-i="${i}">${contenido(o, i)}</button>`
+          : `<div class="opcion">${contenido(o, i)}</div>`).join('')}
+      </div>`;
+  }
+
+  const mayuscula = s => s.charAt(0).toUpperCase() + s.slice(1);
+
   function propuestasActivas() {
     return Store.eventosVisibles().filter(e => !e.borrado && e.propuesta && e.propuesta_para);
   }
@@ -521,6 +732,8 @@
         })).join('')}
       </div>
       <div role="group" aria-label="Más">
+        ${htmlOpcionMenu({ rol: 'menuitem', accion: 'open-resumen', texto: 'Resumen de la semana' })}
+        ${htmlOpcionMenu({ rol: 'menuitem', accion: 'open-hueco', texto: 'Buscar hueco' })}
         ${Store.esPrivadoDeOtro('finanzas') ? '' : htmlOpcionMenu({ rol: 'menuitem', accion: 'open-finanzas', texto: 'Pagos del mes' })}
         ${htmlOpcionMenu({ rol: 'menuitem', accion: 'open-calendars', texto: 'Calendarios y sincronización', nota: avisoSync ? 'No se pudo sincronizar' : hayCalendariosOcultos() ? 'Hay calendarios ocultos' : '' })}
       </div>`;
@@ -655,12 +868,15 @@
     const centro = document.getElementById('dock-center');
     const badge = document.getElementById('inbox-badge');
     const pendientes = propuestasParaMi().length;
+    const sinVer = pendientes ? 0 : cambiosSinVer();
     if (badge) {
-      badge.hidden = !pendientes;
+      // Número: propuestas por responder. Punto: solo hay cambios nuevos que ver
+      badge.hidden = !pendientes && !sinVer;
+      badge.classList.toggle('solo-punto', !pendientes);
       badge.textContent = pendientes ? String(pendientes) : '';
     }
     const btnInbox = document.getElementById('btn-floating-inbox');
-    if (btnInbox) btnInbox.setAttribute('aria-label', pendientes ? `Bandeja: ${pendientes} ${pendientes === 1 ? 'propuesta' : 'propuestas'}` : 'Bandeja de propuestas');
+    if (btnInbox) btnInbox.setAttribute('aria-label', pendientes ? `Bandeja: ${pendientes} ${pendientes === 1 ? 'propuesta' : 'propuestas'}` : sinVer ? 'Bandeja: hay cambios nuevos' : 'Bandeja');
     if (!centro) return;
     const prox = proximoJuntos();
     const htmlCentro = prox ? `
@@ -888,7 +1104,16 @@
           </div>
         </section>`;
     }
-    return `${hayPlanes ? '' : htmlInvitaPrimerEvento()}<div class="week-rows">${filas}</div>`;
+    const r = datosResumen(lunes);
+    const datos = [
+      contar(r.planes.length, 'plan juntos', 'planes juntos'),
+      r.pagos.length ? contar(r.pagos.length, 'pago', 'pagos') : ''
+    ].filter(Boolean).join(' · ');
+    return `${hayPlanes ? '' : htmlInvitaPrimerEvento()}
+      <button type="button" class="semana-resumen" data-action="open-resumen" data-date="${lunes}">
+        <span><b>Resumen de la semana</b><small>${datos}</small></span>${ICONOS.chevRight}
+      </button>
+      <div class="week-rows">${filas}</div>`;
   }
 
   function htmlEventoSemana(it) {
@@ -1816,6 +2041,10 @@
       pintarSheetImportar(header, body);
     } else if (sh.tipo === 'exportar') {
       pintarSheetExportar(header, body);
+    } else if (sh.tipo === 'resumen') {
+      pintarSheetResumen(header, body);
+    } else if (sh.tipo === 'hueco') {
+      pintarSheetHueco(header, body);
     } else if (sh.tipo === 'widget') {
       pintarSheetWidget(header, body);
     }
@@ -1848,6 +2077,8 @@
       avisos: '15',
       notas: '',
       para: opts.tipo === 'recordatorio' ? '' : 'juntos',
+      monto: '',
+      horarios: [],                    // otros horarios de la propuesta: { fecha, hora }
       enviarPropuesta: false,
       reproponer: false,
       horaElegida: opts.hora != null || opts.min != null, // se tocó una hora: escribir solo la fecha no la quita
@@ -1897,6 +2128,8 @@
       avisos: String(ev.avisos ?? '15'),
       notas: ev.notas || '',
       para: paraDesdeCalendario(ev.calendario_id),
+      monto: ev.monto || '',
+      horarios: [],
       enviarPropuesta: false,
       reproponer: false,
       avisoElegido: true
@@ -1929,11 +2162,23 @@
       calendario_id: f.calendario_id,
       avisos: f.avisos,
       notas: f.notas.trim(),
+      monto: Store.normalizarMonto(f.monto),
       ...(f.enviarPropuesta && (f.para === 'pareja' || f.para === 'juntos')
-        ? { propuesta: 'pendiente', propuesta_para: perfilPareja() }
-        : (f.esNuevo ? { propuesta: '', propuesta_para: '' } : {}))
+        ? { propuesta: 'pendiente', propuesta_para: perfilPareja(), horarios: textoHorarios(f) }
+        : (f.esNuevo ? { propuesta: '', propuesta_para: '', horarios: '' } : {}))
     };
   }
+
+  /** Los otros horarios como se guardan, sin repetir el principal. */
+  function textoHorarios(f) {
+    if (!admiteHorarios(f)) return '';
+    const clave = o => (f.todo_el_dia ? o.fecha : `${o.fecha} ${o.hora}`);
+    const principal = clave({ fecha: f.inicio_fecha, hora: f.inicio_hora });
+    return Array.from(new Set(f.horarios.map(clave))).filter(x => x !== principal).join('|');
+  }
+
+  /** Varios horarios solo en planes que no se repiten y con una hoja que ya los guarda. */
+  const admiteHorarios = f => f.repeticion === 'nunca' && !(Store.S.conn.url && Store.S.servidorV6 === false);
 
   /** 'yo' | 'pareja' | 'juntos' | '' según el calendario elegido. */
   function paraDesdeCalendario(calId) {
@@ -2122,6 +2367,7 @@
     poner('form-para', htmlParaQuien(f));
     poner('form-cuando', htmlCuando(f));
     poner('form-disponibilidad', htmlDisponibilidadFormulario(f));
+    poner('form-monto', htmlMonto(f));
     poner('form-propuesta', htmlEnviarPropuesta(f));
     poner('form-repetir', htmlRepetir(f));
     poner('form-avisos', htmlAvisos(f));
@@ -2207,7 +2453,7 @@
   }
 
   function htmlParaQuien(f) {
-    if (f.tipo === 'recordatorio') return '';
+    if (f.tipo === 'recordatorio' || f.calendario_id === 'finanzas') return '';
     return `
         <section>
           <p class="section-caption">¿Para quién?</p>
@@ -2415,7 +2661,63 @@
               <span class="ios-switch-knob"></span>
             </button>
           </div>
+          ${f.enviarPropuesta ? htmlOtrosHorarios(f) : ''}
         </div>`;
+  }
+
+  /** Hasta 2 horarios más para que la otra persona elija. */
+  function htmlOtrosHorarios(f) {
+    if (f.repeticion !== 'nunca') return '';
+    if (!admiteHorarios(f)) {
+      return '<p class="otros-nota">Para mandar hasta 3 horarios, primero actualiza el Apps Script de la hoja.</p>';
+    }
+    const dur = f.todo_el_dia ? 0 : duracionMin(f);
+    return `
+      ${f.horarios.map((o, i) => {
+        const ini = D.hmAMinutos(o.hora);
+        const choques = f.todo_el_dia ? [] : empalmesDe(o.fecha, ini, ini + dur, PERSONAS, f.id);
+        return `
+          <div class="card-row otro-horario">
+            <span class="card-row-label">Opción ${i + 2}</span>
+            <div class="dt-chips tabular">
+              <label class="dt-chip"><span>${esc(D.formatearFechaCortaChip(o.fecha))}</span><input type="date" id="form-alt-fecha-${i}" value="${esc(o.fecha)}" min="${D.hoyYmd()}" aria-label="Fecha de la opción ${i + 2}"></label>
+              ${f.todo_el_dia ? '' : `<label class="dt-chip accent"><span>${D.textoHora(o.hora)}</span><input type="time" id="form-alt-hora-${i}" value="${esc(o.hora)}" step="300" aria-label="Hora de la opción ${i + 2}"></label>`}
+              <button type="button" class="pill-btn round" data-action="form-quitar-horario" data-i="${i}" aria-label="Quitar la opción ${i + 2}">${ICONOS.close}</button>
+            </div>
+            ${choques.length ? `<p class="otros-nota warn">Se empalma con ${esc(textoEmpalmes(choques))}</p>` : ''}
+          </div>`;
+      }).join('')}
+      ${f.horarios.length < 2 ? `<button type="button" class="otro-agregar" data-action="form-otro-horario">+ Agregar otro horario</button>` : ''}`;
+  }
+
+  /** El siguiente día en que los dos pueden a la misma hora. */
+  function sugerirOtroHorario(f) {
+    const usadas = [f.inicio_fecha].concat(f.horarios.map(o => o.fecha));
+    const hoy = D.hoyYmd();
+    const ultima = usadas.slice().sort().pop();
+    const desde = ultima < hoy ? hoy : ultima;
+    const ini = D.hmAMinutos(f.inicio_hora);
+    for (let i = 1; i <= 21; i++) {
+      const fecha = D.sumarDias(desde, i);
+      const ocupado = f.todo_el_dia
+        ? expandirVista(null, fecha, fecha).some(cuentaComoPlan)
+        : empalmesDe(fecha, ini, ini + duracionMin(f), PERSONAS, f.id).length;
+      if (!ocupado) return { fecha, hora: f.inicio_hora };
+    }
+    return { fecha: D.sumarDias(desde, 1), hora: f.inicio_hora };
+  }
+
+  function htmlMonto(f) {
+    if (f.calendario_id !== 'finanzas' && !f.monto) return '';
+    const espera = Store.S.conn.url && Store.S.servidorV6 === false && !Store.esPrivadoMio(f.calendario_id);
+    return `
+      <div class="card-group">
+        <label class="card-row">
+          <span class="card-row-label">Monto</span>
+          <span class="monto-campo tabular"><span aria-hidden="true">$</span><input type="text" inputmode="decimal" class="inline-input" id="form-monto-input" placeholder="Opcional" value="${esc(f.monto)}" maxlength="14" autocomplete="off"></span>
+        </label>
+        ${espera ? '<p class="otros-nota">Se guarda en este iPhone. Subirá a la hoja cuando actualices Apps Script.</p>' : ''}
+      </div>`;
   }
 
   function resumenExtrasForm(f) {
@@ -2462,7 +2764,7 @@
       <div>
         <label class="section-caption" for="form-titulo-input" style="display:block">${f.esNuevo && !f.duplicado ? 'Título, fecha y hora' : 'Título'}</label>
         <div class="card-group">
-          <input type="text" class="title-input" id="form-titulo-input" placeholder="${!f.esNuevo ? '' : esRec ? 'Ej. Pagar luz el 20' : 'Ej. Cena viernes 8 pm'}" value="${esc(f.titulo)}" maxlength="140" autocomplete="off" enterkeyhint="done">
+          <input type="text" class="title-input" id="form-titulo-input" placeholder="${!f.esNuevo ? '' : esRec || f.calendario_id === 'finanzas' ? 'Ej. Pagar luz el 20' : 'Ej. Cena viernes 8 pm'}" value="${esc(f.titulo)}" maxlength="140" autocomplete="off" enterkeyhint="done">
         </div>
         <div id="form-leido" aria-live="polite">${htmlEntendido(f)}</div>
       </div>
@@ -2470,6 +2772,8 @@
       <div id="form-para">${htmlParaQuien(f)}</div>
 
       <div id="form-cuando">${htmlCuando(f)}</div>
+
+      <div id="form-monto">${htmlMonto(f)}</div>
 
       <div id="form-disponibilidad">${htmlDisponibilidadFormulario(f)}</div>
 
@@ -2520,7 +2824,7 @@
           </div>
 
           <div class="card-group">
-            <textarea class="notes-textarea" id="form-notas" placeholder="Notas, monto de pago o detalles adicionales…">${esc(f.notas)}</textarea>
+            <textarea class="notes-textarea" id="form-notas" placeholder="Notas o detalles adicionales…">${esc(f.notas)}</textarea>
           </div>
         </div>
       </details>
@@ -2574,6 +2878,8 @@
     if (u) UI.form.ubicacion = u.value;
     if (inv) UI.form.invitados = inv.value;
     if (n) UI.form.notas = n.value;
+    const m = document.getElementById('form-monto-input');
+    if (m) UI.form.monto = m.value;
     if (cal) UI.form.calendario_id = cal.value;
   }
 
@@ -2599,6 +2905,13 @@
         mostrarToast('La hora de fin es anterior al inicio. Cambia la hora o la fecha de fin.');
         return;
       }
+    }
+
+    if (String(f.monto || '').trim() && !Store.normalizarMonto(f.monto)) {
+      mostrarToast('Escribe el monto con números, por ejemplo 850.50');
+      const m = document.getElementById('form-monto-input');
+      if (m) m.focus();
+      return;
     }
 
     // Si el calendario estaba oculto, mostrarlo para que el usuario vea lo que acaba de crear
@@ -2712,6 +3025,12 @@
       ${!esAuto && !esPrivado ? htmlBloqueComentarios(inst) : ''}
 
       <div class="card-group">
+        ${Number(inst.origen && inst.origen.monto) ? `
+          <div class="card-row">
+            <span class="card-row-label">${ICONOS.card}<span>Monto</span></span>
+            <b class="tabular">${textoMonto(inst.origen.monto)}</b>
+          </div>
+        ` : ''}
         ${inst.ubicacion ? `
           <div class="card-row">
             <span class="card-row-label">${esVideo ? ICONOS.video : ICONOS.pin}<span>${esc(inst.ubicacion)}</span></span>
@@ -2779,7 +3098,7 @@
       return `
         <div class="proposal-card" style="--cal:${colorJuntos()}">
           <p class="proposal-from">${htmlAvatar(autor === 'Mariana' || autor === 'Arturo' ? autor : perfilPareja(), 26)}<span><b>${esc(autor)}</b> te propone este plan</span></p>
-          ${htmlConflictos(inst)}
+          ${htmlOpcionesPropuesta(inst.origen, true) || htmlConflictos(inst)}
           <div class="proposal-actions">
             <button type="button" class="btn-block accept" data-action="proposal-accept" data-event-id="${esc(inst.eventoId)}">Aceptar</button>
             <button type="button" class="btn-block" data-action="proposal-reschedule" data-event-id="${esc(inst.eventoId)}">Otra fecha</button>
@@ -2790,7 +3109,7 @@
     const texto = prop === 'pendiente'
       ? `Esperando la respuesta de ${para}`
       : prop === 'aceptada' ? `${para} aceptó el plan` : `${para} no puede · la propuesta quedó rechazada`;
-    return `<div class="proposal-status ${prop}" style="--cal:${colorJuntos()}">${ICONOS.heart.replace('<svg ', '<svg width="16" height="16" ')}<span>${esc(texto)}</span></div>`;
+    return `<div class="proposal-status ${prop}" style="--cal:${colorJuntos()}">${ICONOS.heart.replace('<svg ', '<svg width="16" height="16" ')}<span>${esc(texto)}</span></div>${prop === 'pendiente' ? htmlOpcionesPropuesta(inst.origen, false) : ''}`;
   }
 
   /** Qué más tengo yo ese día a la misma hora que la propuesta. */
@@ -3449,9 +3768,11 @@
             ${estado ? `<em class="proposal-tag ${e.propuesta}">${esc(estado)}</em>` : ''}</p>
           <button type="button" class="proposal-main" data-action="open-detail" data-event-id="${esc(e.id)}" data-date="${e.inicio_fecha}">
             <span class="proposal-title">${esc(e.titulo)}</span>
-            <span class="proposal-when tabular">${esc(D.formatearFechaLarga(e.inicio_fecha))} · ${esc(horario(e))}</span>
+            <span class="proposal-when tabular">${opcionesPropuesta(e).length > 1
+              ? `${opcionesPropuesta(e).length} horarios${conAcciones ? ': elige uno' : ''}`
+              : `${esc(D.formatearFechaLarga(e.inicio_fecha))} · ${esc(horario(e))}`}</span>
           </button>
-          ${conAcciones && inst ? htmlConflictos(inst) : ''}
+          ${htmlOpcionesPropuesta(e, conAcciones) || (conAcciones && inst ? htmlConflictos(inst) : '')}
           ${conAcciones ? `
             <div class="proposal-actions">
               <button type="button" class="btn-block accept" data-action="proposal-accept" data-event-id="${esc(e.id)}">Aceptar</button>
@@ -3462,9 +3783,21 @@
     };
 
     let contenido = '';
+    const seccion = (titulo, lista) => lista.length
+      ? `<section class="inbox-sec"><p class="section-caption">${titulo}</p>${lista.map(e => tarjeta(e, false)).join('')}</section>` : '';
     if (tab === 'nuevas') contenido = nuevas.map(e => tarjeta(e, true)).join('');
-    else if (tab === 'enviadas') contenido = enviadas.map(e => tarjeta(e, false)).join('');
-    else contenido = respondidas.map(e => tarjeta(e, false)).join('');
+    else if (tab === 'propuestas') contenido = seccion(`Esperando a ${esc(pareja)}`, enviadas) + seccion('Respondidas', respondidas);
+
+    const tabs = sinVer => `
+      <div class="segmented inbox-tabs" role="tablist" aria-label="Bandeja">
+        ${pestaña('nuevas', 'Para ti', nuevas.length)}
+        ${pestaña('propuestas', 'Propuestas', enviadas.length)}
+        ${pestaña('cambios', 'Cambios', sinVer)}
+      </div>`;
+    if (tab === 'cambios') {
+      body.innerHTML = tabs(0) + htmlCambiosPareja();
+      return;
+    }
 
     // Estado vacío útil: próximos días en que los dos están libres
     const hoy = D.hoyYmd();
@@ -3472,7 +3805,7 @@
     const vacio = `
       <div class="inbox-empty">
         <span class="inbox-empty-ico" style="color:${colorJuntos()}">${ICONOS.heart}</span>
-        <p class="inbox-empty-title">${tab === 'nuevas' ? 'Nada pendiente' : tab === 'enviadas' ? 'No has enviado propuestas' : 'Sin respuestas todavía'}</p>
+        <p class="inbox-empty-title">${tab === 'nuevas' ? 'Nada pendiente' : 'Aún no hay propuestas'}</p>
         <p class="inbox-empty-sub">${libres.length ? 'Sus próximos días libres los dos. Toca uno para proponer un plan.' : 'Toca + para proponer un plan.'}</p>
       </div>
       ${libres.length ? `
@@ -3485,13 +3818,171 @@
         </div>` : ''}`;
 
     body.innerHTML = `
-      <div class="segmented inbox-tabs" role="tablist" aria-label="Propuestas">
-        ${pestaña('nuevas', 'Para ti', nuevas.length)}
-        ${pestaña('enviadas', 'Enviadas', enviadas.length)}
-        ${pestaña('respondidas', 'Respondidas', 0)}
-      </div>
+      ${tabs(cambiosSinVer())}
       ${contenido || vacio}
+      <button type="button" class="btn-block" data-action="open-hueco">Buscar hueco para los dos</button>
       <button type="button" class="btn-block primary-white" data-action="propose-on" data-date="${UI.fechaSel >= hoy ? UI.fechaSel : hoy}">Proponer un plan</button>
+    `;
+  }
+
+  /** Lo que hizo la otra persona: qué cambió y cuándo. Al verlo deja de contar como nuevo. */
+  function htmlCambiosPareja() {
+    const pareja = perfilPareja();
+    const lista = cambiosDePareja();
+    if (UI.cambiosDesde == null) UI.cambiosDesde = Store.P.cambiosVistos || '';
+    const ultimo = lista.reduce((m, x) => (String(x.ch.fecha_hora) > m ? String(x.ch.fecha_hora) : m), Store.P.cambiosVistos || '');
+    if (ultimo !== Store.P.cambiosVistos) {
+      Store.P.cambiosVistos = ultimo;
+      Store.guardarPrefs();
+      renderDock();
+    }
+    if (!lista.length) {
+      return `
+        <div class="inbox-empty">
+          <p class="inbox-empty-title">Sin cambios de ${esc(pareja)}</p>
+          <p class="inbox-empty-sub">Aquí verás lo que agregue, mueva o borre.</p>
+        </div>`;
+    }
+    const hoy = D.hoyYmd();
+    return `
+      <div class="card-group">
+        ${lista.slice(0, 40).map(({ ch, texto }) => {
+          const evento = Store.S.eventos.find(e => e.id === String(ch.entidad_id) && !e.borrado);
+          const fecha = evento ? (D.siguienteOcurrencia(evento, D.esSerieEvento(evento) ? hoy : evento.inicio_fecha) || evento.inicio_fecha) : '';
+          const nuevo = UI.cambiosDesde && String(ch.fecha_hora) > UI.cambiosDesde;
+          const dentro = `
+            ${htmlAvatar(pareja, 28)}
+            <span class="cambio-txt">
+              <b>${esc(String(ch.titulo || 'Sin título'))}</b>
+              <span>${esc(texto.accion)}</span>
+              ${texto.detalle.map(x => `<span class="cambio-det">${esc(x)}</span>`).join('')}
+            </span>
+            <small class="cambio-hora tabular">${nuevo ? '<i class="cambio-nuevo" aria-label="Nuevo"></i>' : ''}${esc(textoHace(ch.fecha_hora))}</small>`;
+          return evento
+            ? `<button type="button" class="cambio" data-action="open-detail" data-event-id="${esc(evento.id)}" data-date="${fecha}">${dentro}</button>`
+            : `<div class="cambio">${dentro}</div>`;
+        }).join('')}
+      </div>`;
+  }
+
+  /* --- 6b. Buscar hueco --- */
+  function pintarSheetHueco(header, body) {
+    const h = UI.hueco;
+    const franja = FRANJAS[h.franja];
+    const [desde, hasta] = rangoPeriodo(h.periodo);
+    const lista = h.dur <= franja[2] - franja[1] ? buscarHuecos(desde, hasta, franja, h.dur) : [];
+    const clave = o => `${o.fecha} ${o.min}`;
+    h.elegidos = h.elegidos.filter(k => lista.some(o => clave(o) === k));
+    const mejor = lista.length > 1 ? clave(lista[0]) : '';
+    const n = h.elegidos.length;
+
+    header.innerHTML = `
+      <button type="button" class="sheet-btn-cancel" data-action="close-sheet">Cerrar</button>
+      <h2 class="sheet-header-title" id="sheet-title">Buscar hueco</h2>
+      <span style="min-width:68px"></span>
+    `;
+    const chips = (campo, titulo, ops) => `
+      <section>
+        <p class="section-caption">${titulo}</p>
+        <div class="chips" role="radiogroup" aria-label="${titulo}">
+          ${ops.map(([v, txt]) => `<button type="button" class="guest-pill ${String(h[campo]) === String(v) ? 'active' : ''}" role="radio" aria-checked="${String(h[campo]) === String(v)}" data-action="hueco-set" data-campo="${campo}" data-val="${v}">${txt}</button>`).join('')}
+        </div>
+      </section>`;
+    const porFecha = lista.slice().sort((a, b) => (a.fecha === b.fecha ? a.min - b.min : a.fecha < b.fecha ? -1 : 1));
+    body.innerHTML = `
+      ${chips('dur', 'Duración', [[30, '30 min'], [60, '1 h'], [120, '2 h'], [180, '3 h'], [240, '4 h']])}
+      ${chips('periodo', 'Cuándo', [['semana', 'Esta semana'], ['finde', 'Fin de semana'], ['proxima', 'Próxima semana'], ['mes', '30 días']])}
+      ${chips('franja', 'Horario', Object.keys(FRANJAS).map(k => [k, FRANJAS[k][0]]))}
+
+      <section>
+        <p class="section-caption" aria-live="polite">${lista.length ? 'Los dos libres. Elige hasta 3' : 'Resultados'}</p>
+        ${lista.length ? `
+          <div class="opciones">
+            ${porFecha.map(o => {
+              const k = clave(o);
+              const activo = h.elegidos.includes(k);
+              return `
+                <button type="button" class="opcion" role="checkbox" aria-checked="${activo}" data-action="hueco-elegir" data-k="${k}">
+                  <span class="opcion-txt"><b>${esc(mayuscula(textoFechaForm(o.fecha)))}${k === mejor ? '<em>Mejor opción</em>' : ''}</b><span class="tabular">${D.textoHora(o.min)} – ${D.textoHora((o.min + o.dur) % 1440)}</span>
+                    <small class="${o.notas.length ? 'warn' : ''}">${o.notas.length ? `Ese día: ${esc(o.notas.join(', '))}` : `Libres de ${D.textoHora(o.libreDesde)} a ${D.textoHora(o.libreHasta)}`}</small></span>
+                  <span class="check-circle ${activo ? 'checked' : ''}">${activo ? ICONOS.check : ''}</span>
+                </button>`;
+            }).join('')}
+          </div>` : `<div class="empty-day-box">No hay un hueco así. Prueba con menos tiempo, otro horario u otros días.</div>`}
+      </section>
+      ${hayPlanesCapturados() ? '' : '<p class="ics-sub">La agenda está vacía. Agreguen sus planes para que esto sea confiable.</p>'}
+      <p class="ics-sub">Los calendarios privados de ${esc(perfilPareja())} no se toman en cuenta.</p>
+      <button type="button" class="btn-block primary-white" data-action="hueco-proponer" ${n ? '' : 'disabled'}>${n > 1 ? `Proponer ${n} horarios` : n ? `Proponer a ${esc(perfilPareja())}` : 'Elige un horario'}</button>
+    `;
+  }
+
+  /* --- 6c. Resumen de la semana --- */
+  function datosResumen(lunes) {
+    const hoy = D.hoyYmd();
+    const domingo = D.sumarDias(lunes, 6);
+    const vistos = new Set();
+    const planes = expandirVista(null, lunes, domingo).filter(it => {
+      const k = `${it.eventoId}::${it.fechaOcurrencia}`;
+      if (duenoInstancia(it) !== 'ambos' || it.tipo === 'recordatorio' || vistos.has(k)) return false;
+      vistos.add(k);
+      return true;
+    });
+    const pagos = Store.esPrivadoDeOtro('finanzas') ? [] : pagosEnRango(lunes, domingo);
+    return { hoy, domingo, planes, pagos };
+  }
+
+  /** Ratos de 2 horas o más para los dos: entre semana desde las 5 pm; en fin de semana, todo el día. */
+  function huecosDeSemana(lunes, domingo) {
+    const hoy = D.hoyYmd();
+    const res = [];
+    for (let f = lunes < hoy ? hoy : lunes; f <= domingo; f = D.sumarDias(f, 1)) {
+      const base = D.indiceLunes(f) >= 5 ? 9 * 60 : 17 * 60;
+      const ini = f === hoy ? Math.max(base, Math.ceil(D.ahoraMinutos() / 30) * 30) : base;
+      huecosLibres(f, ini, 23 * 60, 120).forEach(([a, b]) => res.push({ fecha: f, a, b }));
+    }
+    return res;
+  }
+
+  function pintarSheetResumen(header, body) {
+    const lunes = UI.sheet.lunes;
+    const r = datosResumen(lunes);
+    const tot = totalesPagos(r.pagos);
+    const huecos = hayPlanesCapturados() ? huecosDeSemana(lunes, r.domingo) : [];
+    const actual = D.inicioSemanaLunes(r.hoy);
+
+    header.innerHTML = `
+      <button type="button" class="sheet-btn-cancel" data-action="close-sheet">Cerrar</button>
+      <h2 class="sheet-header-title" id="sheet-title">Resumen</h2>
+      <span style="min-width:68px"></span>
+    `;
+    const fila = (it, dato) => `
+      <button type="button" class="res-fila ${it.completado ? 'done' : ''}" data-action="open-detail" data-event-id="${esc(it.eventoId)}" data-date="${it.fecha}">
+        <span class="res-dia">${esc(fechaCorta(it.fecha))}</span>
+        <span class="res-tit">${esc(it.titulo)}</span>
+        <span class="res-dato tabular">${esc(dato)}</span>
+      </button>`;
+    const bloque = (titulo, dato, filas, vacio) => `
+      <section>
+        <p class="section-caption res-cab"><span>${titulo}</span><span class="tabular">${dato}</span></p>
+        ${filas ? `<div class="card-group">${filas}</div>` : `<p class="res-vacio">${vacio}</p>`}
+      </section>`;
+
+    body.innerHTML = `
+      <div class="fin-month-nav">
+        <button type="button" class="nav-step-btn" data-action="step-resumen" data-delta="-7" aria-label="Semana anterior">${ICONOS.chevLeft}</button>
+        <h3>${lunes === actual ? 'Esta semana' : textoRangoDias(lunes, 7)}</h3>
+        <button type="button" class="nav-step-btn" data-action="step-resumen" data-delta="7" aria-label="Semana siguiente">${ICONOS.chevRight}</button>
+      </div>
+      ${bloque('Planes juntos', r.planes.length || '', r.planes.map(it => fila(it, esPropuestaPendiente(it) ? 'Por confirmar' : it.todoElDia ? 'Todo el día' : D.textoHora(it.iniMinDia))).join(''), 'Ninguno esta semana.')}
+      ${Store.esPrivadoDeOtro('finanzas') ? '' : bloque('Pagos', tot.pendiente ? `${textoMonto(tot.pendiente)} por pagar` : r.pagos.length ? `${r.pagos.filter(p => p.completado).length} de ${r.pagos.length} listos` : '',
+        r.pagos.map(it => fila(it, it.completado ? 'Pagado' : Number(it.origen.monto) ? textoMonto(it.origen.monto) : 'Pendiente')).join(''), 'Sin pagos esta semana.')}
+      ${r.domingo < r.hoy ? '' : bloque('Huecos para los dos', '', huecos.slice(0, 5).map(h => `
+        <button type="button" class="res-fila" data-action="propose-on" data-date="${h.fecha}" data-min="${h.a}">
+          <span class="res-dia">${esc(fechaCorta(h.fecha))}</span>
+          <span class="res-tit">${D.textoHora(h.a)} – ${D.textoHora(h.b)}</span>
+          <span class="res-dato">Proponer</span>
+        </button>`).join(''), hayPlanesCapturados() ? 'Sin ratos de 2 horas o más.' : 'Agreguen sus planes para compararlos.')}
+      ${r.domingo < r.hoy ? '' : '<button type="button" class="btn-block" data-action="open-hueco">Buscar otro hueco</button>'}
     `;
   }
 
@@ -3503,14 +3994,8 @@
     const hoy = D.hoyYmd();
     const desde = `${anio}-${D.pad2(mes + 1)}-01`;
     const hasta = `${anio}-${D.pad2(mes + 1)}-${D.pad2(D.diasEnMes(anio, mes))}`;
-    const vistos = new Set();
-    const items = expandirVista(null, desde, hasta).filter(it => {
-      if (it.calendarioId !== 'finanzas') return false;
-      const k = `${it.eventoId}::${it.fechaOcurrencia}`;
-      if (vistos.has(k)) return false;
-      vistos.add(k);
-      return true;
-    });
+    const items = pagosEnRango(desde, hasta);
+    const tot = totalesPagos(items);
     const hechos = items.filter(it => it.completado);
     const pendientes = items.filter(it => !it.completado);
     const finSemana = D.sumarDias(hoy, 7);
@@ -3523,7 +4008,6 @@
     ].filter(g => g[1].length);
     const siguiente = pendientes.find(it => it.fecha >= hoy) || pendientes[0];
     const color = obtenerCalendario('finanzas').color;
-    const pct = items.length ? Math.round((hechos.length / items.length) * 100) : 0;
 
     header.innerHTML = `
       <button type="button" class="sheet-btn-cancel" data-action="close-sheet">Cerrar</button>
@@ -3542,6 +4026,7 @@
             <span class="fin-title">${esc(it.titulo)}</span>
             <span class="fin-sub">${esc(nota || (it.completado ? 'Hecho' : textoRelativoDias(it.fecha)))}</span>
           </button>
+          ${Number(it.origen.monto) ? `<b class="fin-monto tabular">${textoMonto(it.origen.monto)}</b>` : ''}
           <button type="button" class="check-circle ${it.completado ? 'checked' : ''}" style="--cal:${color}" data-action="toggle-complete-fin" data-event-id="${esc(it.eventoId)}" data-occ="${it.fechaOcurrencia}" aria-label="${it.completado ? 'Marcar como pendiente' : 'Marcar como pagado'}" aria-pressed="${it.completado}">
             ${it.completado ? ICONOS.check : ''}
           </button>
@@ -3555,15 +4040,26 @@
         <button type="button" class="nav-step-btn" data-action="step-fin-month" data-delta="1" aria-label="Mes siguiente">${ICONOS.chevRight}</button>
       </div>
       <div class="fin-summary" style="--cal:${color}">
-        <div class="fin-summary-top"><b class="tabular">${hechos.length} de ${items.length} listos</b><span>${pendientes.length} pendientes</span></div>
-        <div class="fin-bar"><i style="width:${pct}%"></i></div>
+        ${tot.total ? `
+          <div class="fin-summary-top"><b class="tabular">${textoMonto(tot.total)}</b><span>Total del mes</span></div>
+          <div class="fin-bar" role="img" aria-label="${tot.pct} % pagado"><i style="width:${tot.pct}%"></i></div>
+          <div class="fin-cifras tabular">
+            <span><small>Pagado</small><b>${textoMonto(tot.pagado)}</b></span>
+            <span><small>Pendiente</small><b>${textoMonto(tot.pendiente)}</b></span>
+            <span><small>Avance</small><b>${tot.pct} %</b></span>
+          </div>
+          <p>${hechos.length} de ${items.length} listos${tot.sinMonto ? ` · ${tot.sinMonto} sin monto, no ${tot.sinMonto === 1 ? 'suma' : 'suman'}` : ''}</p>` : `
+          <div class="fin-summary-top"><b class="tabular">${hechos.length} de ${items.length} listos</b><span class="tabular">${tot.pct} %</span></div>
+          <div class="fin-bar"><i style="width:${tot.pct}%"></i></div>
+          ${items.length ? '<p>Ponles monto para ver el total del mes.</p>' : ''}`}
         ${siguiente ? `<p>Siguiente: <b>${esc(siguiente.titulo)}</b> · ${esc(fechaCorta(siguiente.fecha))} (${esc(textoRelativoDias(siguiente.fecha))})</p>` : '<p>Todo al día este mes.</p>'}
       </div>
       ${grupos.length ? grupos.map(([titulo, lista]) => `
         <section>
           <p class="section-caption">${esc(titulo)}</p>
           <div class="card-group">${lista.map(fila).join('')}</div>
-        </section>`).join('') : `<div class="empty-day-box">No hay cortes ni pagos en ${D.MESES[mes].toLowerCase()}. Créalos en el calendario «${esc(obtenerCalendario('finanzas').nombre)}».</div>`}
+        </section>`).join('') : `<div class="empty-day-box">No hay cortes ni pagos en ${D.MESES[mes].toLowerCase()}.</div>`}
+      <button type="button" class="btn-block primary-white" data-action="new-pago" data-date="${hoy >= desde && hoy <= hasta ? hoy : desde}">Agregar pago</button>
     `;
   }
 
@@ -4552,17 +5048,99 @@
       }
 
       case 'open-inbox':
+        UI.cambiosDesde = null;
+        if (propuestasParaMi().length) UI.bandejaTab = 'nuevas';
+        else if (cambiosSinVer()) UI.bandejaTab = 'cambios';
         abrirSheet({ tipo: 'bandeja' });
         break;
 
       case 'inbox-tab':
+        UI.cambiosDesde = null;
         UI.bandejaTab = el.dataset.tab || 'nuevas';
         pintarSheet();
         break;
 
-      case 'proposal-accept':
-        Store.responderPropuesta(el.dataset.eventId, 'aceptada');
-        mostrarToast('Plan aceptado · ya está en los dos calendarios');
+      case 'proposal-pick':
+        UI.eleccion[el.dataset.eventId] = parseInt(el.dataset.i, 10) || 0;
+        pintarSheet();
+        break;
+
+      case 'proposal-accept': {
+        const e = Store.S.eventos.find(x => x.id === el.dataset.eventId);
+        if (!e) return;
+        const i = eleccionDe(e);
+        const o = opcionesPropuesta(e)[i];
+        if (UI.sheet && UI.sheet.tipo === 'detalle') UI.sheet.fecha = o.fecha;
+        Store.responderPropuesta(e.id, 'aceptada', i);
+        delete UI.eleccion[e.id];
+        mostrarToast(`Plan aceptado: ${textoCuando({ fecha: o.fecha, todoElDia: o.todoElDia, iniMinDia: o.ini })}`);
+        pintarSheet();
+        break;
+      }
+
+      case 'open-resumen':
+        abrirSheet({ tipo: 'resumen', lunes: el.dataset.date || D.inicioSemanaLunes(D.hoyYmd()) });
+        break;
+
+      case 'step-resumen':
+        UI.sheet.lunes = D.sumarDias(UI.sheet.lunes, parseInt(el.dataset.delta, 10) || 0);
+        pintarSheet();
+        break;
+
+      case 'open-hueco':
+        UI.hueco.elegidos = [];
+        // En domingo ya casi no queda semana
+        UI.hueco.periodo = D.indiceLunes(D.hoyYmd()) === 6 ? 'proxima' : 'semana';
+        abrirSheet({ tipo: 'hueco' });
+        break;
+
+      case 'hueco-set':
+        UI.hueco[el.dataset.campo] = el.dataset.campo === 'dur' ? Number(el.dataset.val) : el.dataset.val;
+        UI.hueco.elegidos = [];
+        pintarSheet();
+        break;
+
+      case 'hueco-elegir': {
+        const h = UI.hueco;
+        const k = el.dataset.k;
+        if (h.elegidos.includes(k)) h.elegidos = h.elegidos.filter(x => x !== k);
+        else if (h.elegidos.length >= 3) mostrarToast('Máximo 3 horarios');
+        else h.elegidos.push(k);
+        pintarSheet();
+        break;
+      }
+
+      case 'hueco-proponer': {
+        const h = UI.hueco;
+        const ops = h.elegidos.map(k => ({ fecha: k.split(' ')[0], min: Number(k.split(' ')[1]) }))
+          .sort((a, b) => (a.fecha === b.fecha ? a.min - b.min : a.fecha < b.fecha ? -1 : 1));
+        if (!ops.length) return;
+        iniciarFormularioNuevo({ fecha: ops[0].fecha, min: ops[0].min, para: 'juntos' });
+        fijarHorario(UI.form, ops[0].fecha, ops[0].min, ops[0].min + h.dur);
+        UI.form.enviarPropuesta = true;
+        UI.form.horarios = ops.slice(1).map(o => ({ fecha: o.fecha, hora: D.minutosAHm(o.min) }));
+        pintarSheet();
+        const inp = document.getElementById('form-titulo-input');
+        if (inp) inp.focus({ preventScroll: true });
+        break;
+      }
+
+      case 'form-otro-horario':
+        sincronizarCamposFormEnMemoria();
+        fijarLoEntendido();
+        if (UI.form.horarios.length < 2) UI.form.horarios.push(sugerirOtroHorario(UI.form));
+        pintarSheet();
+        break;
+
+      case 'form-quitar-horario':
+        sincronizarCamposFormEnMemoria();
+        UI.form.horarios.splice(parseInt(el.dataset.i, 10), 1);
+        pintarSheet();
+        break;
+
+      case 'new-pago':
+        iniciarFormularioNuevo({ fecha: el.dataset.date, todo_el_dia: true });
+        Object.assign(UI.form, { calendario_id: 'finanzas', para: '', invitados: '' });
         pintarSheet();
         break;
 
@@ -4719,6 +5297,10 @@
         UI.form.calendario_id = t.value;
         UI.form.para = paraDesdeCalendario(t.value);
         if (UI.form.para !== 'pareja' && UI.form.para !== 'juntos') UI.form.enviarPropuesta = false;
+        pintarSheet();
+      } else if (/^form-alt-(fecha|hora)-\d$/.test(t.id) && t.value) {
+        const [, , campo, i] = t.id.split('-');
+        UI.form.horarios[i][campo] = t.value;
         pintarSheet();
       } else if (/^form-(rep|aviso)/.test(t.id)) {
         cambiarRepeticionOAviso(t);
@@ -5127,7 +5709,7 @@
       } else {
         datosVersion++;
         renderTodo(false);
-        if (UI.sheet && ['calendarios', 'detalle', 'sync', 'bandeja', 'finanzas'].indexOf(UI.sheet.tipo) >= 0 &&
+        if (UI.sheet && ['calendarios', 'detalle', 'sync', 'bandeja', 'finanzas', 'resumen', 'hueco'].indexOf(UI.sheet.tipo) >= 0 &&
             !escribiendoEnSheet()) {
           pintarSheet();
         }
@@ -5138,6 +5720,11 @@
     const vistaInicial = new URLSearchParams(global.location.search).get('vista');
     if (vistaInicial === 'dia' || vistaInicial === 'semana' || vistaInicial === 'varios') {
       UI.nivel = vistaInicial;
+    }
+    // La primera vez, lo anterior no cuenta como nuevo
+    if (!Store.P.cambiosVistos) {
+      Store.P.cambiosVistos = new Date().toISOString();
+      Store.guardarPrefs();
     }
     renderTodo('instant');
     procesarParametrosIniciales();

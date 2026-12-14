@@ -36,7 +36,7 @@ const LONGITUD_MINIMA_CLAVE = 12;
 const MARGEN_RELOJ_MS = 2 * 60 * 1000;
 
 // Súbelo si cambian columnas o formatos para que la hoja se revise una vez.
-const ESQUEMA_VERSION = '5';
+const ESQUEMA_VERSION = '6';
 
 const HOJAS = {
   eventos: 'Eventos',
@@ -52,7 +52,8 @@ const ESQUEMA = {
     'repeticion', 'ubicacion', 'invitados', 'avisos', 'notas',
     'completado', 'completados_fechas', 'excepciones_fechas',
     'creado_por', 'creado_en', 'actualizado_por', 'actualizado_en', 'borrado', 'servidor_en',
-    'propuesta', 'propuesta_para', 'llegada', 'comentarios', 'cifrado'
+    'propuesta', 'propuesta_para', 'llegada', 'comentarios', 'cifrado',
+    'monto', 'horarios'
   ],
   Calendarios: [
     'id', 'nombre', 'color', 'grupo', 'compartido', 'orden', 'actualizado_en', 'borrado', 'servidor_en',
@@ -87,8 +88,13 @@ const COLS_TEXTO_PLANO = {
   actualizado: true,
   servidor_en: true,
   completados_fechas: true,
-  excepciones_fechas: true
+  excepciones_fechas: true,
+  monto: true,
+  horarios: true
 };
+
+// Campos que se explican en la bandeja de cambios (qué decía antes y qué dice ahora).
+const CAMPOS_CON_DETALLE = ['titulo', 'ubicacion', 'monto', 'calendario_id', 'repeticion', 'llegada', 'todo_el_dia'];
 
 function obtenerClave_() {
   let clave = '';
@@ -244,7 +250,7 @@ function doPost(e) {
       if (aplicado) {
         aplicados++;
         if (op.tipoCambio === 'importar') importados++;
-        else cambios.push(filaCambio_(op, autorDefecto));
+        else cambios.push(filaCambio_(op, autorDefecto, tabla.diferencias));
       }
     }
 
@@ -263,13 +269,14 @@ function doPost(e) {
     const calendarios = filasComoObjetos_(tablas[HOJAS.calendarios], '');
     return json_({
       ok: true,
+      esquema: Number(ESQUEMA_VERSION),
       aplicados: aplicados,
       serverTime: new Date().toISOString(),
       cursor: ahoraIso,
       parcial: !!desde,
       eventos: filasComoObjetos_(tablas[HOJAS.eventos], desde, tocados),
       calendarios: calendarios,
-      cambiosRecientes: ocultarCambiosPrivados_(leerUltimosCambios_(ss, 40), calendarios)
+      cambiosRecientes: ocultarCambiosPrivados_(leerUltimosCambios_(ss, 80), calendarios)
     });
   } catch (err) {
     return json_({ ok: false, error: String((err && err.message) || err) });
@@ -317,7 +324,32 @@ function valorCelda_(v) {
   return typeof v === 'object' ? JSON.stringify(v) : v;
 }
 
+/**
+ * Qué cambió entre la fila guardada y la nueva, para explicarlo en la bandeja de la pareja.
+ * Las notas solo dicen que cambiaron: su texto no se copia al historial.
+ */
+function diferencias_(tabla, antes, despues) {
+  const val = function (fila, c) {
+    const i = tabla.idx[c];
+    return i === undefined ? '' : String(normalizarLectura_(c, fila[i]));
+  };
+  const junto = function (fila, f, h) {
+    return (val(fila, f) + ' ' + val(fila, h)).trim();
+  };
+  const out = [];
+  const agregar = function (campo, a, d) {
+    if (a !== d) out.push({ c: campo, a: a.slice(0, 120), d: d.slice(0, 120) });
+  };
+  agregar('inicio', junto(antes, 'inicio_fecha', 'inicio_hora'), junto(despues, 'inicio_fecha', 'inicio_hora'));
+  agregar('fin', junto(antes, 'fin_fecha', 'fin_hora'), junto(despues, 'fin_fecha', 'fin_hora'));
+  CAMPOS_CON_DETALLE.forEach(function (c) { agregar(c, val(antes, c), val(despues, c)); });
+  if (val(antes, 'notas') !== val(despues, 'notas')) out.push({ c: 'notas' });
+  if (val(antes, 'avisos') !== val(despues, 'avisos')) out.push({ c: 'avisos' });
+  return out;
+}
+
 function upsertEnTabla_(tabla, objFila, ahoraIso) {
+  tabla.diferencias = undefined;
   const valorClave = objFila[tabla.colClave];
   if (valorClave === undefined || valorClave === null || String(valorClave) === '') return false;
 
@@ -334,10 +366,13 @@ function upsertEnTabla_(tabla, objFila, ahoraIso) {
 
   const fila = tabla.cols.map(function (c) {
     if (c === 'servidor_en') return ahoraIso;
+    // Un teléfono con la app anterior no conoce las columnas nuevas: no debe borrarlas
+    if (objFila[c] === undefined && pos !== undefined) return tabla.filas[pos][tabla.idx[c]];
     return valorCelda_(objFila[c]);
   });
 
   if (pos !== undefined) {
+    if (tabla.nombre === HOJAS.eventos) tabla.diferencias = diferencias_(tabla, tabla.filas[pos], fila);
     tabla.filas[pos] = fila;
     tabla.modificadas[pos] = true;
   } else {
@@ -353,6 +388,7 @@ function upsertEnTabla_(tabla, objFila, ahoraIso) {
  * actual del servidor, sin pisar lo que haya cambiado la otra persona.
  */
 function aplicarDeltas_(tabla, objFila, deltas, ahoraIso) {
+  tabla.diferencias = undefined;
   const pos = tabla.porClave[String(objFila[tabla.colClave] || '')];
   if (pos === undefined) {
     // La fila aún no existe en la hoja: se crea completa
@@ -488,12 +524,13 @@ function ocultarCambiosPrivados_(cambios, calendarios) {
   return cambios.map(function (ch) {
     if (privados[String(ch.calendario_id || '')] && String(ch.entidad_id || '') !== String(ch.calendario_id || '')) {
       ch.titulo = '🔒 Privado';
+      ch.detalle_json = '';
     }
     return ch;
   });
 }
 
-function filaCambio_(op, autorDefecto) {
+function filaCambio_(op, autorDefecto, diferencias) {
   const f = op.fila || {};
   const accion = op.tipoCambio || (String(f.borrado || '') === 'sí' ? 'eliminar' : 'guardar');
   const autor = String(f.actualizado_por || f.creado_por || autorDefecto || 'Pareja');
@@ -505,7 +542,9 @@ function filaCambio_(op, autorDefecto) {
     todo_el_dia: f.todo_el_dia || '',
     inicio: (f.inicio_fecha || '') + (f.inicio_hora ? ' ' + f.inicio_hora : ''),
     completado: f.completado || '',
-    deltas: op.deltas || undefined
+    deltas: op.deltas || undefined,
+    propuesta: f.propuesta || undefined,
+    cambios: diferencias
   });
   return [idCambio, new Date().toISOString(), autor, accion, String(f.id || ''), titulo, calId, resumen];
 }

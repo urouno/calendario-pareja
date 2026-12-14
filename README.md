@@ -46,6 +46,12 @@ Aplicación web progresiva (PWA) minimalista en modo oscuro (**Agenda Nocturna**
 - **Vinculación en pareja con Código o QR**:
   - Una vez conectada en el primer iPhone, genera un **Código QR** local y un código compacto `AG-...` para vincular el segundo iPhone en un toque.
 - **Widget y avisos con la app cerrada**: con Scriptable (gratis). Lo próximo, hoy de los dos o el mes, y avisos en cada iPhone. Se instala desde Calendarios › Widget y avisos. Guía y límites en [widgets/README.md](widgets/README.md).
+- **Para coordinarse**:
+  - **Buscar hueco**: duración, días y horario; propone hasta 6 ratos en que los dos están libres. No toma en cuenta los calendarios privados de la otra persona.
+  - **Propuestas con hasta 3 horarios**: la otra persona elige uno y ve con qué se le empalma.
+  - **Bandeja › Cambios**: qué cambió la otra persona, qué decía antes y cuándo. Un punto en la bandeja avisa si hay cambios nuevos.
+  - **Resumen de la semana**: planes juntos, pagos y huecos para los dos.
+  - **Pagos con monto** (opcional): total del mes, pagado, pendiente y porcentaje.
 
 ## Cómo activar la base de datos oculta (una sola vez)
 
@@ -83,9 +89,21 @@ No hay que tocar Apps Script: usan las columnas que ya existen. `repeticion` gua
 
 **Actualiza los dos teléfonos el mismo día.** Uno con la versión `v9` o anterior no muestra los eventos con repetición nueva (no los borra; aparecen al actualizar).
 
+### Montos, varios horarios y cambios (esquema 6)
+
+Agrega las columnas `monto` y `horarios` al final de `Eventos`. No mueve ni borra nada. La pestaña `Cambios` empieza a guardar qué decía antes y qué dice ahora cada evento; el texto de las notas no se copia ahí.
+
+1. **Respaldo**: en la hoja, **Archivo → Hacer una copia**. No la compartas.
+2. **Extensiones → Apps Script**. Revisa la línea `const CLAVE_ACCESO`. Si tiene tu clave entre comillas, primero guárdala en **Configuración del proyecto → Propiedades de la secuencia de comandos** con el nombre `CLAVE_ACCESO`.
+3. Pega el nuevo `Code.gs` completo y guarda.
+4. **Implementar → Administrar implementaciones → ✏️ → Versión: Nueva versión → Implementar**. Nunca «Nueva implementación»: cambiaría la URL.
+5. Abre Agenda y sincroniza. Las columnas aparecen solas.
+
+Funciona con la app anterior, así que el script se actualiza **antes** de publicar la app. Un teléfono sin actualizar no borra los montos ni los horarios. Si la app se actualiza antes que el script, los montos esperan en el teléfono y suben solos.
+
 ## Publicar cambios
 
-1. Sube el número de `CACHE` en `sw.js` (por ejemplo `v11` → `v12`). **Es obligatorio**: la app abre siempre con la copia guardada en el teléfono y solo busca archivos nuevos cuando cambia ese número.
+1. Sube el número de `CACHE` en `sw.js` (por ejemplo `v12` → `v13`). **Es obligatorio**: la app abre siempre con la copia guardada en el teléfono y solo busca archivos nuevos cuando cambia ese número.
 2. Publica en `main`. GitHub Pages tarda 1 o 2 minutos.
 3. En cada iPhone aparece «Hay una versión nueva · **Actualizar**». También se aplica sola al cerrar y volver a abrir la app.
 
