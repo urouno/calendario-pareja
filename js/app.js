@@ -4134,8 +4134,7 @@
           <div class="qr-box">
             ${qrHTML ? `<div class="qr-svg-frame">${qrHTML}</div>` : ''}
             <p style="margin:0;font-size:13px;color:var(--text-soft);max-width:300px">
-              Escanea este QR con la cámara del otro iPhone o comparte el código de vinculación.
-              Contiene la clave de la agenda: trátalo como una contraseña y compártelo solo con tu pareja.
+              Escanea este QR con la cámara del otro iPhone o envíale el código. Compártelo solo con tu pareja: da acceso a la agenda.
             </p>
             <div class="code-mono-box">${esc(codigoCorto)}</div>
             <div class="btn-row-2" style="width:100%">
@@ -4150,36 +4149,35 @@
         </section>
       ` : ''}
 
-      <section>
-        <p class="section-caption">Vincular con código de pareja (AG-...)</p>
-        <div class="card-group">
-          <div class="field-stack">
-            <input type="text" id="pair-code-input" class="field-input" placeholder="Pega aquí el código AG-… o enlace" value="${esc(UI.codigoPegado)}" autocomplete="off" autocapitalize="off" spellcheck="false">
-            <div class="btn-row-2" style="margin-top:4px">
-              <button type="button" class="btn-block" data-action="paste-clipboard-code">Pegar código</button>
-              <button type="button" class="btn-block primary-white" data-action="apply-pair-code">Vincular ahora</button>
+      ${conectado ? `
+        <button type="button" class="btn-block danger" data-action="disconnect-sheet">Desvincular este teléfono</button>
+      ` : `
+        <section>
+          <p class="section-caption">Vincular con el código de ${esc(perfilPareja)}</p>
+          <div class="card-group">
+            <div class="field-stack">
+              <p style="margin:0 0 4px;font-size:13px;color:var(--text-soft);line-height:1.45">
+                En el teléfono de ${esc(perfilPareja)} abre <b>Pareja y Nube</b> y escanea su QR, o pega aquí su código.
+              </p>
+              <input type="text" id="pair-code-input" class="field-input" placeholder="Código AG-… o enlace" value="${esc(UI.codigoPegado)}" autocomplete="off" autocapitalize="off" spellcheck="false">
+              <div class="btn-row-2" style="margin-top:4px">
+                <button type="button" class="btn-block" data-action="paste-clipboard-code">Pegar</button>
+                <button type="button" class="btn-block primary-white" data-action="apply-pair-code">Vincular</button>
+              </div>
             </div>
           </div>
-        </div>
-      </section>
+        </section>
 
-      <section>
-        <p class="section-caption">Conexión directa con Google Sheets (Apps Script)</p>
-        <div class="card-group">
+        <details class="card-group">
+          <summary style="cursor:pointer;padding:12px 14px;font-size:14px;color:var(--text-soft)">¿Nadie ha conectado la agenda todavía?</summary>
           <div class="field-stack">
-            <label for="cfg-gas-url">URL de la aplicación web (/exec)</label>
+            <label for="cfg-gas-url">Pega la URL de tu Apps Script (/exec)</label>
             <input type="url" id="cfg-gas-url" class="field-input" placeholder="https://script.google.com/…/exec" value="${esc(Store.S.conn.url)}" autocomplete="off" autocapitalize="off" spellcheck="false">
+            <p style="margin:2px 0 0;font-size:12px;color:var(--muted);line-height:1.4">Solo la primera vez y en un solo teléfono. Después ${esc(perfilPareja)} se vincula con tu código.</p>
+            <button type="button" class="btn-block primary-white" style="margin-top:8px" data-action="save-manual-conn">Conectar agenda</button>
           </div>
-          <div class="field-stack">
-            <label for="cfg-gas-key">Clave secreta (CLAVE_ACCESO en Code.gs)</label>
-            <input type="password" id="cfg-gas-key" class="field-input" placeholder="Mínimo 12 caracteres" value="${esc(Store.S.conn.clave)}" autocomplete="off">
-            <button type="button" class="btn-block primary-white" style="margin-top:8px" data-action="save-manual-conn">
-              Guardar y probar conexión
-            </button>
-            ${conectado ? `<button type="button" class="btn-block danger" style="margin-top:6px" data-action="disconnect-sheet">Desvincular en este dispositivo</button>` : ''}
-          </div>
-        </div>
-      </section>
+        </details>
+      `}
 
       ${Store.cambiosVisibles().length ? `
         <section>
@@ -4879,17 +4877,19 @@
 
       case 'save-manual-conn': {
         const uEl = document.getElementById('cfg-gas-url');
-        const kEl = document.getElementById('cfg-gas-key');
         const url = uEl ? uEl.value.trim() : '';
-        const clave = kEl ? kEl.value.trim() : '';
-        if (!url || !clave) {
-          mostrarToast('Ingresa la URL /exec y tu clave');
+        if (!url) {
+          mostrarToast('Pega la URL /exec de tu Apps Script');
           return;
         }
-        const opcionesVinculo = confirmarVinculo(url);
+        // Pegaron un código de pareja aquí: también sirve
+        const dec = AG.qr.decodificarCodigoPareja(url);
+        const opcionesVinculo = confirmarVinculo(dec ? dec.url : url);
         if (!opcionesVinculo) return;
-        mostrarToast('Probando conexión…');
-        const res = await Store.configurarConexion(url, clave, null, opcionesVinculo);
+        mostrarToast('Conectando…');
+        const res = dec
+          ? await Store.configurarConexion(dec.url, dec.clave, dec.perfilSugerido || Store.P.perfil, opcionesVinculo)
+          : await Store.configurarConexion(url, '', null, opcionesVinculo);
         pintarSheet();
         mostrarToast(res.ok ? 'Conectado y sincronizado' : (res.error || 'Error de conexión'));
         break;

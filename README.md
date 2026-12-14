@@ -44,7 +44,8 @@ Aplicación web progresiva (PWA) minimalista en modo oscuro (**Agenda Nocturna**
 - **Base de datos privada fuera del repositorio público**:
   - Este repositorio no contiene IDs ni URLs de la base de datos. Todo se guarda primero en el dispositivo (*offline-first*) y se sincroniza con tu propia hoja de Google Sheets registrando además el historial de cambios en la pestaña `Cambios`.
 - **Vinculación en pareja con Código o QR**:
-  - Una vez conectada en el primer iPhone, genera un **Código QR** local y un código compacto `AG-...` para vincular el segundo iPhone en un toque.
+  - Sin claves que inventar: el primer iPhone pega solo la URL `/exec` y la hoja genera su propia clave. Ese iPhone muestra un **QR** y un código `AG-...`; el segundo iPhone se vincula con eso en un toque.
+  - Los calendarios privados no dependen de esta clave: se cifran con una frase aparte que eliges solo si haces privado un calendario.
 - **Widget y avisos con la app cerrada**: con Scriptable (gratis). Lo próximo, hoy de los dos o el mes, y avisos en cada iPhone. Se instala desde Calendarios › Widget y avisos. Guía y límites en [widgets/README.md](widgets/README.md).
 - **Para coordinarse**:
   - **Buscar hueco**: duración, días y horario; propone hasta 6 ratos en que los dos están libres. No toma en cuenta los calendarios privados de la otra persona.
@@ -58,14 +59,12 @@ Aplicación web progresiva (PWA) minimalista en modo oscuro (**Agenda Nocturna**
 1. Abre tu hoja privada de Google Sheets (`Eventos`, `Calendarios`, `Cambios`, `Ajustes`).
 2. En el menú superior entra a **Extensiones → Apps Script**.
 3. Pega el contenido de [`apps-script/Code.gs`](apps-script/Code.gs) en `Código.gs` y guarda.
-   - Define tu clave en **Configuración del proyecto (⚙) → Propiedades de la secuencia de comandos** con el nombre `CLAVE_ACCESO` (mínimo 12 caracteres). Así no queda escrita en el código.
-   - El servidor rechaza claves cortas o de ejemplo (como `pareja-2026`): mientras no pongas una propia, la sincronización queda bloqueada.
 4. Pulsa **Implementar → Nueva implementación**:
    - **Tipo**: Aplicación web
    - **Ejecutar como**: Yo
    - **Quién tiene acceso**: Cualquier persona
-5. Copia la URL terminada en `/exec`, abre la app, toca el botón de personas (arriba a la derecha) → **Calendarios y sincronización** → **Pareja y sincronización** y pega la URL junto con tu clave.
-6. Para instalar en iPhone: abre el enlace de GitHub Pages en **Safari → Compartir → Agregar a pantalla de inicio** y comparte el QR o código `AG-...` con tu pareja.
+5. Copia la URL terminada en `/exec`, abre la app, toca el botón de personas (arriba a la derecha) → **Calendarios y sincronización** → **Pareja y sincronización** → **¿Nadie ha conectado la agenda todavía?** y pega solo la URL. La clave se crea sola.
+6. Para instalar en iPhone: abre el enlace de GitHub Pages en **Safari → Compartir → Agregar a pantalla de inicio** En el iPhone de tu pareja: **Pareja y Nube → Vincular** con el QR o el código `AG-...`.
 
 ## Actualizar el Apps Script
 
@@ -94,7 +93,7 @@ No hay que tocar Apps Script: usan las columnas que ya existen. `repeticion` gua
 Agrega las columnas `monto` y `horarios` al final de `Eventos`. No mueve ni borra nada. La pestaña `Cambios` empieza a guardar qué decía antes y qué dice ahora cada evento; el texto de las notas no se copia ahí.
 
 1. **Respaldo**: en la hoja, **Archivo → Hacer una copia**. No la compartas.
-2. **Extensiones → Apps Script**. Revisa la línea `const CLAVE_ACCESO`. Si tiene tu clave entre comillas, primero guárdala en **Configuración del proyecto → Propiedades de la secuencia de comandos** con el nombre `CLAVE_ACCESO`.
+2. **Extensiones → Apps Script**. Revisa la línea `const CLAVE_ACCESO`. Si tiene tu clave entre comillas, primero guárdala en **Configuración del proyecto → Propiedades de la secuencia de comandos** con el nombre `CLAVE_ACCESO` (los teléfonos ya vinculados siguen funcionando igual).
 3. Pega el nuevo `Code.gs` completo y guarda.
 4. **Implementar → Administrar implementaciones → ✏️ → Versión: Nueva versión → Implementar**. Nunca «Nueva implementación»: cambiaría la URL.
 5. Abre Agenda y sincroniza. Las columnas aparecen solas.
@@ -111,7 +110,8 @@ La versión nueva se descarga completa antes de usarse: si se corta la señal a 
 
 ## Notas importantes
 
-- **El código `AG-…`, el QR y el enlace `#vincular=` contienen la clave**: trátalos como una contraseña y compártelos solo con tu pareja. Si se filtran, cambia `CLAVE_ACCESO` y vuelve a vincular ambos teléfonos.
+- **El código `AG-…`, el QR y el enlace `#vincular=` dan acceso a la agenda**: compártelos solo con tu pareja. Si se filtran (o pierdes los dos teléfonos), borra la propiedad `CLAVE_ACCESO` en Apps Script, vuelve a pegar la URL en un teléfono y vincula el otro con el código nuevo.
+- **Una vez vinculada, la URL sola ya no sirve**: solo el primer teléfono puede conectarse con la URL; cualquier otro necesita el código de pareja.
 - **Sincronización**: el estado y el código de vinculación están en el botón de personas → **Calendarios y sincronización** → **Pareja y sincronización**. Si algo falla, ese botón muestra un «!» hasta que se logre.
 - **Avisos**: una web instalada en iPhone no puede programar notificaciones con la app cerrada. En cada teléfono se elige quién avisa: nadie, Agenda (solo abierta) o Scriptable (también cerrada). Nunca los dos, para que no suenen dos veces.
 - **Widgets**: una app web no puede poner widgets en la pantalla de inicio ni de bloqueo del iPhone; eso solo lo permiten las apps nativas.

@@ -612,7 +612,7 @@
 
       if (!json.ok) {
         throw new Error(json.error === 'Clave incorrecta'
-          ? 'La clave no coincide con CLAVE_ACCESO de tu Apps Script.'
+          ? 'Este teléfono ya no está autorizado. Vuelve a vincularlo con el código de pareja.'
           : (json.error || 'Error en el servidor de Google Sheets.'));
       }
 
@@ -1212,10 +1212,36 @@
    * opciones.subirLocales: en una hoja 'nueva', true sube los eventos creados sin conexión
    * (como una sola importación) y false los descarta.
    */
+  /**
+   * Primer teléfono: con solo la URL /exec, la hoja genera su clave y nos la entrega.
+   * Si la hoja ya tiene dueño, avisa que hay que usar el código de pareja.
+   */
+  async function reclamarHoja(url) {
+    if (!/^https:\/\/script\.google(usercontent)?\.com\//.test(url)) {
+      return { ok: false, error: 'Pega la URL de Apps Script que termina en /exec.' };
+    }
+    try {
+      const res = await fetch(url, { method: 'POST', body: JSON.stringify({ accion: 'reclamar' }) });
+      const json = await res.json();
+      if (json && json.ok && json.clave) return { ok: true, clave: String(json.clave) };
+      if (json && json.ok) {
+        return { ok: false, error: 'Tu Apps Script está desactualizado: pega el Code.gs nuevo e implementa una nueva versión.' };
+      }
+      return { ok: false, error: (json && json.error) || 'No se pudo conectar la hoja.' };
+    } catch (_) {
+      return { ok: false, error: 'No se pudo conectar. Revisa que la URL termine en /exec y tenga acceso para «Cualquier persona».' };
+    }
+  }
+
   async function configurarConexion(url, clave, perfilOpcional, opciones) {
     const u = String(url || '').trim();
-    const k = String(clave || '').trim();
+    let k = String(clave || '').trim();
     const opts = opciones || {};
+    if (!k) {
+      const r = await reclamarHoja(u);
+      if (!r.ok) return r;
+      k = r.clave;
+    }
     const vinculo = analizarVinculo(u);
 
     if (vinculo.tipo === 'otra') {
@@ -1261,7 +1287,7 @@
       return {
         codigo: 'off',
         titulo: 'Modo local (sin hoja vinculada)',
-        detalle: 'Conecta tu hoja oculta de Google Sheets o pega el código de tu pareja para sincronizar ambos iPhones.'
+        detalle: 'Pega el código de pareja (AG-…) para sincronizar con el otro iPhone.'
       };
     }
     if (estadoRed === 'run') {

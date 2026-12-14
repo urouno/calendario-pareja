@@ -2,30 +2,31 @@
  * Agenda Nocturna · Calendario en Pareja — API de Google Apps Script
  *
  * El repositorio en GitHub es público, por lo que esta hoja y su URL quedan ocultas.
- * Ningún dato sale sin presentar la clave de acceso configurada abajo.
+ * Ningún dato sale sin presentar la clave de acceso. No tienes que inventarla: el primer
+ * teléfono que se conecta la genera sola y la guarda en las propiedades del script.
  *
  * Pasos de instalación (solo una vez):
  * 1. Abre tu hoja PER_App_Calendario_Pareja en Google Sheets.
  * 2. Ve a Extensiones → Apps Script.
  * 3. Borra el contenido de Código.gs y pega este archivo completo.
- * 4. Define tu clave (mínimo 12 caracteres, que nadie más conozca). Recomendado:
- *    Configuración del proyecto (⚙) → Propiedades de la secuencia de comandos →
- *    agrega la propiedad CLAVE_ACCESO con tu clave. Así la clave no queda escrita en el código.
- *    Alternativa: escríbela en la constante CLAVE_ACCESO de abajo (NO la subas a GitHub).
+ * 4. (Ya no hace falta definir una clave: se crea sola al conectar el primer teléfono.)
  * 5. Guarda (Cmd+S / Ctrl+S).
  * 6. Haz clic en Implementar → Nueva implementación:
  *    - Tipo: Aplicación web
  *    - Ejecutar como: Yo
  *    - Quién tiene acceso: Cualquier persona
  * 7. Autoriza los permisos y copia la URL que termina en /exec.
- * 8. Abre la app web en tu iPhone, pega la URL /exec + tu clave, y comparte con tu pareja
- *    usando el Código QR o el código corto AG-... desde Ajustes / Sincronización.
+ * 8. Abre la app en tu iPhone y pega solo la URL /exec. Después tu pareja se vincula
+ *    con el código de pareja AG-… (o el QR / enlace) que muestra tu teléfono.
+ *
+ * Si algún día pierdes los dos teléfonos: borra la propiedad CLAVE_ACCESO en
+ * Configuración del proyecto (⚙) → Propiedades de la secuencia de comandos y vuelve a pegar la URL.
  *
  * Al actualizar este archivo: Implementar → Administrar implementaciones → editar (lápiz) →
  * Versión: «Nueva versión». Así se conserva la misma URL /exec.
  */
 
-// Deja vacío si usas la propiedad CLAVE_ACCESO (recomendado). Nunca uses una clave de ejemplo.
+// Déjalo vacío: la clave se genera sola (propiedad CLAVE_ACCESO). Nunca uses una clave de ejemplo.
 const CLAVE_ACCESO = '';
 
 // Claves de ejemplo publicadas en el repositorio: se rechazan siempre.
@@ -111,6 +112,34 @@ function claveEsSegura_(clave) {
   return CLAVES_PROHIBIDAS.indexOf(clave.toLowerCase()) === -1;
 }
 
+function generarClave_() {
+  return Utilities.getUuid().replace(/-/g, '');
+}
+
+/**
+ * Primer teléfono que se conecta con solo la URL: si la agenda aún no tiene clave,
+ * se crea una al azar y se le entrega. Después ya nadie puede reclamarla:
+ * el segundo teléfono entra con el código de pareja AG-… que contiene la clave.
+ */
+function reclamar_() {
+  const lock = LockService.getScriptLock();
+  try {
+    lock.waitLock(15000);
+    if (claveEsSegura_(obtenerClave_())) {
+      return json_({
+        ok: false,
+        yaVinculada: true,
+        error: 'Esta agenda ya está vinculada. Abre la app en el otro teléfono y usa su código de pareja (AG-…).'
+      });
+    }
+    const clave = generarClave_();
+    PropertiesService.getScriptProperties().setProperty('CLAVE_ACCESO', clave);
+    return json_({ ok: true, clave: clave });
+  } finally {
+    try { lock.releaseLock(); } catch (_) {}
+  }
+}
+
 function json_(obj) {
   return ContentService
     .createTextOutput(JSON.stringify(obj))
@@ -188,12 +217,13 @@ function doPost(e) {
     const raw = (e && e.postData && e.postData.contents) || '{}';
     const cuerpo = JSON.parse(raw);
 
+    if (cuerpo && cuerpo.accion === 'reclamar') return reclamar_();
+
     const claveEsperada = obtenerClave_();
     if (!claveEsSegura_(claveEsperada)) {
       return json_({
         ok: false,
-        error: 'Configura una clave propia de al menos ' + LONGITUD_MINIMA_CLAVE +
-          ' caracteres en Apps Script (propiedad CLAVE_ACCESO). La sincronización está bloqueada hasta entonces.'
+        error: 'Esta agenda aún no está vinculada. Pega la URL /exec en la app para conectarla.'
       });
     }
     if (!cuerpo || String(cuerpo.clave || '').trim() !== claveEsperada) {
