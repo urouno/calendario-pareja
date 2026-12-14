@@ -2,8 +2,8 @@
  * Agenda Nocturna · Calendario en Pareja — API de Google Apps Script
  *
  * El repositorio en GitHub es público, por lo que esta hoja y su URL quedan ocultas.
- * Ningún dato sale sin presentar la clave de acceso. No tienes que inventarla: el primer
- * teléfono que se conecta la genera sola y la guarda en las propiedades del script.
+ * Ningún dato sale sin presentar la clave de acceso. No tienes que inventarla: se genera
+ * sola y se entrega a quien pegue la URL /exec en la app.
  *
  * Pasos de instalación (solo una vez):
  * 1. Abre tu hoja PER_App_Calendario_Pareja en Google Sheets.
@@ -19,8 +19,8 @@
  * 8. Abre la app en tu iPhone y pega solo la URL /exec. Después tu pareja se vincula
  *    con el código de pareja AG-… (o el QR / enlace) que muestra tu teléfono.
  *
- * Si algún día pierdes los dos teléfonos: borra la propiedad CLAVE_ACCESO en
- * Configuración del proyecto (⚙) → Propiedades de la secuencia de comandos y vuelve a pegar la URL.
+ * Puedes volver a vincular cualquier teléfono pegando la URL /exec cuando quieras.
+ * La URL da acceso a la agenda: compártela (o el código AG-…) solo con tu pareja.
  *
  * Al actualizar este archivo: Implementar → Administrar implementaciones → editar (lápiz) →
  * Versión: «Nueva versión». Así se conserva la misma URL /exec.
@@ -117,23 +117,17 @@ function generarClave_() {
 }
 
 /**
- * Primer teléfono que se conecta con solo la URL: si la agenda aún no tiene clave,
- * se crea una al azar y se le entrega. Después ya nadie puede reclamarla:
- * el segundo teléfono entra con el código de pareja AG-… que contiene la clave.
+ * Vincular con solo la URL /exec: quien tiene la URL es el dueño de la agenda.
+ * Si la agenda aún no tiene clave, se crea una al azar; si ya tiene, se entrega la misma,
+ * así cualquier teléfono del dueño se vincula cuantas veces quiera.
+ * La URL /exec es lo que da acceso: compártela (o el código AG-…) solo con tu pareja.
  */
 function reclamar_(propuesta) {
   const lock = LockService.getScriptLock();
   try {
     lock.waitLock(15000);
     const actual = obtenerClave_();
-    if (claveEsSegura_(actual)) {
-      if (String(propuesta || '').trim() === actual) return json_({ ok: true, clave: actual });
-      return json_({
-        ok: false,
-        yaVinculada: true,
-        error: 'Esta agenda ya está vinculada. Abre la app en el otro teléfono y usa su código de pareja (AG-…).'
-      });
-    }
+    if (claveEsSegura_(actual)) return json_({ ok: true, clave: actual });
     // Un teléfono ya vinculado puede devolverle a la hoja su clave (si se borró al pegar un Code.gs nuevo)
     const p = String(propuesta || '').trim();
     const clave = claveEsSegura_(p) ? p : generarClave_();

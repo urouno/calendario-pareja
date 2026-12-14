@@ -4167,8 +4167,7 @@
           <div class="card-group">
             <div class="field-stack">
               <p style="margin:0 0 4px;font-size:13px;color:var(--text-soft);line-height:1.45">
-                Pega el <b>código de pareja</b> (AG-…) que aparece en el teléfono de ${esc(perfilPareja)}.<br>
-                Si eres el primero en conectar, pega aquí la <b>URL /exec</b> de tu Apps Script.
+                Pega la <b>URL /exec</b> de tu Apps Script, o el <b>código de pareja</b> (AG-…) que aparece en el teléfono de ${esc(perfilPareja)}.
               </p>
               <input type="text" id="pair-code-input" class="field-input" placeholder="Código AG-… o URL /exec" value="${esc(UI.codigoPegado)}" autocomplete="off" autocapitalize="off" spellcheck="false">
               <div class="btn-row-2" style="margin-top:4px">

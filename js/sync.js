@@ -1234,7 +1234,7 @@
         return { ok: false, error: 'Tu Apps Script está desactualizado: pega el Code.gs nuevo e implementa una nueva versión.' };
       }
       if (json && json.yaVinculada) {
-        return { ok: false, error: 'Tu agenda ya existe y el link solo sirve la primera vez. En el otro teléfono abre Pareja y Nube, toca «Copiar código» o muestra el QR, y pégalo aquí.' };
+        return { ok: false, error: 'Tu Apps Script es de la versión anterior. Pega el Code.gs nuevo, implementa una nueva versión y vuelve a pegar el link. O usa el código del otro teléfono.' };
       }
       return { ok: false, error: (json && json.error) || 'No se pudo conectar la hoja.' };
     } catch (_) {

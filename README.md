@@ -44,7 +44,7 @@ Aplicación web progresiva (PWA) minimalista en modo oscuro (**Agenda Nocturna**
 - **Base de datos privada fuera del repositorio público**:
   - Este repositorio no contiene IDs ni URLs de la base de datos. Todo se guarda primero en el dispositivo (*offline-first*) y se sincroniza con tu propia hoja de Google Sheets registrando además el historial de cambios en la pestaña `Cambios`.
 - **Vinculación en pareja con Código o QR**:
-  - Sin claves que inventar: el primer iPhone pega solo la URL `/exec` y la hoja genera su propia clave. Ese iPhone muestra un **QR** y un código `AG-...`; el segundo iPhone se vincula con eso en un toque.
+  - Sin claves que inventar: pega la URL `/exec` en cualquier iPhone y queda vinculado (la hoja genera su clave sola). Para tu pareja, el iPhone vinculado muestra un **QR** y un código `AG-...`.
   - Los calendarios privados no dependen de esta clave: se cifran con una frase aparte que eliges solo si haces privado un calendario.
 - **Widget y avisos con la app cerrada**: con Scriptable (gratis). Lo próximo, hoy de los dos o el mes, y avisos en cada iPhone. Se instala desde Calendarios › Widget y avisos. Guía y límites en [widgets/README.md](widgets/README.md).
 - **Para coordinarse**:
@@ -111,8 +111,8 @@ La versión nueva se descarga completa antes de usarse: si se corta la señal a 
 
 ## Notas importantes
 
-- **El código `AG-…`, el QR y el enlace `#vincular=` dan acceso a la agenda**: compártelos solo con tu pareja. Si se filtran (o pierdes los dos teléfonos), borra la propiedad `CLAVE_ACCESO` en Apps Script, vuelve a pegar la URL en un teléfono y vincula el otro con el código nuevo.
-- **Una vez vinculada, la URL sola ya no sirve**: solo el primer teléfono puede conectarse con la URL; cualquier otro necesita el código de pareja.
+- **La URL `/exec`, el código `AG-…`, el QR y el enlace `#vincular=` dan acceso a la agenda**: compártelos solo con tu pareja. Si se filtran, haz una implementación nueva (cambia la URL), borra la propiedad `CLAVE_ACCESO` en Apps Script y vuelve a vincular los dos teléfonos.
+- **Puedes volver a vincular cuando quieras** pegando la URL `/exec` (por ejemplo, si borras la app para reinstalarla).
 - **Sincronización**: el estado y el código de vinculación están en el botón de personas → **Calendarios y sincronización** → **Pareja y sincronización**. Si algo falla, ese botón muestra un «!» hasta que se logre.
 - **Avisos**: una web instalada en iPhone no puede programar notificaciones con la app cerrada. En cada teléfono se elige quién avisa: nadie, Agenda (solo abierta) o Scriptable (también cerrada). Nunca los dos, para que no suenen dos veces.
 - **Widgets**: una app web no puede poner widgets en la pantalla de inicio ni de bloqueo del iPhone; eso solo lo permiten las apps nativas.
