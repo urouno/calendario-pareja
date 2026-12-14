@@ -45,6 +45,7 @@ Aplicación web progresiva (PWA) minimalista en modo oscuro (**Agenda Nocturna**
   - Este repositorio no contiene IDs ni URLs de la base de datos. Todo se guarda primero en el dispositivo (*offline-first*) y se sincroniza con tu propia hoja de Google Sheets registrando además el historial de cambios en la pestaña `Cambios`.
 - **Vinculación en pareja con Código o QR**:
   - Una vez conectada en el primer iPhone, genera un **Código QR** local y un código compacto `AG-...` para vincular el segundo iPhone en un toque.
+- **Widget y avisos con la app cerrada**: con Scriptable (gratis). Lo próximo, hoy de los dos o el mes, y avisos en cada iPhone. Se instala desde Calendarios › Widget y avisos. Guía y límites en [widgets/README.md](widgets/README.md).
 
 ## Cómo activar la base de datos oculta (una sola vez)
 
@@ -84,7 +85,7 @@ No hay que tocar Apps Script: usan las columnas que ya existen. `repeticion` gua
 
 ## Publicar cambios
 
-1. Sube el número de `CACHE` en `sw.js` (por ejemplo `v10` → `v11`). **Es obligatorio**: la app abre siempre con la copia guardada en el teléfono y solo busca archivos nuevos cuando cambia ese número.
+1. Sube el número de `CACHE` en `sw.js` (por ejemplo `v11` → `v12`). **Es obligatorio**: la app abre siempre con la copia guardada en el teléfono y solo busca archivos nuevos cuando cambia ese número.
 2. Publica en `main`. GitHub Pages tarda 1 o 2 minutos.
 3. En cada iPhone aparece «Hay una versión nueva · **Actualizar**». También se aplica sola al cerrar y volver a abrir la app.
 
@@ -94,7 +95,7 @@ La versión nueva se descarga completa antes de usarse: si se corta la señal a 
 
 - **El código `AG-…`, el QR y el enlace `#vincular=` contienen la clave**: trátalos como una contraseña y compártelos solo con tu pareja. Si se filtran, cambia `CLAVE_ACCESO` y vuelve a vincular ambos teléfonos.
 - **Sincronización**: el estado y el código de vinculación están en el botón de personas → **Calendarios y sincronización** → **Pareja y sincronización**. Si algo falla, ese botón muestra un «!» hasta que se logre.
-- **Avisos**: una web instalada en iPhone no puede programar notificaciones con la app cerrada (eso requeriría un servidor de notificaciones push). Los avisos suenan con la app abierta o recién suspendida; si se retrasan hasta 15 minutos, se muestran al volver a abrirla.
+- **Avisos**: una web instalada en iPhone no puede programar notificaciones con la app cerrada. En cada teléfono se elige quién avisa: nadie, Agenda (solo abierta) o Scriptable (también cerrada). Nunca los dos, para que no suenen dos veces.
 - **Widgets**: una app web no puede poner widgets en la pantalla de inicio ni de bloqueo del iPhone; eso solo lo permiten las apps nativas.
 - **Conflictos**: las horas de cada cambio se corrigen con el reloj del servidor, y marcar como completada u omitir una fecha de una serie se fusiona en la hoja, así que dos personas pueden marcar fechas distintas sin pisarse. Si los dos editan el mismo evento a la vez, gana el último cambio.
 

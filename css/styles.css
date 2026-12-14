@@ -2755,3 +2755,39 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
 .ics-ev { min-width: 0; }
 .ics-ev b { display: block; font-size: 15px; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .ics-ev small { display: block; font-size: 13px; color: var(--muted); }
+
+/* Widget y avisos */
+.fila-icono { display: grid; place-items: center; width: 28px; height: 28px; color: var(--text-soft); }
+.fila-icono svg { width: 21px; height: 21px; }
+.opcion-aviso {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  width: 100%;
+  min-height: 62px;
+  padding: 10px 15px;
+  text-align: left;
+  border-bottom: 1px solid var(--hairline-soft);
+}
+.opcion-aviso:last-child { border-bottom: none; }
+.opcion-aviso b { display: block; font-size: 15px; font-weight: 500; color: var(--text); }
+.opcion-aviso small { display: block; margin-top: 2px; font-size: 13px; line-height: 1.4; color: var(--muted); }
+.opcion-aviso .check-circle { --cal: var(--text); flex-shrink: 0; }
+.pasos { margin: 10px 0 0; padding: 0; list-style: none; counter-reset: paso; display: flex; flex-direction: column; gap: 22px; }
+.pasos li { counter-increment: paso; display: grid; grid-template-columns: 28px minmax(0, 1fr); gap: 12px; }
+.pasos li::before {
+  content: counter(paso);
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  background: var(--surface-high);
+  font-size: 14px;
+  font-weight: 600;
+}
+.pasos b { display: block; padding-top: 4px; font-size: 15.5px; font-weight: 600; }
+.pasos p { margin: 4px 0 0; font-size: 14px; line-height: 1.45; color: var(--text-soft); }
+.pasos .btn-block { margin-top: 10px; text-decoration: none; }
+.pasos .btn-block:disabled { opacity: 0.5; }

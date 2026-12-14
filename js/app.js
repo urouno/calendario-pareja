@@ -1816,6 +1816,8 @@
       pintarSheetImportar(header, body);
     } else if (sh.tipo === 'exportar') {
       pintarSheetExportar(header, body);
+    } else if (sh.tipo === 'widget') {
+      pintarSheetWidget(header, body);
     }
   }
 
@@ -3018,6 +3020,7 @@
     body.innerHTML = `
       ${bannerRed}
       ${htmlFilaSync()}
+      ${htmlFilaWidget()}
       ${bannerBloqueo}
       ${grupos.map(g => `
         <section>
@@ -3069,6 +3072,107 @@
         </div>
       </section>
     `;
+  }
+
+  /* --- 3a. Widget y avisos (Scriptable) --- */
+  /** Quién avisa en este teléfono: 'no', 'app' o 'scriptable'. Uno solo, para no avisar dos veces. */
+  function quienAvisa() {
+    if (Store.P.avisosScriptable) return 'scriptable';
+    return Store.P.avisosLocales && 'Notification' in global && Notification.permission === 'granted' ? 'app' : 'no';
+  }
+
+  function htmlFilaWidget() {
+    const txt = { no: 'Sin avisos en este iPhone', app: 'Avisos con Agenda abierta', scriptable: 'Avisos con Scriptable' }[quienAvisa()];
+    return `
+      <button type="button" class="sync-row" data-action="open-widget">
+        <span class="fila-icono">${ICONOS.bell}</span>
+        <span class="sync-row-txt"><b>Widget y avisos</b><small>${txt}</small></span>
+        ${ICONOS.chevRight}
+      </button>`;
+  }
+
+  // El texto del script se trae al abrir la pantalla: el iPhone solo deja copiar en el mismo toque
+  let scriptWidget = '';
+  async function traerScriptWidget() {
+    if (scriptWidget) return;
+    try {
+      const r = await fetch('widgets/Agenda.js', { cache: 'no-cache' });
+      if (!r.ok) throw new Error(String(r.status));
+      scriptWidget = await r.text();
+    } catch (_) { /* sin internet: el botón lo explica */ }
+    if (UI.sheet && UI.sheet.tipo === 'widget') pintarSheet();
+  }
+
+  function pintarSheetWidget(header, body) {
+    const quien = quienAvisa();
+    const conectado = Boolean(Store.S.conn.url && Store.S.conn.clave);
+    const opcion = (val, titulo, sub) => `
+      <button type="button" class="opcion-aviso" role="radio" aria-checked="${quien === val}" data-action="set-avisos" data-val="${val}">
+        <span><b>${titulo}</b><small>${sub}</small></span>
+        <span class="check-circle ${quien === val ? 'checked' : ''}">${quien === val ? ICONOS.check : ''}</span>
+      </button>`;
+    header.innerHTML = `
+      <button type="button" class="sheet-btn-cancel" data-action="open-calendars">Calendarios</button>
+      <h2 class="sheet-header-title" id="sheet-title">Widget y avisos</h2>
+      <button type="button" class="sheet-btn-primary" data-action="close-sheet">Listo</button>
+    `;
+    body.innerHTML = `
+      <section>
+        <p class="section-caption">Avisos en este iPhone</p>
+        <div class="card-group" role="radiogroup" aria-label="Quién avisa">
+          ${opcion('no', 'Sin avisos', 'Este iPhone no avisa de los eventos.')}
+          ${opcion('app', 'Con Agenda abierta', 'Solo suenan con la app abierta o recién usada.')}
+          ${opcion('scriptable', 'Con Scriptable', 'Llegan aunque Agenda esté cerrada. Sigue los pasos de abajo.')}
+        </div>
+      </section>
+
+      <section>
+        <p class="section-caption">Poner el widget</p>
+        <ol class="pasos">
+          <li>
+            <div><b>Instala Scriptable</b><p>Es gratis y está en la App Store.</p>
+            <a class="btn-block" href="https://apps.apple.com/app/scriptable/id1405459188" target="_blank" rel="noopener noreferrer">Abrir App Store</a></div>
+          </li>
+          <li>
+            <div><b>Copia el script</b><p>En Scriptable toca +, pégalo y ponle de nombre Agenda.</p>
+            <button type="button" class="btn-block" data-action="copy-widget" ${scriptWidget ? '' : 'disabled'}>${ICONOS.copy}<span>${scriptWidget ? 'Copiar script' : navigator.onLine === false ? 'Necesitas internet' : 'Preparando…'}</span></button></div>
+          </li>
+          <li>
+            <div><b>Conéctalo</b><p>Copia el código, abre el script y pégalo. Funciona como una contraseña: no lo compartas.</p>
+            <button type="button" class="btn-block" data-action="copy-widget-code" ${conectado ? '' : 'disabled'}>${ICONOS.copy}<span>${conectado ? 'Copiar código' : 'Primero vincula tu hoja'}</span></button></div>
+          </li>
+          <li>
+            <div><b>Agrega el widget</b><p>Mantén presionada la pantalla de inicio, toca Editar › Agregar widget › Scriptable. Luego tócalo y en Script elige Agenda.</p></div>
+          </li>
+        </ol>
+      </section>
+      <p class="ics-sub">iOS decide cuándo se actualiza el widget: casi siempre cada 15 a 60 minutos. Un cambio de último momento puede no llegar a tiempo.</p>
+    `;
+  }
+
+  async function elegirQuienAvisa(val) {
+    if (val === 'app') {
+      if (!('Notification' in global)) {
+        mostrarToast('Abre Agenda desde la pantalla de inicio');
+        return;
+      }
+      if (await Notification.requestPermission() !== 'granted') {
+        mostrarToast('Permite avisos en Ajustes › Notificaciones');
+        return;
+      }
+      try { localStorage.removeItem(LS_AVISOS); } catch (_) {}
+    }
+    const habiaScriptable = Store.P.avisosScriptable;
+    Store.P.avisosLocales = val === 'app';
+    Store.P.avisosScriptable = val === 'scriptable';
+    Store.guardarPrefs();
+    revisarAvisosLocales();
+    pintarSheet();
+    mostrarToast({
+      no: habiaScriptable ? 'Apágalos también en Scriptable' : 'Este iPhone ya no avisa',
+      app: habiaScriptable ? 'Apaga los avisos en Scriptable' : 'Avisos con Agenda abierta',
+      scriptable: 'Termina los pasos de abajo'
+    }[val]);
   }
 
   /* --- 3b. Importar y exportar archivos .ics --- */
@@ -3499,9 +3603,6 @@
       </div>
     ` : '';
 
-    const avisosSoportados = 'Notification' in global;
-    const avisosActivos = avisosSoportados && Notification.permission === 'granted' && Store.P.avisosLocales;
-
     body.innerHTML = `
       ${avisoSafariPWA}
 
@@ -3580,25 +3681,6 @@
               Guardar y probar conexión
             </button>
             ${conectado ? `<button type="button" class="btn-block danger" style="margin-top:6px" data-action="disconnect-sheet">Desvincular en este dispositivo</button>` : ''}
-          </div>
-        </div>
-      </section>
-
-      <section>
-        <p class="section-caption">Avisos en este iPhone</p>
-        <div class="card-group">
-          <div class="card-row">
-            <div>
-              <p style="margin:0;font-size:14.5px">Notificaciones de eventos</p>
-              <p style="margin:2px 0 0;font-size:12px;color:var(--muted)">
-                ${avisosSoportados
-                  ? 'Solo suenan mientras la app está abierta o en segundo plano reciente. Si la cierras, iOS no la deja avisar.'
-                  : 'Abre desde Pantalla de Inicio en iOS 16.4+ para activarlas'}
-              </p>
-            </div>
-            <button type="button" class="ios-switch ${avisosActivos ? 'on' : ''}" role="switch" aria-checked="${avisosActivos}" data-action="toggle-local-notifications">
-              <span class="ios-switch-knob"></span>
-            </button>
           </div>
         </div>
       </section>
@@ -4388,29 +4470,37 @@
         break;
       }
 
-      case 'toggle-local-notifications': {
-        if (!('Notification' in global)) {
-          mostrarToast('Instala la app en Pantalla de Inicio (iOS 16.4+)');
-          return;
-        }
-        if (!Store.P.avisosLocales) {
-          const perm = await Notification.requestPermission();
-          if (perm === 'granted') {
-            Store.P.avisosLocales = true;
-            Store.guardarPrefs();
-            try { localStorage.removeItem(LS_AVISOS); } catch (_) {}
-            revisarAvisosLocales();
-            mostrarToast('Avisos activados');
-          } else {
-            mostrarToast('Permiso de notificaciones denegado');
-          }
-        } else {
-          Store.P.avisosLocales = false;
-          Store.guardarPrefs();
-        }
-        pintarSheet();
+      case 'open-widget':
+        abrirSheet({ tipo: 'widget' });
+        traerScriptWidget();
         break;
-      }
+
+      case 'set-avisos':
+        await elegirQuienAvisa(el.dataset.val);
+        break;
+
+      case 'copy-widget':
+        try {
+          await navigator.clipboard.writeText(scriptWidget);
+          mostrarToast('Script copiado. Pégalo en Scriptable.');
+        } catch (_) {
+          mostrarToast('No se pudo copiar. Toca el botón otra vez.');
+        }
+        break;
+
+      case 'copy-widget-code':
+        try {
+          await navigator.clipboard.writeText(AG.qr.codificarCodigoPareja(Store.S.conn.url, Store.S.conn.clave, perfilYo()));
+          // Desde aquí avisa Scriptable; si la app siguiera avisando, todo sonaría dos veces
+          Store.P.avisosLocales = false;
+          Store.P.avisosScriptable = true;
+          Store.guardarPrefs();
+          pintarSheet();
+          mostrarToast('Código copiado. Ahora avisa Scriptable.');
+        } catch (_) {
+          mostrarToast('No se pudo copiar. Toca el botón otra vez.');
+        }
+        break;
 
       case 'form-set-type':
         UI.form.tipo = el.dataset.val === 'recordatorio' ? 'recordatorio' : 'evento';

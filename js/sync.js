@@ -351,6 +351,7 @@
       sabeArrastrar: false,      // ya se explicó cómo mover un evento con el dedo
       calsPlegados: true,        // calendarios sin eventos del mes, plegados
       frasesPrivadas: {},        // calId -> frase de los calendarios privados propios (solo este teléfono)
+      avisosScriptable: false,   // los avisos los pone el widget de Scriptable, no la app
       avisosLocales: false
     }, prefs || {});
     if (!preferencias.frasesPrivadas || typeof preferencias.frasesPrivadas !== 'object') preferencias.frasesPrivadas = {};
