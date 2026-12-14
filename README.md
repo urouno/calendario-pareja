@@ -4,17 +4,19 @@ Aplicación web progresiva (PWA) minimalista en modo oscuro (**Agenda Nocturna**
 
 ## Características principales
 
-- **Navegación por niveles de acercamiento**:
-  - **Año**: Los 12 meses en miniatura con el mes actual y el día de hoy en rojo (`#FF3B30`) y fines de semana en gris.
-  - **Mes**: 4 vistas intercambiables (**Detallada**, **Compacta**, **Apilada** y **Lista**).
-  - **Día**: Tira semanal interactiva arriba, eventos de «Todo el día» separados, línea de tiempo proporcional por horas y línea roja de la hora actual en vivo.
+- **Cinco vistas**, con título grande y un menú para cambiar entre ellas:
+  - **Año**: los 12 meses en miniatura. Cada día se ve más intenso según cuántos eventos tiene; un punto marca los planes juntos.
+  - **Mes**: los meses se deslizan hacia arriba y abajo sin fin. Lo que dura varios días se ve como una sola barra. Tocar un día abre su resumen; tocarlo otra vez entra al día. Se puede ver como **Detallada**, **Compacta**, **Apilada** o **Lista**.
+  - **Semana**: una fila por día y un renglón por evento, con la inicial de quién es.
+  - **Varios días**: tres días lado a lado con sus horas.
+  - **Día**: dos columnas (Arturo | Mariana), todo el día aparte y línea roja con la hora actual. Deslizar cambia de día; deslizar la tira de arriba cambia de semana.
+- **Horas como «5 pm»** o, desde el menú de vista, en formato de 24 horas. Se elige en cada teléfono.
 - **Pensada para dos**:
-  - **Selector Año · Mes · Semana · Día** siempre visible y **filtros rápidos por persona** (Todos, Arturo, Mariana, Juntos, Finanzas).
-  - **Año con mapa de calor**: cada día se ve más intenso según cuántos eventos tiene; un punto marca los planes juntos.
-  - **Semana en carriles**: una fila por día y un carril por persona. Los días sin nada de los dos dicen «Libres los dos» con botón *Proponer* (nunca en días que ya pasaron ni con la agenda vacía, aunque haya un filtro puesto), y los pagos quedan como una insignia pequeña.
-  - **Día en dos columnas** (Arturo | Mariana): lo de *Novios* ocupa el ancho completo, los pagos de todo el día se juntan en una píldora de Finanzas y una franja verde marca las horas en que los dos están libres.
+  - **Filtro por persona** (Todos, Arturo, Mariana, Juntos, Finanzas) en el botón de personas. Mientras hay un filtro, el botón muestra su inicial.
+  - **«Libres los dos»** con botón *Proponer* en Mes, Semana y Día. Nunca en días u horas que ya pasaron ni con la agenda vacía, y siempre revisa la agenda completa aunque haya un filtro puesto.
+  - En Día, lo de *Novios* ocupa el ancho completo y los pagos se juntan en uno solo.
   - **Nuevo evento → ¿Para quién?** (Para mí · Para mi pareja · Juntos) elige el calendario y los invitados. Muestra la disponibilidad de los dos ese día, con horas sugeridas.
-  - **Propuestas y Bandeja**: un plan puede mandarse como propuesta. A tu pareja le llega a la Bandeja (botón abajo a la derecha, con contador) para *Aceptar*, pedir *Otra fecha* o rechazar. Mientras está pendiente se ve con borde punteado.
+  - **Propuestas y Bandeja**: un plan puede mandarse como propuesta. A tu pareja le llega a la Bandeja (botón abajo a la derecha, con contador) para *Aceptar*, pedir *Otra fecha* o rechazar. Mientras está pendiente se ve solo el contorno.
   - **Detalle del evento**: quién va, **«¿Llegamos juntos?»** (quién pasa por quién) y **notas entre los dos** dentro del evento.
   - **Finanzas del mes**: cortes y pagos en una sola lista (atrasados, hoy, próximos 7 días, más adelante, hechos) con barra de avance y marcar pagado en un toque.
   - **Próximo plan juntos** siempre a la vista en la barra inferior.
@@ -44,7 +46,7 @@ Aplicación web progresiva (PWA) minimalista en modo oscuro (**Agenda Nocturna**
    - **Tipo**: Aplicación web
    - **Ejecutar como**: Yo
    - **Quién tiene acceso**: Cualquier persona
-5. Copia la URL terminada en `/exec`, abre la app, toca **Calendarios** (arriba a la derecha) → **Pareja y sincronización** y pega la URL junto con tu clave.
+5. Copia la URL terminada en `/exec`, abre la app, toca el botón de personas (arriba a la derecha) → **Calendarios y sincronización** → **Pareja y sincronización** y pega la URL junto con tu clave.
 6. Para instalar en iPhone: abre el enlace de GitHub Pages en **Safari → Compartir → Agregar a pantalla de inicio** y comparte el QR o código `AG-...` con tu pareja.
 
 ## Actualizar el Apps Script
@@ -65,7 +67,7 @@ Esta versión agrega la columna `cifrado` a `Eventos` y `privado_de` y `verifica
 
 ## Publicar cambios
 
-1. Sube el número de `CACHE` en `sw.js` (por ejemplo `v7` → `v8`). **Es obligatorio**: la app abre siempre con la copia guardada en el teléfono y solo busca archivos nuevos cuando cambia ese número.
+1. Sube el número de `CACHE` en `sw.js` (por ejemplo `v8` → `v9`). **Es obligatorio**: la app abre siempre con la copia guardada en el teléfono y solo busca archivos nuevos cuando cambia ese número.
 2. Publica en `main`. GitHub Pages tarda 1 o 2 minutos.
 3. En cada iPhone aparece «Hay una versión nueva · **Actualizar**». También se aplica sola al cerrar y volver a abrir la app.
 
@@ -74,7 +76,7 @@ La versión nueva se descarga completa antes de usarse: si se corta la señal a 
 ## Notas importantes
 
 - **El código `AG-…`, el QR y el enlace `#vincular=` contienen la clave**: trátalos como una contraseña y compártelos solo con tu pareja. Si se filtran, cambia `CLAVE_ACCESO` y vuelve a vincular ambos teléfonos.
-- **Sincronización**: el estado y el código de vinculación están en **Calendarios → Pareja y sincronización**. Si algo falla, el botón de Calendarios muestra un «!» hasta que se logre.
+- **Sincronización**: el estado y el código de vinculación están en el botón de personas → **Calendarios y sincronización** → **Pareja y sincronización**. Si algo falla, ese botón muestra un «!» hasta que se logre.
 - **Avisos**: una web instalada en iPhone no puede programar notificaciones con la app cerrada (eso requeriría un servidor de notificaciones push). Los avisos suenan con la app abierta o recién suspendida; si se retrasan hasta 15 minutos, se muestran al volver a abrirla.
 - **Widgets**: una app web no puede poner widgets en la pantalla de inicio ni de bloqueo del iPhone; eso solo lo permiten las apps nativas.
 - **Conflictos**: las horas de cada cambio se corrigen con el reloj del servidor, y marcar como completada u omitir una fecha de una serie se fusiona en la hoja, así que dos personas pueden marcar fechas distintas sin pisarse. Si los dos editan el mismo evento a la vez, gana el último cambio.

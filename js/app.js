@@ -20,6 +20,7 @@
     video: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="6" width="14" height="12" rx="2.5"/><path d="M16 10l6-3v10l-6-3z"/></svg>',
     lock: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>',
     chevronDown: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6"/></svg>',
+    vistas: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="3.5" y="4.5" width="17" height="16" rx="3"/><path d="M3.5 9.5h17M9.2 9.5v11M14.8 9.5v11"/></svg>',
     users: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>',
     qr: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><path d="M14 14h3v3h-3zM20 14v3M14 20h7M20 20v0"/></svg>',
     share: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M4 12v7a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-7"/><polyline points="16 6 12 2 8 6"/><line x1="12" y1="2" x2="12" y2="15"/></svg>',
@@ -48,10 +49,12 @@
   const dHoyObj = D.parseYmd(hoyInicial);
 
   const UI = {
-    nivel: 'mes',                      // 'anio' | 'mes' | 'semana' | 'dia'
+    nivel: 'mes',                      // 'anio' | 'mes' | 'semana' | 'varios' | 'dia'
     anio: dHoyObj.getFullYear(),
     mes: dHoyObj.getMonth(),           // 0..11
     fechaSel: hoyInicial,              // YYYY-MM-DD
+    panelDia: false,                   // resumen del día abierto en Mes
+    menu: null,                        // 'vista' | 'gente' mientras hay un menú abierto
     sheet: null,                       // { tipo, ... }
     form: null,                        // Borrador de evento/recordatorio
     busquedaQ: '',
@@ -406,121 +409,207 @@
     return `${D.DIAS_CORTOS[D.indiceLunes(d)].toLowerCase()} ${d.getDate()} ${D.MESES_CORTOS[d.getMonth()].toLowerCase()}`;
   }
 
-  const NOMBRES_MODO_MES = {
-    compacta: 'Compacta',
-    apilada: 'Apilada',
-    detallada: 'Detallada',
-    lista: 'Lista'
-  };
-
-  /** Fila de filtros rápidos por persona (Año, Mes y Semana). */
-  function htmlFiltroPersonas() {
-    const foco = Store.P.foco || 'todos';
-    const modo = Store.P.modoMes || 'detallada';
-    const chip = (id, etiqueta, color) => `
-      <button type="button" class="foco-chip ${foco === id ? 'active' : ''}" data-action="set-foco" data-foco="${id}" aria-pressed="${foco === id}">
-        ${color ? `<i style="background:${color}"></i>` : ''}${esc(etiqueta)}
-      </button>`;
-    const btnModo = UI.nivel === 'mes' ? `
-      <button type="button" class="foco-chip foco-mode-btn ${UI.mostrarModosMes ? 'open' : ''}" data-action="toggle-month-modes" aria-expanded="${Boolean(UI.mostrarModosMes)}" aria-controls="month-modes-bar" aria-label="Cambiar vista del mes: ${NOMBRES_MODO_MES[modo] || 'Detallada'}">
-        <span>${NOMBRES_MODO_MES[modo] || 'Detallada'}</span>
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg>
-      </button>` : '';
-    return `
-      <div class="foco-wrap">
-        <div class="foco-row" role="group" aria-label="Filtrar por persona">
-          ${btnModo}
-          ${chip('todos', 'Todos', '')}
-          ${chip('arturo', obtenerCalendario('arturo').nombre, colorPersona('Arturo'))}
-          ${chip('mariana', obtenerCalendario('mariana').nombre, colorPersona('Mariana'))}
-          ${chip('juntos', 'Juntos', colorJuntos())}
-          ${!Store.esPrivadoDeOtro('finanzas') ? `
-          ${chip('finanzas', 'Finanzas', obtenerCalendario('finanzas').color)}
-          <button type="button" class="foco-chip foco-pagos" data-action="open-finanzas" aria-label="Pagos del mes">${ICONOS.card}<span>Pagos</span></button>` : ''}
-        </div>
-      </div>`;
+  /** «hoy, 8 pm», «viernes, 8 pm» o «vie 18 dic»: cuándo es, en pocas letras. */
+  function textoCuando(inst) {
+    const n = D.diferenciaDias(D.hoyYmd(), inst.fecha);
+    const dia = n >= 0 && n <= 1 ? textoRelativoDias(inst.fecha)
+      : n > 1 && n < 7 ? D.DIAS_LARGOS[D.indiceLunes(inst.fecha)].toLowerCase()
+      : fechaCorta(inst.fecha);
+    return inst.todoElDia ? dia : `${dia}, ${D.textoHora(inst.iniMinDia)}`;
   }
 
-  const NIVELES_ORDEN = ['anio', 'mes', 'semana', 'dia'];
+  const NOMBRES_NIVEL = { anio: 'Año', mes: 'Mes', semana: 'Semana', varios: 'Varios días', dia: 'Día' };
+  const NIVELES_ORDEN = ['anio', 'mes', 'semana', 'varios', 'dia'];
+  const NOMBRES_MODO_MES = { compacta: 'Compacta', apilada: 'Apilada', detallada: 'Detallada', lista: 'Lista' };
   const MODOS_MES_ORDEN = ['compacta', 'apilada', 'detallada', 'lista'];
-  const CLASES_ANIM_STAGE = ['anim-zoom-in', 'anim-zoom-out', 'anim-slide-left', 'anim-slide-right', 'anim-fade'];
-  let stageAnimTimer = null;
-  let ultimoTopbarHTML = '';
-  let ultimoDockCentroHTML = null;
+  const DIAS_VARIOS = 3;               // columnas de la vista «Varios días»
+  const ALTO_HORA = 64;                // px por hora en Día y Varios días (igual que --hora en los estilos)
 
-  function animarStage(stage, transicion) {
-    if (!stage) return;
-    clearTimeout(stageAnimTimer);
-    stage.classList.remove(...CLASES_ANIM_STAGE);
-    if (!transicion || transicion === 'none') return;
-    const clase = `anim-${transicion}`;
-    if (CLASES_ANIM_STAGE.indexOf(clase) < 0) return;
-    void stage.offsetWidth;
-    stage.classList.add(clase);
-    const limpiar = () => {
-      clearTimeout(stageAnimTimer);
-      stage.classList.remove(clase);
-      stage.removeEventListener('animationend', limpiar);
-    };
-    stage.addEventListener('animationend', limpiar, { once: true });
-    stageAnimTimer = setTimeout(limpiar, 320);
+  function modoMes() {
+    return MODOS_MES_ORDEN.indexOf(Store.P.modoMes) >= 0 ? Store.P.modoMes : 'detallada';
   }
 
-  function actualizarVisibilidadModosMes() {
-    const modesBar = document.getElementById('month-modes-bar');
-    const abierto = UI.nivel === 'mes' && Boolean(UI.mostrarModosMes);
-    if (modesBar) {
-      modesBar.classList.toggle('is-open', abierto);
-      modesBar.setAttribute('aria-hidden', String(!abierto));
-      if ('inert' in modesBar) modesBar.inert = !abierto;
-    }
-    const btn = document.querySelector('.foco-mode-btn');
-    if (btn) {
-      btn.classList.toggle('open', abierto);
-      btn.setAttribute('aria-expanded', String(abierto));
-    }
-    requestAnimationFrame(medirTopbar);
+  /** Mes en modo Compacta, Apilada o Detallada: los meses se deslizan uno tras otro. */
+  function esMesContinuo() {
+    return UI.nivel === 'mes' && modoMes() !== 'lista';
   }
 
   /* =========================================================================
-     Renderizado Principal (Barra Superior + Nivel Activo)
+     Menús del encabezado: cambiar vista y filtrar por persona
+     ========================================================================= */
+  function htmlOpcionMenu(o) {
+    return `
+      <button type="button" class="menu-item" role="${o.rol || 'menuitemradio'}" ${o.rol === 'menuitem' ? '' : `aria-checked="${Boolean(o.activo)}"`} data-action="${o.accion}" ${o.datos || ''}>
+        ${o.marca || ''}<span>${esc(o.texto)}${o.nota ? `<small>${esc(o.nota)}</small>` : ''}</span>
+      </button>`;
+  }
+
+  function htmlMenuVista() {
+    return `
+      <div role="group" aria-label="Vista">
+        ${NIVELES_ORDEN.map(n => htmlOpcionMenu({ accion: 'set-level', datos: `data-level="${n}"`, texto: NOMBRES_NIVEL[n], activo: UI.nivel === n })).join('')}
+      </div>
+      <div role="group" aria-label="Cómo se ve el mes">
+        <p class="menu-caption" aria-hidden="true">Mes como</p>
+        ${MODOS_MES_ORDEN.map(m => htmlOpcionMenu({ accion: 'set-month-mode', datos: `data-mode="${m}"`, texto: NOMBRES_MODO_MES[m], activo: modoMes() === m })).join('')}
+      </div>
+      <div role="group" aria-label="Hora">
+        ${htmlOpcionMenu({ rol: 'menuitemcheckbox', accion: 'toggle-24h', texto: 'Formato de 24 horas', activo: Boolean(Store.P.hora24) })}
+      </div>`;
+  }
+
+  function opcionesFoco() {
+    const ops = [
+      { id: 'todos', nombre: 'Todos', color: '' },
+      { id: 'arturo', nombre: obtenerCalendario('arturo').nombre, color: colorPersona('Arturo') },
+      { id: 'mariana', nombre: obtenerCalendario('mariana').nombre, color: colorPersona('Mariana') },
+      { id: 'juntos', nombre: 'Juntos', color: colorJuntos() }
+    ];
+    if (!Store.esPrivadoDeOtro('finanzas')) ops.push({ id: 'finanzas', nombre: 'Finanzas', color: obtenerCalendario('finanzas').color });
+    return ops;
+  }
+
+  function focoActual() {
+    return opcionesFoco().find(o => o.id === Store.P.foco) || opcionesFoco()[0];
+  }
+
+  function htmlMenuPersonas() {
+    const actual = focoActual().id;
+    return `
+      <div role="group" aria-label="Mostrar">
+        <p class="menu-caption" aria-hidden="true">Mostrar</p>
+        ${opcionesFoco().map(o => htmlOpcionMenu({
+          accion: 'set-foco',
+          datos: `data-foco="${o.id}"`,
+          texto: o.nombre,
+          activo: o.id === actual,
+          marca: o.color ? `<i class="menu-dot" style="background:${o.color}"></i>` : '<i class="menu-dot menu-dot-todos"></i>'
+        })).join('')}
+      </div>
+      <div role="group" aria-label="Más">
+        ${Store.esPrivadoDeOtro('finanzas') ? '' : htmlOpcionMenu({ rol: 'menuitem', accion: 'open-finanzas', texto: 'Pagos del mes' })}
+        ${htmlOpcionMenu({ rol: 'menuitem', accion: 'open-calendars', texto: 'Calendarios y sincronización', nota: avisoSync ? 'No se pudo sincronizar' : hayCalendariosOcultos() ? 'Hay calendarios ocultos' : '' })}
+      </div>`;
+  }
+
+  function hayCalendariosOcultos() {
+    return Store.calendariosVisiblesSet().size < Store.calendariosActivos().length;
+  }
+
+  function abrirMenu(tipo) {
+    const menu = document.getElementById('app-menu');
+    const fondo = document.getElementById('menu-backdrop');
+    if (!menu || !fondo) return;
+    UI.menu = tipo;
+    menu.innerHTML = tipo === 'vista' ? htmlMenuVista() : htmlMenuPersonas();
+    menu.setAttribute('aria-label', tipo === 'vista' ? 'Cambiar vista' : 'Personas y calendarios');
+    menu.setAttribute('aria-hidden', 'false');
+    menu.inert = false;
+    menu.scrollTop = 0;
+    menu.classList.add('open');
+    fondo.classList.add('open');
+    const btn = document.getElementById(`btn-menu-${tipo}`);
+    if (btn) btn.setAttribute('aria-expanded', 'true');
+    const primero = menu.querySelector('[aria-checked="true"]') || menu.querySelector('button');
+    if (primero) primero.focus({ preventScroll: true });
+  }
+
+  function cerrarMenu(devolverFoco) {
+    if (!UI.menu) return;
+    const btn = document.getElementById(`btn-menu-${UI.menu}`);
+    UI.menu = null;
+    const menu = document.getElementById('app-menu');
+    const fondo = document.getElementById('menu-backdrop');
+    if (btn) {
+      btn.setAttribute('aria-expanded', 'false');
+      if (devolverFoco) btn.focus({ preventScroll: true });
+    }
+    menu.classList.remove('open');
+    menu.setAttribute('aria-hidden', 'true');
+    menu.inert = true;
+    fondo.classList.remove('open');
+  }
+
+  /* =========================================================================
+     Transiciones: se acerca desde donde se tocó y se aleja hacia el centro
+     ========================================================================= */
+  const CLASES_ANIM_STAGE = ['anim-zoom-in', 'anim-zoom-out', 'anim-slide-left', 'anim-slide-right', 'anim-fade'];
+  let stageAnimTimer = null;
+  let animados = [];
+  let ultimoToque = null;              // { x, y, t } del último toque, para saber desde dónde acercarse
+  let ultimoTopbarHTML = '';
+  let ultimoTituloHTML = '';
+  let ultimoDockCentroHTML = null;
+
+  function quitarAnimacion() {
+    clearTimeout(stageAnimTimer);
+    animados.forEach(el => {
+      el.classList.remove(...CLASES_ANIM_STAGE);
+      el.style.transformOrigin = '';
+    });
+    animados = [];
+  }
+
+  function animarStage(stage, transicion) {
+    quitarAnimacion();
+    const clase = `anim-${transicion}`;
+    if (!stage || CLASES_ANIM_STAGE.indexOf(clase) < 0) return;
+    // En Mes solo se animan los meses a la vista: mover los 37 a la vez sería pesado para el teléfono
+    animados = esMesContinuo() ? mesesALaVista() : [stage];
+    const reciente = ultimoToque && performance.now() - ultimoToque.t < 600;
+    const x = transicion === 'zoom-in' && reciente ? ultimoToque.x : global.innerWidth / 2;
+    const y = transicion === 'zoom-in' && reciente ? ultimoToque.y : global.innerHeight / 2;
+    const cajas = animados.map(el => el.getBoundingClientRect());
+    animados.forEach((el, i) => {
+      el.style.transformOrigin = `${Math.round(x - cajas[i].left)}px ${Math.round(y - cajas[i].top)}px`;
+      el.classList.add(clase);
+    });
+    stageAnimTimer = setTimeout(quitarAnimacion, 340);
+  }
+
+  /* =========================================================================
+     Renderizado Principal (Encabezado + Vista Activa)
      ========================================================================= */
   function renderTodo(scrollDiaHora, transicion) {
-    renderTopbar();
     const stage = document.getElementById('view-stage');
     if (!stage) return;
+    const conTransicion = Boolean(transicion && transicion !== 'none');
+    const porHoras = UI.nivel === 'dia' || UI.nivel === 'varios';
 
-    // Limpiar cualquier transform residual de un gesto swipe antes de pintar
+    // Limpiar lo que haya dejado un gesto o una animación a medias antes de pintar
+    quitarAnimacion();
     stage.classList.remove('is-dragging', 'is-snapping');
     stage.style.transform = '';
     stage.style.opacity = '';
+    if (UI.nivel !== 'mes') UI.panelDia = false;
 
-    if (UI.nivel === 'anio') {
-      stage.innerHTML = htmlVistaAnio();
-    } else if (UI.nivel === 'mes') {
-      stage.innerHTML = htmlVistaMes();
-    } else if (UI.nivel === 'semana') {
-      stage.innerHTML = htmlVistaSemana();
+    renderTopbar();
+    medirTopbar();
+
+    if (esMesContinuo()) {
+      renderMesContinuo(stage, conTransicion);
     } else {
-      stage.innerHTML = htmlVistaDia();
-      if (scrollDiaHora) {
-        const suave = scrollDiaHora === 'smooth';
-        requestAnimationFrame(() => centrarScrollDia(suave));
+      stage.innerHTML = UI.nivel === 'anio' ? htmlVistaAnio()
+        : UI.nivel === 'mes' ? htmlMesLista(Store.filtroVisibilidad())
+        : UI.nivel === 'semana' ? htmlVistaSemana()
+        : UI.nivel === 'varios' ? htmlVistaVarios()
+        : htmlVistaDia();
+      if (conTransicion && !porHoras) {
+        global.scrollTo(0, 0);
+        // En Lista, el mes actual abre en el día de hoy
+        const hoyLista = document.getElementById('list-today-anchor');
+        if (hoyLista) hoyLista.scrollIntoView({ block: 'start' });
       }
+      if (porHoras && scrollDiaHora) centrarScrollDia(scrollDiaHora === 'smooth');
     }
+    if (conTransicion) animarStage(stage, transicion);
 
-    if (transicion && transicion !== 'none') {
-      if (UI.nivel !== 'dia' && global.scrollY > 0) {
-        global.scrollTo({ top: 0, behavior: 'auto' });
-      }
-      animarStage(stage, transicion);
-    }
-
+    pintarPanelDia();
     renderDock();
     revisarAvisosLocales();
   }
 
-  /** Botones flotantes: Hoy · próximo plan juntos · bandeja · nuevo. */
+  /** Barra inferior: Hoy · próximo plan juntos · bandeja · nuevo. */
   function renderDock() {
     const centro = document.getElementById('dock-center');
     const badge = document.getElementById('inbox-badge');
@@ -532,13 +621,13 @@
     const btnInbox = document.getElementById('btn-floating-inbox');
     if (btnInbox) btnInbox.setAttribute('aria-label', pendientes ? `Bandeja: ${pendientes} ${pendientes === 1 ? 'propuesta' : 'propuestas'}` : 'Bandeja de propuestas');
     if (!centro) return;
-    const prox = UI.nivel === 'dia' ? null : proximoJuntos();
+    const prox = proximoJuntos();
     const htmlCentro = prox ? `
-      <button type="button" class="glass-fab next-together" style="--cal:${colorJuntos()}" data-action="open-detail" data-event-id="${esc(prox.eventoId)}" data-date="${prox.fecha}">
+      <button type="button" class="glass-fab next-together" style="--cal:${colorJuntos()}" data-action="open-detail" data-event-id="${esc(prox.eventoId)}" data-date="${prox.fecha}" aria-label="Próximo plan juntos: ${esc(prox.titulo)}, ${esc(textoCuando(prox))}">
         ${ICONOS.heart}
         <span class="next-together-txt">
-          <span class="next-together-cap">Juntos · ${esc(textoRelativoDias(prox.fecha))}</span>
           <span class="next-together-title">${esc(prox.titulo)}</span>
+          <span class="next-together-cap">${esc(textoCuando(prox))}</span>
         </span>
       </button>` : '';
     if (htmlCentro !== ultimoDockCentroHTML) {
@@ -547,129 +636,89 @@
     }
   }
 
-  /** Alto real de la barra superior: la cabecera fija de la vista Día se pega justo debajo. */
+  /** Alto real del encabezado: lo que se queda fijo en Día y Varios días se pega justo debajo. */
   function medirTopbar() {
     const tb = document.getElementById('topbar');
     if (tb) document.documentElement.style.setProperty('--topbar-h', `${tb.offsetHeight}px`);
   }
 
-  function renderTopbar() {
-    requestAnimationFrame(medirTopbar);
-    const row = document.getElementById('topbar-row');
-    const modesBar = document.getElementById('month-modes-bar');
-    if (!row || !modesBar) return;
+  /** Qué dice el encabezado en cada vista. */
+  function datosEncabezado() {
+    const d = D.parseYmd(UI.fechaSel);
+    const anioHoy = new Date().getFullYear();
+    const mesDe = (anio, mes) => `${D.MESES[mes]}${anio === anioHoy ? '' : ' ' + anio}`;
+    if (UI.nivel === 'anio') return { titulo: String(UI.anio), pasos: ['Año anterior', 'Año siguiente'] };
+    if (UI.nivel === 'mes') {
+      return {
+        atras: String(UI.anio), accion: 'zoom-to-year', voz: `Ver el año ${UI.anio}`,
+        titulo: D.MESES[UI.mes],
+        pasos: modoMes() === 'lista' ? ['Mes anterior', 'Mes siguiente'] : null
+      };
+    }
+    const mes = mesDe(d.getFullYear(), d.getMonth());
+    const base = { atras: mes, accion: 'zoom-to-month', voz: `Volver a ${mes}` };
+    if (UI.nivel === 'semana') {
+      return Object.assign(base, { titulo: textoRangoDias(D.inicioSemanaLunes(UI.fechaSel), 7), pasos: ['Semana anterior', 'Semana siguiente'] });
+    }
+    if (UI.nivel === 'varios') {
+      return Object.assign(base, { titulo: textoRangoDias(UI.fechaSel, DIAS_VARIOS), pasos: ['Días anteriores', 'Días siguientes'] });
+    }
+    return Object.assign(base, { titulo: `${D.DIAS_LARGOS[D.indiceLunes(d)]} ${d.getDate()}` });
+  }
 
-    const infoSync = Store.obtenerInfoEstado();
-    const cals = Store.calendariosActivos();
-    const vis = Store.calendariosVisiblesSet();
-    const hayOcultos = vis.size < cals.length;
+  function renderTopbar() {
+    const row = document.getElementById('topbar-row');
+    const filaTitulo = document.getElementById('title-row');
+    const letras = document.getElementById('weekdays-bar');
+    if (!row || !filaTitulo || !letras) return;
 
     // El aviso se queda mientras se reintenta y se quita hasta que la sincronización funcione
+    const infoSync = Store.obtenerInfoEstado();
     if (infoSync.codigo === 'err') avisoSync = true;
     else if (infoSync.codigo === 'ok' || infoSync.codigo === 'off') avisoSync = false;
-    const derechaHTML = `
-      <div class="topbar-right">
-        <button type="button" class="icon-btn" data-action="open-search" aria-label="Buscar eventos">
-          ${ICONOS.search}
+
+    const e = datosEncabezado();
+    const foco = focoActual();
+    const filtrado = foco.id !== 'todos';
+    const ocultos = hayCalendariosOcultos();
+    const vozGente = ['Personas y calendarios', filtrado ? `Mostrando solo ${foco.nombre}` : '', avisoSync ? 'No se pudo sincronizar' : ocultos ? 'Hay calendarios ocultos' : ''].filter(Boolean).join('. ');
+    const htmlFila = `
+      ${e.atras ? `
+        <button type="button" class="back-btn tabular" data-action="${e.accion}" aria-label="${esc(e.voz)}">
+          ${ICONOS.back}<span>${esc(e.atras)}</span>
+        </button>` : '<span></span>'}
+      <div class="topbar-caps">
+        <button type="button" class="icon-btn" id="btn-menu-vista" data-action="menu-vista" aria-haspopup="menu" aria-expanded="false" aria-label="Cambiar vista. Ahora: ${NOMBRES_NIVEL[UI.nivel]}">${ICONOS.vistas}</button>
+        <button type="button" class="icon-btn" id="btn-menu-gente" data-action="menu-gente" aria-haspopup="menu" aria-expanded="false" aria-label="${esc(vozGente)}">
+          ${filtrado ? `<span class="avatar foco-avatar" style="--av:${foco.color}" aria-hidden="true">${foco.id === 'juntos' ? ICONOS.heart : esc(foco.nombre.slice(0, 1).toUpperCase())}</span>` : ICONOS.users}
+          ${avisoSync ? '<span class="sync-alert" aria-hidden="true">!</span>' : ocultos ? '<span class="filter-badge" aria-hidden="true"></span>' : ''}
         </button>
-        <button type="button" class="icon-btn" data-action="open-calendars" aria-label="Calendarios y filtros${avisoSync ? '. No se pudo sincronizar' : hayOcultos ? '. Hay calendarios ocultos' : ''}">
-          ${ICONOS.calendars}
-          ${avisoSync ? '<span class="sync-alert" aria-hidden="true">!</span>' : hayOcultos ? '<span class="filter-badge" aria-hidden="true"></span>' : ''}
-        </button>
-      </div>
-    `;
+        <button type="button" class="icon-btn" data-action="open-search" aria-label="Buscar eventos">${ICONOS.search}</button>
+      </div>`;
+    const htmlTitulo = `
+      <h1 class="big-title tabular" aria-live="polite">${esc(e.titulo)}</h1>
+      ${e.pasos ? `
+        <div class="title-steps">
+          <button type="button" class="nav-step-btn" data-action="step" data-delta="-1" aria-label="${e.pasos[0]}">${ICONOS.chevLeft}</button>
+          <button type="button" class="nav-step-btn" data-action="step" data-delta="1" aria-label="${e.pasos[1]}">${ICONOS.chevRight}</button>
+        </div>` : filtrado ? `
+        <button type="button" class="foco-tag" data-action="set-foco" data-foco="todos" aria-label="Quitar filtro: ${esc(foco.nombre)}">${esc(foco.nombre)}${ICONOS.close}</button>` : ''}`;
 
-    const levelBar = document.getElementById('level-bar');
-    if (levelBar) {
-      const seg = levelBar.querySelector('.segmented');
-      const idxNivel = Math.max(0, NIVELES_ORDEN.indexOf(UI.nivel));
-      if (seg) seg.style.setProperty('--seg-idx', String(idxNivel));
-      levelBar.querySelectorAll('[data-level]').forEach(b => {
-        const on = b.dataset.level === UI.nivel;
-        b.classList.toggle('active', on);
-        b.setAttribute('aria-selected', String(on));
-      });
+    if (htmlFila !== ultimoTopbarHTML) {
+      row.innerHTML = htmlFila;
+      ultimoTopbarHTML = htmlFila;
     }
-
-    let nuevoRowHTML = '';
-    if (UI.nivel === 'anio') {
-      UI.mostrarModosMes = false;
-      nuevoRowHTML = `
-        <div class="year-header-nav">
-          <h1 class="year-title-big tabular">${UI.anio}</h1>
-          <button type="button" class="nav-step-btn" data-action="step-year" data-delta="-1" aria-label="Año anterior">${ICONOS.chevLeft}</button>
-          <button type="button" class="nav-step-btn" data-action="step-year" data-delta="1" aria-label="Año siguiente">${ICONOS.chevRight}</button>
-        </div>
-        ${derechaHTML}
-      `;
-    } else if (UI.nivel === 'mes') {
-      const modo = Store.P.modoMes || 'detallada';
-      const segModos = modesBar.querySelector('.segmented');
-      const idxModo = Math.max(0, MODOS_MES_ORDEN.indexOf(modo));
-      if (segModos) segModos.style.setProperty('--seg-idx', String(idxModo));
-      MODOS_MES_ORDEN.forEach(m => {
-        const b = document.getElementById(`mode-btn-${m}`);
-        if (b) {
-          b.classList.toggle('active', m === modo);
-          b.setAttribute('aria-selected', String(m === modo));
-        }
-      });
-
-      nuevoRowHTML = `
-        <div class="topbar-left">
-          <button type="button" class="back-btn tabular" data-action="zoom-to-year" aria-label="Volver al año ${UI.anio}">
-            ${ICONOS.back}
-            <span>${UI.anio}</span>
-          </button>
-        </div>
-        <div class="topbar-center">
-          <button type="button" class="nav-step-btn" data-action="step-month" data-delta="-1" aria-label="Mes anterior">${ICONOS.chevLeft}</button>
-          <h1 class="topbar-title">${D.MESES[UI.mes]}</h1>
-          <button type="button" class="nav-step-btn" data-action="step-month" data-delta="1" aria-label="Mes siguiente">${ICONOS.chevRight}</button>
-        </div>
-        ${derechaHTML}
-      `;
-    } else if (UI.nivel === 'semana') {
-      UI.mostrarModosMes = false;
-      const nombreMes = D.MESES_CORTOS[D.parseYmd(UI.fechaSel).getMonth()];
-      nuevoRowHTML = `
-        <div class="topbar-left">
-          <button type="button" class="back-btn" data-action="zoom-to-month" aria-label="Volver a ${nombreMes}">
-            ${ICONOS.back}
-            <span>${nombreMes}</span>
-          </button>
-        </div>
-        <div class="topbar-center">
-          <button type="button" class="nav-step-btn" data-action="step-week" data-delta="-1" aria-label="Semana anterior">${ICONOS.chevLeft}</button>
-          <h1 class="topbar-title topbar-title-sm tabular">${esc(textoRangoSemana(D.inicioSemanaLunes(UI.fechaSel)))}</h1>
-          <button type="button" class="nav-step-btn" data-action="step-week" data-delta="1" aria-label="Semana siguiente">${ICONOS.chevRight}</button>
-        </div>
-        ${derechaHTML}
-      `;
-    } else {
-      UI.mostrarModosMes = false;
-      const d = D.parseYmd(UI.fechaSel);
-      const nombreMesCorto = D.MESES_CORTOS[d.getMonth()];
-      const nombreMesLargo = D.MESES[d.getMonth()];
-      nuevoRowHTML = `
-        <div class="topbar-left">
-          <button type="button" class="back-btn" data-action="zoom-to-month" aria-label="Volver a ${nombreMesLargo}">
-            ${ICONOS.back}
-            <span>${nombreMesCorto}</span>
-          </button>
-        </div>
-        <div class="topbar-center">
-          <h1 class="topbar-title tabular">${D.formatearTituloDia(UI.fechaSel)}</h1>
-        </div>
-        ${derechaHTML}
-      `;
+    if (htmlTitulo !== ultimoTituloHTML) {
+      // Solo cambia el texto mientras se deslizan los meses: así la voz lee el mes nuevo
+      const h1 = filaTitulo.querySelector('h1');
+      const resto = htmlTitulo.replace(/<h1[\s\S]*<\/h1>/, '');
+      if (h1 && filaTitulo.dataset.resto === resto) h1.textContent = e.titulo;
+      else filaTitulo.innerHTML = htmlTitulo;
+      filaTitulo.dataset.resto = resto;
+      ultimoTituloHTML = htmlTitulo;
     }
-
-    actualizarVisibilidadModosMes();
-    if (nuevoRowHTML !== ultimoTopbarHTML) {
-      row.innerHTML = nuevoRowHTML;
-      ultimoTopbarHTML = nuevoRowHTML;
-    }
+    if (!letras.firstChild) letras.innerHTML = D.DIAS_LETRA.map((l, i) => `<span class="${i >= 5 ? 'wknd' : ''}">${l}</span>`).join('');
+    letras.hidden = !esMesContinuo();
   }
 
   /* =========================================================================
@@ -701,7 +750,7 @@
     const nivelCalor = n => (n <= 0 ? 0 : n === 1 ? 1 : n === 2 ? 2 : 3);
 
     const cabDias = D.DIAS_LETRA.map((l, idx) =>
-      `<span class="${idx >= 5 ? 'wknd' : ''}">${l}</span>`
+      `<span class="${idx >= 5 ? 'wknd' : ''}">${l[0]}</span>`
     ).join('');
 
     let htmlMeses = '';
@@ -740,7 +789,6 @@
     }
 
     return `
-      ${htmlFiltroPersonas()}
       <section class="year-grid" id="year-grid">${htmlMeses}</section>
       <div class="heat-legend" aria-hidden="true">
         <span>Menos</span><i class="heat-1"></i><i class="heat-2"></i><i class="heat-3"></i><span>Más eventos</span>
@@ -751,11 +799,12 @@
 
 
   /* =========================================================================
-     Nivel 2b: Vista Semana en carriles (una fila por día, un carril por persona)
+     Nivel 2b: Vista Semana (una fila por día, un renglón por evento)
      ========================================================================= */
-  function textoRangoSemana(lunes) {
-    const ini = D.parseYmd(lunes);
-    const fin = D.parseYmd(D.sumarDias(lunes, 6));
+  /** «14 – 20 dic» o «28 dic – 3 ene». */
+  function textoRangoDias(desde, cuantos) {
+    const ini = D.parseYmd(desde);
+    const fin = D.parseYmd(D.sumarDias(desde, cuantos - 1));
     const mi = D.MESES_CORTOS[ini.getMonth()].toLowerCase();
     const mf = D.MESES_CORTOS[fin.getMonth()].toLowerCase();
     return ini.getMonth() === fin.getMonth()
@@ -766,274 +815,373 @@
   function htmlVistaSemana() {
     const hoy = D.hoyYmd();
     const lunes = D.inicioSemanaLunes(UI.fechaSel);
-    const domingo = D.sumarDias(lunes, 6);
-    const instancias = expandirVista(Store.filtroVisibilidad(), lunes, domingo);
-
-    const porDia = new Map();
-    const totales = { total: 0, Arturo: 0, Mariana: 0, ambos: 0, finanzas: 0 };
-    instancias.forEach(it => {
-      if (!porDia.has(it.fecha)) porDia.set(it.fecha, []);
-      porDia.get(it.fecha).push(it);
-      if (it.esFestivoAuto) return;
-      totales.total++;
-      const d = duenoInstancia(it);
-      if (totales[d] != null) totales[d]++;
-    });
-
-    const tile = (num, etiqueta, color) => `
-      <div class="week-tile"><span class="week-tile-num tabular" ${color ? `style="color:${color}"` : ''}>${num}</span><span class="week-tile-lbl">${esc(etiqueta)}</span></div>`;
-
-    const CARRILES = [
-      { clave: 'Arturo', avatar: htmlAvatar('Arturo', 20) },
-      { clave: 'Mariana', avatar: htmlAvatar('Mariana', 20) },
-      { clave: 'ambos', avatar: htmlAvatar('ambos', 20) },
-      { clave: 'festivo', avatar: `<span class="avatar avatar-star" style="--av:${obtenerCalendario('festivos_mx').color};width:20px;height:20px" aria-hidden="true">★</span>` }
-    ];
-
+    const instancias = expandirVista(Store.filtroVisibilidad(), lunes, D.sumarDias(lunes, 6));
     const hayPlanes = hayPlanesCapturados();
+
     let filas = '';
     for (let i = 0; i < 7; i++) {
       const f = D.sumarDias(lunes, i);
-      const lista = porDia.get(f) || [];
-      const esHoy = f === hoy;
+      const lista = instancias.filter(it => it.fecha === f);
       const pagos = lista.filter(it => duenoInstancia(it) === 'finanzas');
-      const pagosPend = pagos.filter(it => !it.completado).length;
-
-      const carriles = CARRILES.map(c => {
-        const items = lista.filter(it => duenoInstancia(it) === c.clave);
-        if (!items.length) return '';
-        return `
-          <div class="lane">
-            ${c.avatar}
-            <div class="lane-items">
-              ${items.map(it => `
-                <button type="button" class="lane-chip ${it.completado ? 'done' : ''} ${esPropuestaPendiente(it) ? 'is-proposal' : ''}" style="${varsColorCalendario(it.calendarioId)}" data-action="open-detail" data-event-id="${esc(it.eventoId)}" data-date="${it.fecha}">
-                  ${it.todoElDia ? '' : `<b class="tabular">${esc(it.inicioHora || D.minutosAHm(it.iniMinDia))}</b>`}<span>${esc(it.titulo)}</span>
-                </button>`).join('')}
-            </div>
-          </div>`;
-      }).join('');
-
+      const pendientes = pagos.filter(it => !it.completado).length;
+      const agrupar = pagos.length > 1;
+      const eventos = lista.filter(it => !agrupar || duenoInstancia(it) !== 'finanzas');
       // Se revisa la agenda completa, no solo lo que deja ver el filtro
       const libre = sePuedeOfrecerLibre(f);
-      const destacarLibre = esHoy || i >= 5;
+
       filas += `
-        <section class="week-row ${esHoy ? 'today' : ''}">
-          <button type="button" class="week-row-date" data-action="zoom-to-day" data-date="${f}" aria-label="Ver ${esc(D.formatearFechaLarga(f))}">
+        <section class="week-row ${f === hoy ? 'today' : ''} ${i >= 5 ? 'wknd' : ''}">
+          <button type="button" class="week-row-date" data-action="zoom-to-day" data-date="${f}" aria-label="Ver ${esc(D.formatearFechaLarga(f))}${f === hoy ? ', hoy' : ''}">
             <span class="week-row-dow">${D.DIAS_CORTOS[i]}</span>
             <span class="week-row-num tabular">${D.parseYmd(f).getDate()}</span>
           </button>
           <div class="week-row-body">
-            ${carriles}
-            ${libre ? `
-              <div class="free-pill ${destacarLibre ? 'is-accent' : 'is-subtle'}" style="--cal:${colorJuntos()}">
-                <span>Libres los dos</span>
-                <button type="button" class="free-pill-btn" data-action="propose-on" data-date="${f}">Proponer</button>
-              </div>` : !carriles ? '<span class="week-empty">Sin eventos</span>' : ''}
+            ${agrupar ? `
+              <button type="button" class="week-ev ${pendientes ? '' : 'done'}" data-action="open-finanzas">
+                <span class="avatar" style="--av:${obtenerCalendario('finanzas').color}" aria-hidden="true">${ICONOS.card}</span>
+                <span class="week-ev-title">${pagos.length} pagos</span>
+                <span class="week-ev-time">${pendientes ? `${pendientes} por pagar` : 'Listos'}</span>
+              </button>` : ''}
+            ${eventos.map(htmlEventoSemana).join('')}
+            ${libre ? htmlLibres(f, 'Libres los dos', 'Proponer') : lista.length ? '' : '<span class="week-empty">Sin eventos</span>'}
           </div>
-          ${pagos.length ? `
-            <button type="button" class="pay-badge ${pagosPend ? '' : 'all-done'}" style="--cal:${obtenerCalendario('finanzas').color}" data-action="open-finanzas" aria-label="${pagos.length} de finanzas">
-              ${ICONOS.card}<span class="tabular">${pagos.length}</span>
-            </button>` : ''}
         </section>`;
     }
+    return `${hayPlanes ? '' : htmlInvitaPrimerEvento()}<div class="week-rows">${filas}</div>`;
+  }
 
+  function htmlEventoSemana(it) {
+    const d = duenoInstancia(it);
+    const marca = d === 'Arturo' || d === 'Mariana' || d === 'ambos'
+      ? htmlAvatar(d, 22)
+      : `<span class="avatar" style="--av:${obtenerCalendario(it.calendarioId).color}" aria-hidden="true">${d === 'finanzas' ? ICONOS.card : '★'}</span>`;
+    const quien = d === 'ambos' ? 'Juntos' : d === 'Arturo' || d === 'Mariana' ? d : obtenerCalendario(it.calendarioId).nombre;
+    const cuando = it.todoElDia ? 'Todo el día' : it.fecha > it.fechaOcurrencia ? `hasta ${D.textoHora(it.finMinDia)}` : D.textoHora(it.iniMinDia);
     return `
-      ${htmlFiltroPersonas()}
-      <div class="week-tiles">
-        ${tile(totales.total, 'Eventos', '')}
-        ${tile(totales.Arturo, obtenerCalendario('arturo').nombre, colorPersona('Arturo'))}
-        ${tile(totales.Mariana, obtenerCalendario('mariana').nombre, colorPersona('Mariana'))}
-        ${tile(totales.ambos, 'Juntos', colorJuntos())}
-      </div>
-      ${hayPlanes ? '' : htmlInvitaPrimerEvento()}
-      <div class="week-rows">${filas}</div>
-    `;
+      <button type="button" class="week-ev ${clasesEvento(it)}" data-action="open-detail" data-event-id="${esc(it.eventoId)}" data-date="${it.fecha}" aria-label="${esc(`${it.titulo}, ${quien}, ${cuando}${esPropuestaPendiente(it) ? ', propuesta pendiente' : ''}`)}">
+        ${marca}
+        <span class="week-ev-title">${esc(it.titulo)}</span>
+        <span class="week-ev-time tabular">${esc(cuando)}</span>
+      </button>`;
   }
 
   /* =========================================================================
-     Nivel 2: Vista Mes (Compacta, Apilada, Detallada, Lista)
+     Nivel 2: Mes continuo (Compacta, Apilada, Detallada)
+     Los meses se apilan y se deslizan. Cada uno reserva su altura exacta desde el
+     principio y se llena de eventos solo cuando está por entrar a la pantalla.
      ========================================================================= */
-  function construirCeldasMes(anio, mes0a11) {
-    const primero = new Date(anio, mes0a11, 1);
-    const offset = D.indiceLunes(primero);
-    const inicioGrilla = new Date(anio, mes0a11, 1 - offset);
-    const celdas = [];
-    // 5 o 6 filas según requiera el mes
-    const diasMes = D.diasEnMes(anio, mes0a11);
-    const totalCeldas = (offset + diasMes) > 35 ? 42 : 35;
+  const MESES_ALREDEDOR = 18;          // meses disponibles antes y después del centro
+  let flujo = null;                    // { centro, modo } de lo que está dibujado
+  let scrollPendiente = false;
+  let timerRecentrar = null;
 
-    for (let i = 0; i < totalCeldas; i++) {
-      const dt = new Date(inicioGrilla.getFullYear(), inicioGrilla.getMonth(), inicioGrilla.getDate() + i);
-      const fecha = D.formatYmd(dt);
-      celdas.push({
-        fecha,
-        dia: dt.getDate(),
-        enMes: dt.getMonth() === mes0a11,
-        wknd: (i % 7) >= 5
-      });
-    }
-    return celdas;
+  const indiceMes = (anio, mes) => anio * 12 + mes;
+  const semanasDelMes = (anio, mes) => Math.ceil((D.indiceLunes(new Date(anio, mes, 1)) + D.diasEnMes(anio, mes)) / 7);
+
+  /** Día que queda elegido al llegar a un mes: hoy si es el actual; si no, el 1. */
+  function fechaParaMes(anio, mes) {
+    const hoy = D.hoyYmd();
+    const prefijo = `${anio}-${D.pad2(mes + 1)}`;
+    return hoy.slice(0, 7) === prefijo ? hoy : `${prefijo}-01`;
   }
 
-  function htmlVistaMes() {
-    const modo = Store.P.modoMes || 'detallada';
-    const visibles = Store.filtroVisibilidad();
-
-    if (modo === 'lista') {
-      return htmlMesLista(visibles);
+  function construirFlujo(stage, centro) {
+    const modo = modoMes();
+    let html = '';
+    for (let i = centro - MESES_ALREDEDOR; i <= centro + MESES_ALREDEDOR; i++) {
+      html += `<section class="mes" data-idx="${i}" style="--semanas:${semanasDelMes(Math.floor(i / 12), i % 12)}"></section>`;
     }
+    stage.innerHTML = `<div class="month-flow modo-${modo}" id="month-flow">${html}</div>`;
+    flujo = { centro, modo };
+  }
 
-    const celdas = construirCeldasMes(UI.anio, UI.mes);
-    const desde = celdas[0].fecha;
-    const hasta = celdas[celdas.length - 1].fecha;
-    const instancias = expandirVista(visibles, desde, hasta);
+  function seccionMes(idx) {
+    return document.querySelector(`#month-flow > [data-idx="${idx}"]`);
+  }
+
+  function altoEncabezado() {
+    const tb = document.getElementById('topbar');
+    return tb ? tb.offsetHeight : 0;
+  }
+
+  /** Alto de lo que tapa la parte de abajo: la barra y, si está abierto, el resumen del día. */
+  function altoInferior() {
+    const dock = document.querySelector('.floating-dock');
+    const panel = document.getElementById('day-panel');
+    return (dock ? dock.offsetHeight : 0) + (panel && panel.classList.contains('open') ? panel.offsetHeight + 8 : 0);
+  }
+
+  function mesesALaVista() {
+    return Array.from(document.querySelectorAll('#month-flow > .lleno')).filter(s => {
+      const r = s.getBoundingClientRect();
+      return r.bottom > 0 && r.top < global.innerHeight;
+    });
+  }
+
+  function llenarMesesCercanos() {
+    const alto = global.innerHeight;
+    document.querySelectorAll('#month-flow > .mes:not(.lleno)').forEach(s => {
+      const r = s.getBoundingClientRect();
+      if (r.bottom < -alto || r.top > alto * 2) return;
+      s.innerHTML = htmlMes(+s.dataset.idx, flujo.modo);
+      s.classList.add('lleno');
+    });
+  }
+
+  /** Posición de scroll para ver un mes desde arriba y, si hace falta, un poco más abajo para ver `fecha`. */
+  function destinoMes(idx, fecha) {
+    const s = seccionMes(idx);
+    if (!s) return null;
+    const arriba = altoEncabezado();
+    let y = s.getBoundingClientRect().top + global.scrollY - arriba;
+    const anio = Math.floor(idx / 12);
+    const mes = idx % 12;
+    if (fecha && fecha.slice(0, 7) === `${anio}-${D.pad2(mes + 1)}`) {
+      const semanas = semanasDelMes(anio, mes);
+      const fila = Math.floor((D.indiceLunes(new Date(anio, mes, 1)) + D.parseYmd(fecha).getDate() - 1) / 7);
+      const nombre = parseFloat(getComputedStyle(s).getPropertyValue('--alto-nombre')) || 36;
+      const finFila = nombre + ((s.offsetHeight - nombre) / semanas) * (fila + 1);
+      y += Math.max(0, finFila - (global.innerHeight - arriba - altoInferior()));
+    }
+    return Math.max(0, Math.round(y));
+  }
+
+  function renderMesContinuo(stage, irAlMes) {
+    const idx = indiceMes(UI.anio, UI.mes);
+    const nuevo = !document.getElementById('month-flow') || !flujo || flujo.modo !== modoMes() ||
+      Math.abs(idx - flujo.centro) > MESES_ALREDEDOR - 3;
+    if (nuevo) {
+      construirFlujo(stage, idx);
+    } else {
+      // Mismos meses con datos nuevos: se vacían sin que cambie la altura ni la posición
+      document.querySelectorAll('#month-flow > .lleno').forEach(s => s.classList.remove('lleno'));
+    }
+    if (nuevo || irAlMes) global.scrollTo(0, destinoMes(idx, UI.fechaSel));
+    llenarMesesCercanos();
+  }
+
+  /** Mientras se deslizan los meses: llena los que llegan y cambia el título. */
+  function alDesplazar() {
+    scrollPendiente = false;
+    if (!esMesContinuo() || UI.sheet || !flujo) return;
+    llenarMesesCercanos();
+    const limite = altoEncabezado() + 150;
+    let idx = null;
+    const secciones = document.querySelectorAll('#month-flow > .mes');
+    for (let i = 0; i < secciones.length; i++) {
+      if (secciones[i].getBoundingClientRect().top > limite) break;
+      idx = +secciones[i].dataset.idx;
+    }
+    if (idx !== null && idx !== indiceMes(UI.anio, UI.mes)) {
+      UI.anio = Math.floor(idx / 12);
+      UI.mes = idx % 12;
+      // Con el resumen cerrado, «+» y las otras vistas usan el mes que se está viendo
+      if (!UI.panelDia) UI.fechaSel = fechaParaMes(UI.anio, UI.mes);
+      renderTopbar();
+    }
+    clearTimeout(timerRecentrar);
+    timerRecentrar = setTimeout(recentrarFlujo, 240);
+  }
+
+  /** Al acercarse a una orilla, agrega más meses sin mover lo que se está viendo. */
+  function recentrarFlujo() {
+    if (!esMesContinuo() || !flujo || UI.sheet) return;
+    const idx = indiceMes(UI.anio, UI.mes);
+    const s = seccionMes(idx);
+    if (!s || Math.abs(idx - flujo.centro) <= MESES_ALREDEDOR - 4) return;
+    const desfase = s.getBoundingClientRect().top;
+    construirFlujo(document.getElementById('view-stage'), idx);
+    global.scrollTo(0, seccionMes(idx).getBoundingClientRect().top + global.scrollY - desfase);
+    llenarMesesCercanos();
+  }
+
+  function htmlMes(idx, modo) {
+    const anio = Math.floor(idx / 12);
+    const mes = idx % 12;
+    const prefijo = `${anio}-${D.pad2(mes + 1)}`;
+    const ultimo = D.diasEnMes(anio, mes);
+    const hueco = D.indiceLunes(new Date(anio, mes, 1));
+    const hoy = D.hoyYmd();
+    const fechaDe = dia => `${prefijo}-${D.pad2(dia)}`;
 
     const porDia = new Map();
-    for (let i = 0; i < instancias.length; i++) {
-      const it = instancias[i];
+    expandirVista(Store.filtroVisibilidad(), fechaDe(1), fechaDe(ultimo)).forEach(it => {
       if (!porDia.has(it.fecha)) porDia.set(it.fecha, []);
       porDia.get(it.fecha).push(it);
-    }
+    });
 
-    const hoy = D.hoyYmd();
-    const cabDias = `
-      <div class="weekdays-bar" aria-hidden="true">
-        ${D.DIAS_LETRA.map((l, idx) => `<span class="${idx >= 5 ? 'wknd' : ''}">${l}</span>`).join('')}
-      </div>
-    `;
-
-    let htmlCeldas = '';
-    for (let i = 0; i < celdas.length; i++) {
-      const c = celdas[i];
-      const evs = porDia.get(c.fecha) || [];
-      const esHoy = c.fecha === hoy;
-      const esSel = c.fecha === UI.fechaSel;
-      const clases = [
-        'm-cell',
-        !c.enMes ? 'outside' : '',
-        c.wknd ? 'wknd' : '',
-        esHoy ? 'today' : '',
-        esSel ? 'selected' : ''
-      ].filter(Boolean).join(' ');
-
-      let interior = '';
-      if (modo === 'compacta') {
-        // Un punto por calendario (no por evento): se lee de un vistazo quién tiene algo
-        const vistos = [];
-        evs.forEach(ev => { if (vistos.indexOf(ev.calendarioId) < 0) vistos.push(ev.calendarioId); });
-        const dots = vistos.slice(0, 5).map(calId =>
-          `<i style="background:${obtenerCalendario(calId).color}"></i>`
-        ).join('');
-        interior = `<div class="compact-dots">${dots}</div>`;
-      } else if (modo === 'apilada') {
-        const barras = evs.slice(0, 3).map(ev =>
-          `<span class="stack-bar ${ev.tipo === 'recordatorio' ? 'reminder' : ''}" style="background:${obtenerCalendario(ev.calendarioId).color}"></span>`
-        ).join('');
-        const extra = evs.length > 3 ? `<span class="stack-more">+${evs.length - 3}</span>` : '';
-        interior = `<div class="stack-bars">${barras}${extra}</div>`;
-      } else {
-        // Modo Detallada (por defecto)
-        const maxPills = 2;
-        const pills = evs.slice(0, maxPills).map(ev => `
-          <div class="cell-pill ${ev.completado ? 'done' : ''} ${esPropuestaPendiente(ev) ? 'is-proposal' : ''}" style="${varsColorCalendario(ev.calendarioId)}" data-action="open-detail" data-event-id="${esc(ev.eventoId)}" data-date="${c.fecha}">
-            ${esc(ev.titulo)}
-          </div>
-        `).join('');
-        const extra = evs.length > maxPills ? `<span class="cell-more">+${evs.length - maxPills} más</span>` : '';
-        interior = `<div class="cell-pills">${pills}${extra}</div>`;
+    let semanas = '';
+    for (let s = 0; s < semanasDelMes(anio, mes); s++) {
+      const dias = [];
+      for (let c = 0; c < 7; c++) {
+        const dia = s * 7 + c - hueco + 1;
+        if (dia >= 1 && dia <= ultimo) dias.push({ col: c, dia, fecha: fechaDe(dia), evs: porDia.get(fechaDe(dia)) || [] });
       }
-
-      htmlCeldas += `
-        <div class="${clases} tabular" role="button" tabindex="0" data-action="tap-month-cell" data-date="${c.fecha}" aria-label="${D.formatearFechaLarga(c.fecha)}, ${evs.length} eventos">
-          <span class="m-num">${c.dia}</span>
-          ${interior}
-        </div>
-      `;
+      const celdas = dias.map(d => {
+        const esHoy = d.fecha === hoy;
+        const sel = UI.panelDia && d.fecha === UI.fechaSel;
+        const voz = [D.formatearFechaLarga(d.fecha) + (esHoy ? ', hoy' : ''), d.evs.length
+          ? `${d.evs.length} ${d.evs.length === 1 ? 'evento' : 'eventos'}: ${d.evs.slice(0, 3).map(e => e.titulo).join(', ')}`
+          : 'sin eventos'].join(', ');
+        return `
+          <button type="button" class="m-dia ${d.col >= 5 ? 'wknd' : ''} ${esHoy ? 'today' : ''} ${sel ? 'selected' : ''}" style="grid-column:${d.col + 1}" data-action="tap-month-cell" data-date="${d.fecha}" ${esHoy ? 'aria-current="date"' : ''} aria-label="${esc(voz)}">
+            <span class="m-num tabular">${d.dia}</span>
+            ${modo === 'compacta' ? htmlPuntosDia(d.evs) : modo === 'apilada' ? htmlRayasDia(d.evs) : ''}
+          </button>`;
+      }).join('');
+      semanas += `<div class="m-semana">${celdas}${modo === 'detallada' ? `<div class="m-capa" aria-hidden="true">${htmlEventosSemana(dias)}</div>` : ''}</div>`;
     }
-
-    // Leyenda compacta de calendarios visibles en modo Apilada
-    let leyendaHTML = '';
-    if (modo === 'apilada') {
-      const calsVisibles = Store.calendariosActivos().filter(c => visibles(c.id));
-      leyendaHTML = `
-        <div class="calendar-legend-strip">
-          ${calsVisibles.map(c => `<span class="legend-chip"><i style="background:${colorCal(c)}"></i>${esc(c.id === 'novios' ? 'Juntos' : c.nombre)}</span>`).join('')}
-        </div>
-      `;
-    }
-
-    const delDiaSel = porDia.get(UI.fechaSel) || expandirVista(visibles, UI.fechaSel, UI.fechaSel);
-    const resumenHTML = htmlResumenDiaMes(UI.fechaSel, delDiaSel, hoy);
 
     return `
-      ${htmlFiltroPersonas()}
-      ${cabDias}
-      <div class="month-grid mode-${modo}" id="month-grid" style="--filas:${celdas.length / 7}">${htmlCeldas}</div>
-      ${leyendaHTML}
-      ${resumenHTML}
-    `;
+      <h2 class="m-nombre"><span style="grid-column:${Math.min(hueco + 1, 5)} / -1">${D.MESES_CORTOS[mes]}${mes === 0 ? ` <small>${anio}</small>` : ''}</span></h2>
+      ${semanas}`;
   }
 
-  function htmlResumenDiaMes(fecha, delDiaSel, hoyStr) {
-    const hoy = hoyStr || D.hoyYmd();
-    const lista = delDiaSel || expandirVista(Store.filtroVisibilidad(), fecha, fecha);
-    const esSelHoy = fecha === hoy;
-    const juntosSel = lista.filter(ev => duenoInstancia(ev) === 'ambos').length;
-    const libreSel = sePuedeOfrecerLibre(fecha);
+  /** Compacta: un punto por calendario (no por evento), para ver de un vistazo quién tiene algo. */
+  function htmlPuntosDia(evs) {
+    const cals = Array.from(new Set(evs.map(e => e.calendarioId))).slice(0, 5);
+    return `<span class="m-puntos">${cals.map(id => `<i style="background:${obtenerCalendario(id).color}"></i>`).join('')}</span>`;
+  }
 
+  /** Apilada: una raya por evento, con el color de su calendario. */
+  function htmlRayasDia(evs) {
+    return `<span class="m-rayas">${evs.slice(0, 3).map(e => `<i class="${e.tipo === 'recordatorio' ? 'reminder' : ''}" style="background:${obtenerCalendario(e.calendarioId).color}"></i>`).join('')}${evs.length > 3 ? `<b>+${evs.length - 3}</b>` : ''}</span>`;
+  }
+
+  /** ¿Se dibuja como barra? Lo que dura días completos; una salida que termina de madrugada no. */
+  function esDeVariosDias(it) {
+    if (!it.finFecha || it.finFecha <= it.fechaOcurrencia) return false;
+    if (it.todoElDiaEvento) return true;
+    return D.diferenciaDias(it.fechaOcurrencia, it.finFecha) * 1440 + D.hmAMinutos(it.finHora) - D.hmAMinutos(it.inicioHora) >= 1440;
+  }
+
+  const claveInstancia = it => `${it.eventoId}::${it.fechaOcurrencia}`;
+
+  /**
+   * Reparte los eventos de varios días en renglones para que ninguno se encime.
+   * Devuelve [{ it, a, b, renglon }], con `a` y `b` como posiciones dentro de `dias`.
+   */
+  function repartirBarras(dias) {
+    const porClave = new Map();
+    dias.forEach((d, i) => d.evs.filter(esDeVariosDias).forEach(it => {
+      const previa = porClave.get(claveInstancia(it));
+      if (previa) previa.b = i;
+      else porClave.set(claveInstancia(it), { it, a: i, b: i });
+    }));
+    const ocupados = [];
+    return Array.from(porClave.values())
+      .sort((x, y) => x.a - y.a || y.b - x.b)
+      .map(barra => {
+        let r = 0;
+        while (ocupados[r] && ocupados[r].some(o => o.a <= barra.b && o.b >= barra.a)) r++;
+        (ocupados[r] = ocupados[r] || []).push(barra);
+        return Object.assign(barra, { renglon: r });
+      });
+  }
+
+  function clasesEvento(it) {
+    return `${it.completado ? 'done' : ''} ${esPropuestaPendiente(it) ? 'is-proposal' : ''}`;
+  }
+
+  /**
+   * Detallada: cada día tiene tres renglones bajo el número. Las barras de varios días usan como
+   * mucho dos; el tercero queda siempre para un evento del día o para «+N más».
+   */
+  function htmlEventosSemana(dias) {
+    const RENGLONES = 3;
+    const pos = (col, cuantos, renglon) => `left:calc(${col} * 100% / 7);width:calc(${cuantos} * 100% / 7);--r:${renglon};`;
+    const barras = repartirBarras(dias);
+    let html = barras.filter(b => b.renglon < RENGLONES - 1).map(b => {
+      const viene = dias[b.a].fecha > b.it.fechaOcurrencia;
+      const sigue = dias[b.b].fecha < b.it.finFecha;
+      return `<span class="m-ev barra ${viene ? 'viene' : ''} ${sigue ? 'sigue' : ''} ${clasesEvento(b.it)}" style="${varsColorCalendario(b.it.calendarioId)}${pos(dias[b.a].col, b.b - b.a + 1, b.renglon)}"><b>${esc(b.it.titulo)}</b></span>`;
+    }).join('');
+
+    dias.forEach((d, i) => {
+      const deEsteDia = barras.filter(b => b.a <= i && b.b >= i);
+      const usados = new Set(deEsteDia.filter(b => b.renglon < RENGLONES - 1).map(b => b.renglon));
+      const libres = [0, 1, 2].filter(r => !usados.has(r));
+      // Lo que termina de madrugada se dibuja solo el día en que empieza
+      const sueltos = d.evs.filter(it => !esDeVariosDias(it) && it.fecha === it.fechaOcurrencia);
+      const tapadas = deEsteDia.length - usados.size;
+      const caben = tapadas || sueltos.length > libres.length ? libres.length - 1 : sueltos.length;
+      let sobra = libres.length - sueltos.length;
+      let n = 0;
+      sueltos.slice(0, caben).forEach(it => {
+        const r = libres[n++];
+        const doble = sobra > 0 && !it.todoElDia && libres[n] === r + 1;
+        if (doble) { n++; sobra--; }
+        html += `<span class="m-ev ${doble ? 'doble' : ''} ${clasesEvento(it)}" style="${varsColorCalendario(it.calendarioId)}${pos(d.col, 1, r)}"><b>${esc(it.titulo)}</b>${doble ? `<small>${D.textoHora(it.iniMinDia)}</small>` : ''}</span>`;
+      });
+      const faltan = sueltos.length - caben + tapadas;
+      if (faltan > 0) html += `<span class="m-mas" style="${pos(d.col, 1, libres[libres.length - 1])}">+${faltan} más</span>`;
+    });
+    return html;
+  }
+
+  /* ---------- Resumen del día tocado en Mes ---------- */
+  function pintarPanelDia() {
+    const panel = document.getElementById('day-panel');
+    if (!panel) return;
+    const enMes = esMesContinuo();
+    const invitar = enMes && !hayPlanesCapturados();
+    const abierto = enMes && (UI.panelDia || invitar);
+    if (abierto) panel.innerHTML = UI.panelDia ? htmlPanelDia(UI.fechaSel) : htmlInvitaPrimerEvento();
+    panel.classList.toggle('open', abierto);
+    panel.setAttribute('aria-hidden', String(!abierto));
+    panel.inert = !abierto;
+    // Deja lugar para ver la última semana aunque el resumen esté abierto
+    document.documentElement.style.setProperty('--alto-panel', abierto ? `${panel.offsetHeight + 8}px` : '0px');
+  }
+
+  function htmlPanelDia(fecha) {
+    const hoy = D.hoyYmd();
+    const lista = expandirVista(Store.filtroVisibilidad(), fecha, fecha);
+    // En pantallas bajas caben menos renglones: el resumen nunca debe tapar la semana elegida
+    const dock = document.querySelector('.floating-dock');
+    const lugar = global.innerHeight - altoEncabezado() - (dock ? dock.offsetHeight : 0) - 102 - 130;
+    const MAX = Math.max(1, Math.min(4, Math.floor(lugar / 58)));
     return `
-      <section class="day-summary-panel" id="day-summary-panel">
-        <div class="day-summary-header">
-          <h2 class="day-summary-title">${esc(D.formatearFechaLarga(fecha))}</h2>
-          <div class="day-summary-actions">
-            ${esSelHoy ? `<span class="day-summary-badge">Hoy${lista.length ? ' · ' + lista.length : ''}</span>` : ''}
-            ${juntosSel ? `<span class="day-summary-badge juntos" style="--cal:${colorJuntos()}">${juntosSel} juntos</span>` : ''}
-            <button type="button" class="open-day-link" data-action="zoom-to-day" data-date="${fecha}">
-              Ver día ›
-            </button>
-          </div>
-        </div>
-        ${lista.length
-          ? `<div class="agenda-card-list">${lista.map(ev => htmlTarjetaEventoFila(ev, hoy)).join('')}</div>`
-          : libreSel
-            ? `<div class="free-pill free-pill-lg" style="--cal:${colorJuntos()}"><span>Día libre para los dos</span><button type="button" class="free-pill-btn" data-action="propose-on" data-date="${fecha}">Proponer plan</button></div>`
-            : !hayPlanesCapturados() ? htmlInvitaPrimerEvento()
-            : `<button type="button" class="empty-day-box" style="width:100%" data-action="open-create">Sin eventos programados · Toca aquí o <b>+</b> para agregar</button>`
-        }
-      </section>
-    `;
+      <div class="day-panel-head">
+        <h2 aria-live="polite">${D.DIAS_LARGOS[D.indiceLunes(fecha)]} ${D.parseYmd(fecha).getDate()}${fecha === hoy ? ' <small>hoy</small>' : ''}</h2>
+        <button type="button" class="pill-btn" data-action="zoom-to-day" data-date="${fecha}">Ver día</button>
+        <button type="button" class="pill-btn round" data-action="close-day-panel" aria-label="Cerrar resumen">${ICONOS.close}</button>
+      </div>
+      ${lista.length ? `<div class="agenda-card-list">${lista.slice(0, MAX).map(ev => htmlTarjetaEventoFila(ev, hoy)).join('')}</div>` : ''}
+      ${lista.length > MAX ? `<button type="button" class="panel-more" data-action="zoom-to-day" data-date="${fecha}">y ${lista.length - MAX} más en «Ver día»</button>` : ''}
+      ${sePuedeOfrecerLibre(fecha) ? htmlLibres(fecha, 'Libres los dos', 'Proponer plan')
+        : lista.length ? '' : !hayPlanesCapturados() ? htmlInvitaPrimerEvento()
+        : `<div class="free-pill"><span>Sin eventos</span><button type="button" class="pill-btn" data-action="open-create">Agregar</button></div>`}`;
+  }
+
+  function htmlLibres(fecha, texto, boton) {
+    return `<div class="free-pill"><span>${esc(texto)}</span><button type="button" class="pill-btn" data-action="propose-on" data-date="${fecha}" aria-label="${esc(`${boton} el ${D.formatearFechaLarga(fecha).toLowerCase()}`)}">${esc(boton)}</button></div>`;
   }
 
   function seleccionarDiaEnMes(fecha) {
-    const d = D.parseYmd(fecha);
-    const mismoMes = d.getFullYear() === UI.anio && d.getMonth() === UI.mes;
-    const grid = document.getElementById('month-grid');
-    const panel = document.getElementById('day-summary-panel');
-
-    if (!mismoMes || !grid || !panel) {
-      const antes = `${UI.anio}-${D.pad2(UI.mes + 1)}`;
-      const despues = `${d.getFullYear()}-${D.pad2(d.getMonth() + 1)}`;
-      cambiarFechaSeleccionada(fecha);
-      renderTodo(false, despues > antes ? 'slide-left' : 'slide-right');
-      return;
-    }
-
     UI.fechaSel = fecha;
-    const prev = grid.querySelector('.m-cell.selected');
-    if (prev) prev.classList.remove('selected');
-    const next = grid.querySelector(`.m-cell[data-date="${fecha}"]`);
-    if (next) next.classList.add('selected');
-
-    const tmp = document.createElement('div');
-    tmp.innerHTML = htmlResumenDiaMes(fecha);
-    const nuevoPanel = tmp.firstElementChild;
-    if (nuevoPanel) {
-      nuevoPanel.classList.add('anim-swap');
-      panel.replaceWith(nuevoPanel);
-    }
+    UI.panelDia = true;
+    document.querySelectorAll('#month-flow .m-dia.selected').forEach(b => b.classList.remove('selected'));
+    const celda = document.querySelector(`#month-flow .m-dia[data-date="${fecha}"]`);
+    if (celda) celda.classList.add('selected');
+    pintarPanelDia();
+    if (!celda) return;
+    // Que el resumen no tape la semana que se acaba de tocar
+    const r = celda.getBoundingClientRect();
+    const tapa = r.bottom - (global.innerHeight - altoInferior());
+    const cubre = altoEncabezado() - r.top;
+    if (tapa > 0) global.scrollBy({ top: tapa + 6, behavior: 'smooth' });
+    else if (cubre > 0) global.scrollBy({ top: -cubre - 6, behavior: 'smooth' });
   }
 
+  function cerrarPanelDia() {
+    UI.panelDia = false;
+    document.querySelectorAll('#month-flow .m-dia.selected').forEach(b => b.classList.remove('selected'));
+    UI.fechaSel = fechaParaMes(UI.anio, UI.mes);
+    pintarPanelDia();
+  }
+
+  /* ---------- Mes como lista ---------- */
   function htmlMesLista(visibles) {
     const ultimoDia = D.diasEnMes(UI.anio, UI.mes);
     const desde = `${UI.anio}-${D.pad2(UI.mes + 1)}-01`;
@@ -1052,14 +1200,13 @@
     const fechasOrdenadas = Array.from(grupos.keys()).sort();
     if (!fechasOrdenadas.length) {
       return `
-        ${htmlFiltroPersonas()}
         <div class="month-list-stream">
           <div class="empty-day-box">No hay eventos visibles en ${D.MESES[UI.mes]} ${UI.anio}.</div>
         </div>
       `;
     }
 
-    let html = htmlFiltroPersonas() + '<div class="month-list-stream">';
+    let html = '<div class="month-list-stream">';
     for (let i = 0; i < fechasOrdenadas.length; i++) {
       const fecha = fechasOrdenadas[i];
       const lista = grupos.get(fecha) || [];
@@ -1072,7 +1219,6 @@
         <section class="list-day-group" ${esHoy ? 'id="list-today-anchor"' : ''}>
           <div class="list-day-heading">
             <button type="button" class="list-day-label tabular ${wknd ? 'wknd' : ''} ${esHoy ? 'today' : ''}" data-action="zoom-to-day" data-date="${fecha}">
-              ${esHoy ? '<span class="today-bullet"></span>' : ''}
               <span>${esc(etiquetaDia)}</span>
             </button>
           </div>
@@ -1108,14 +1254,14 @@
     return `
       <div class="agenda-row-card tabular ${ev.completado ? 'done' : ''} ${esAhora ? 'is-now' : ''} ${esPropuestaPendiente(ev) ? 'is-proposal' : ''}" style="${varsColorCalendario(ev.calendarioId)}">
         <span class="agenda-color-bar"></span>
-        <div class="agenda-row-main" role="button" tabindex="0" data-action="open-detail" data-event-id="${esc(ev.eventoId)}" data-date="${ev.fecha}">
-          <p class="agenda-row-title">${esc(ev.titulo)}</p>
-          <p class="agenda-row-sub">${esc(subPartes.join(' · '))}</p>
-        </div>
+        <button type="button" class="agenda-row-main" data-action="open-detail" data-event-id="${esc(ev.eventoId)}" data-date="${ev.fecha}">
+          <span class="agenda-row-title">${esc(ev.titulo)}</span>
+          <span class="agenda-row-sub">${esc(subPartes.join(' · '))}</span>
+        </button>
         <div class="agenda-row-right">
           ${esAhora ? '<span class="now-pill">Ahora</span>' : `<span class="agenda-time-tag">${esc(textoHorario)}</span>`}
           ${mostrarCheck ? `
-            <button type="button" class="check-circle ${ev.completado ? 'checked' : ''}" data-action="toggle-complete" data-event-id="${esc(ev.eventoId)}" data-date="${ev.fecha}" data-occ="${ev.fechaOcurrencia}" aria-label="Marcar completado">
+            <button type="button" class="check-circle ${ev.completado ? 'checked' : ''}" data-action="toggle-complete" data-event-id="${esc(ev.eventoId)}" data-date="${ev.fecha}" data-occ="${ev.fechaOcurrencia}" aria-label="${ev.completado ? 'Quitar de completados' : 'Marcar como completado'}: ${esc(ev.titulo)}">
               ${ev.completado ? ICONOS.check : ''}
             </button>
           ` : ''}
@@ -1125,190 +1271,210 @@
   }
 
   /* =========================================================================
-     Nivel 3: Vista Día (Tira semanal + Todo el día + Línea de tiempo por horas)
+     Nivel 3: Día (dos columnas) y Varios días
      ========================================================================= */
+  function htmlTiraSemana() {
+    const hoy = D.hoyYmd();
+    const lunes = D.inicioSemanaLunes(UI.fechaSel);
+    let html = '';
+    for (let i = 0; i < 7; i++) {
+      const f = D.sumarDias(lunes, i);
+      const sel = f === UI.fechaSel;
+      html += `
+        <button type="button" class="w-day-btn tabular ${i >= 5 ? 'wknd' : ''} ${f === hoy ? 'today' : ''} ${sel ? 'selected' : ''}" data-action="select-day-in-strip" data-date="${f}" aria-current="${sel ? 'date' : 'false'}" aria-label="${esc(D.formatearFechaLarga(f))}${f === hoy ? ', hoy' : ''}">
+          <span class="w-day-let">${D.DIAS_LETRA[i]}</span>
+          <span class="w-day-num">${D.parseYmd(f).getDate()}</span>
+        </button>`;
+    }
+    return `<div class="week-strip-grid" id="week-strip-bar">${html}</div>`;
+  }
+
+  /** Las 24 horas de fondo. Tocar un espacio vacío crea un evento a esa hora. */
+  function htmlHoras(fechas) {
+    let html = '';
+    for (let h = 0; h < 24; h++) {
+      const hora = D.textoHora(h * 60);
+      html += `
+        <div class="hour-row" id="hour-row-${h}">
+          <span class="hour-label tabular" aria-hidden="true">${h ? hora : ''}</span>
+          ${fechas.map(f => fechas.length > 1
+            ? `<div class="hour-slot-line" data-action="create-at-hour" data-hour="${h}" data-date="${f}"></div>`
+            : `<div class="hour-slot-line" role="button" tabindex="0" data-action="create-at-hour" data-hour="${h}" data-date="${f}" aria-label="Crear evento a las ${hora}"></div>`).join('')}
+        </div>`;
+    }
+    return html;
+  }
+
+  function htmlLineaAhora() {
+    const min = D.ahoraMinutos();
+    return `<div class="now-line" id="now-time-line" style="top:${(min / 60) * ALTO_HORA}px" aria-hidden="true"><span class="tabular">${textoAhora(min)}</span></div>`;
+  }
+
+  /** La hora de la línea roja va sin «am» o «pm»: las horas de al lado ya lo dicen. */
+  function textoAhora(min) {
+    return D.textoHora(min).replace(/\s[ap]m$/, '');
+  }
+
+  function htmlBloqueHora(b, izqPct, anchoPct, angosto) {
+    const bajo = b.heightPx < 44;
+    const conLugar = !angosto && b.heightPx >= 68 && b.ubicacion;
+    const icono = esLinkVideollamada(b.ubicacion) ? ICONOS.video : ICONOS.pin;
+    const horario = angosto ? D.textoHora(b.iniMinDia) : D.textoHorarioInstancia(b);
+    // Muy angosto: varios a la misma hora en «Varios días». La hora ya se lee a la izquierda.
+    const mini = angosto && anchoPct < 20;
+    const lineas = Math.max(1, Math.floor((b.heightPx - 8) / (mini ? 14.5 : 17.1)) - (mini ? 0 : 1));
+    return `
+      <button type="button"
+        class="time-block tabular ${bajo ? 'compact' : ''} ${angosto ? 'angosto' : ''} ${mini ? 'mini' : ''} ${clasesEvento(b)}"
+        style="${varsColorCalendario(b.calendarioId)}top:${b.topPx + 1}px;height:${b.heightPx - 2}px;left:calc(${izqPct}% + 2px);width:calc(${anchoPct}% - 4px);--lineas:${lineas}"
+        aria-label="${esc(`${b.titulo}, ${D.textoHorarioInstancia(b)}${esPropuestaPendiente(b) ? ', propuesta pendiente' : ''}`)}"
+        data-action="open-detail" data-event-id="${esc(b.eventoId)}" data-date="${b.fecha}">
+        <span class="time-block-title">${esc(b.titulo)}</span>
+        <span class="time-block-time">${esc(horario)}</span>
+        ${conLugar ? `<span class="time-block-loc">${icono}<span>${esc(b.ubicacion)}</span></span>` : ''}
+      </button>`;
+  }
+
   function htmlVistaDia() {
     const hoy = D.hoyYmd();
-    const lunesSemana = D.inicioSemanaLunes(UI.fechaSel);
-    const visibles = Store.filtroVisibilidad();
+    const fecha = UI.fechaSel;
+    const delDia = expandirVista(Store.filtroVisibilidad(), fecha, fecha);
+    const todoDia = delDia.filter(it => it.todoElDia);
+    const conHora = delDia.filter(it => !it.todoElDia);
 
-    // Tira de la semana arriba (L M X J V S D)
-    let tiraHTML = '';
-    for (let i = 0; i < 7; i++) {
-      const f = D.sumarDias(lunesSemana, i);
-      const dNum = D.parseYmd(f).getDate();
-      const wknd = i >= 5;
-      const esHoy = f === hoy;
-      const esSel = f === UI.fechaSel;
-
-      tiraHTML += `
-        <button type="button" class="w-day-btn tabular ${wknd ? 'wknd' : ''} ${esHoy ? 'today' : ''} ${esSel ? 'selected' : ''}" data-action="select-day-in-strip" data-date="${f}" aria-current="${esSel ? 'date' : 'false'}">
-          <span class="w-day-let">${D.DIAS_LETRA[i]}</span>
-          <span class="w-day-num">${dNum}</span>
-        </button>
-      `;
-    }
-
-    const instanciasDia = expandirVista(visibles, UI.fechaSel, UI.fechaSel);
-    const ALTO = 64;
-    const todoDia = instanciasDia.filter(it => it.todoElDia);
-    const conHora = instanciasDia.filter(it => !it.todoElDia);
-
-    // Todo el día: los pagos se agrupan en una sola píldora de Finanzas
-    const pagosDia = todoDia.filter(it => duenoInstancia(it) === 'finanzas');
-    const otrosTodoDia = todoDia.filter(it => duenoInstancia(it) !== 'finanzas');
-    const pagosPend = pagosDia.filter(it => !it.completado);
-    const pillFinanzas = pagosDia.length ? `
-      <button type="button" class="allday-pill finance-group" style="${varsColorCalendario('finanzas')}" data-action="open-finanzas">
-        ${ICONOS.card.replace('<svg ', '<svg width="14" height="14" ')}
-        <span><b>Finanzas</b> · ${esc(pagosDia.map(p => p.titulo).slice(0, 2).join(', '))}${pagosDia.length > 2 ? '…' : ''}</span>
-        <em class="tabular">${pagosPend.length || '✓'}</em>
-      </button>` : '';
-
-    const todoElDiaHTML = (otrosTodoDia.length || pagosDia.length) ? `
-      <section class="allday-strip" aria-label="Eventos de todo el día">
-        <span class="allday-label">Todo<br>el día</span>
-        <div class="allday-pills">
-          ${pillFinanzas}
-          ${otrosTodoDia.map(ev => `
-            <button type="button" class="allday-pill ${ev.completado ? 'done' : ''} ${esPropuestaPendiente(ev) ? 'is-proposal' : ''}" style="${varsColorCalendario(ev.calendarioId)}" data-action="open-detail" data-event-id="${esc(ev.eventoId)}" data-date="${ev.fecha}">
-              <i></i>
-              <span>${esc(ev.titulo)}</span>
-            </button>
-          `).join('')}
-        </div>
-      </section>
-    ` : '';
-
-    // Cabecera de columnas: una por persona
-    const columnasHTML = `
-      <div class="pair-cols-head">
-        <span class="pair-col-name">${htmlAvatar('Arturo', 22)}${esc(obtenerCalendario('arturo').nombre)}</span>
-        <span class="pair-col-name">${htmlAvatar('Mariana', 22)}${esc(obtenerCalendario('mariana').nombre)}</span>
-      </div>`;
-
-    // 24 filas de horas (00:00 a 23:00)
-    let horasHTML = '';
-    for (let h = 0; h < 24; h++) {
-      const etiqueta = `${D.pad2(h)}:00`;
-      horasHTML += `
-        <div class="hour-row" id="hour-row-${h}">
-          <span class="hour-label tabular">${etiqueta}</span>
-          <div class="hour-slot-line" role="button" tabindex="0" data-action="create-at-hour" data-hour="${h}" aria-label="Crear evento a las ${etiqueta}"></div>
-        </div>
-      `;
-    }
+    // Todo el día: los pagos se agrupan en uno solo
+    const pagos = todoDia.filter(it => duenoInstancia(it) === 'finanzas');
+    const otros = todoDia.filter(it => duenoInstancia(it) !== 'finanzas');
+    const pendientes = pagos.filter(it => !it.completado).length;
+    const pagosHTML = pagos.length < 2
+      ? pagos.map(htmlTodoElDia).join('')
+      : `<button type="button" class="allday-pill ${pendientes ? '' : 'done'}" style="${varsColorCalendario('finanzas')}" data-action="open-finanzas"><span>${pagos.length} pagos${pendientes ? '' : ' ✓'}</span></button>`;
+    const todoElDiaHTML = todoDia.length ? `
+      <section class="allday-strip" aria-label="Todo el día">
+        <span class="allday-label" aria-hidden="true">Todo<br>el día</span>
+        <div class="allday-pills">${pagosHTML}${otros.map(htmlTodoElDia).join('')}</div>
+      </section>` : '';
 
     // Dos columnas: Arturo | Mariana. Lo de los dos se dibuja a lo ancho cuando cabe.
     const deA = conHora.filter(it => duenoInstancia(it) === 'Arturo');
     const deM = conHora.filter(it => duenoInstancia(it) === 'Mariana');
-    const compartidos = conHora.filter(it => {
-      const d = duenoInstancia(it);
-      return d !== 'Arturo' && d !== 'Mariana';
-    });
-    const clave = b => `${b.eventoId}::${b.fechaOcurrencia}`;
-    const layA = D.calcularLayoutHorario(deA.concat(compartidos), ALTO).bloques;
-    const layM = D.calcularLayoutHorario(deM.concat(compartidos), ALTO).bloques;
-    const clavesCompartidas = new Set(compartidos.map(clave));
-    const enM = new Map(layM.map(b => [clave(b), b]));
-
-    const bloqueHTML = (b, izqPct, anchoPct) => {
-      const esCompacto = b.heightPx < 44;
-      const mostrarLoc = b.heightPx >= 68 && b.ubicacion;
-      const iconoLoc = esLinkVideollamada(b.ubicacion) ? ICONOS.video : ICONOS.pin;
-      return `
-        <button type="button"
-          class="time-block tabular ${esCompacto ? 'compact' : ''} ${b.completado ? 'done' : ''} ${esPropuestaPendiente(b) ? 'is-proposal' : ''}"
-          style="${varsColorCalendario(b.calendarioId)}top:${b.topPx}px;height:${b.heightPx}px;left:calc(${izqPct}% + 2px);width:calc(${anchoPct}% - 5px);"
-          data-action="open-detail"
-          data-event-id="${esc(b.eventoId)}"
-          data-date="${b.fecha}">
-          <span class="time-block-title">${esc(b.titulo)}</span>
-          <span class="time-block-time">${esc(D.textoHorarioInstancia(b))}${!mostrarLoc && b.ubicacion && !esCompacto ? ' · ' + esc(b.ubicacion) : ''}</span>
-          ${mostrarLoc ? `<span class="time-block-loc">${iconoLoc.replace('<svg ', '<svg width="13" height="13" ')}<span>${esc(b.ubicacion)}</span></span>` : ''}
-        </button>
-      `;
-    };
-
-    let bloquesHTML = '';
+    const compartidos = conHora.filter(it => deA.indexOf(it) < 0 && deM.indexOf(it) < 0);
+    const layA = D.calcularLayoutHorario(deA.concat(compartidos), ALTO_HORA).bloques;
+    const layM = D.calcularLayoutHorario(deM.concat(compartidos), ALTO_HORA).bloques;
+    const clavesCompartidas = new Set(compartidos.map(claveInstancia));
+    const enM = new Map(layM.map(b => [claveInstancia(b), b]));
     const yaDibujados = new Set();
+    let bloquesHTML = '';
     layA.forEach(b => {
-      const k = clave(b);
-      if (clavesCompartidas.has(k)) {
-        const bm = enM.get(k);
-        if (b.totalCols === 1 && bm && bm.totalCols === 1) {
-          bloquesHTML += bloqueHTML(b, 0, 100);
-          yaDibujados.add(k);
-          return;
-        }
+      const k = claveInstancia(b);
+      const bm = clavesCompartidas.has(k) ? enM.get(k) : null;
+      if (b.totalCols === 1 && bm && bm.totalCols === 1) {
+        bloquesHTML += htmlBloqueHora(b, 0, 100);
+        yaDibujados.add(k);
+      } else {
+        bloquesHTML += htmlBloqueHora(b, (b.colIndex * 50) / b.totalCols, 50 / b.totalCols, b.totalCols > 1);
       }
-      bloquesHTML += bloqueHTML(b, (b.colIndex * 50) / b.totalCols, 50 / b.totalCols);
     });
     layM.forEach(b => {
-      if (yaDibujados.has(clave(b))) return;
-      bloquesHTML += bloqueHTML(b, 50 + (b.colIndex * 50) / b.totalCols, 50 / b.totalCols);
+      if (yaDibujados.has(claveInstancia(b))) return;
+      bloquesHTML += htmlBloqueHora(b, 50 + (b.colIndex * 50) / b.totalCols, 50 / b.totalCols, b.totalCols > 1);
     });
 
     // Franjas en que los dos están libres (de 8:00 a 23:00, de al menos 1 h)
     const hayPlanes = hayPlanesCapturados();
-    const libres = UI.fechaSel < hoy || !hayPlanes ? [] : huecosLibres(UI.fechaSel, desdeLibreDia(UI.fechaSel), 23 * 60, 60);
-    const franjasHTML = libres.map(([ini, fin]) => {
-      const top = Math.round((ini / 60) * ALTO * 10) / 10;
-      const alto = Math.round(((fin - ini) / 60) * ALTO * 10) / 10;
-      return `
-        <div class="free-band" style="--cal:${colorJuntos()};top:${top}px;height:${alto}px">
-          ${alto >= 56 ? `
-            <span class="free-band-txt">Los dos libres · ${D.minutosAHm(ini)}–${D.minutosAHm(fin)}</span>
-            <button type="button" class="free-pill-btn" data-action="propose-on" data-date="${UI.fechaSel}" data-min="${ini}">Proponer</button>` : ''}
-        </div>`;
-    }).join('');
-
-    // Línea roja de la hora actual si estamos viendo el día de hoy
-    const esHoyActivo = UI.fechaSel === hoy;
-    const topAhoraPx = Math.round((D.ahoraMinutos() / 60) * 64 * 10) / 10;
-    const lineaRojaHTML = esHoyActivo
-      ? `<div class="now-line" id="now-time-line" style="top:${topAhoraPx}px" aria-label="Hora actual"></div>`
-      : '';
+    const libres = fecha < hoy || !hayPlanes ? [] : huecosLibres(fecha, desdeLibreDia(fecha), 23 * 60, 60);
+    const franjasHTML = libres.map(([ini, fin]) => `
+      <div class="free-band" style="top:${(ini / 60) * ALTO_HORA + 2}px;height:${((fin - ini) / 60) * ALTO_HORA - 4}px">
+        <span>Libres los dos, ${D.textoHora(ini)} – ${D.textoHora(fin)}</span>
+        <button type="button" class="pill-btn" data-action="propose-on" data-date="${fecha}" data-min="${ini}" aria-label="Proponer un plan a las ${D.textoHora(ini)}">Proponer</button>
+      </div>`).join('');
 
     return `
       <div class="day-sticky-top">
-        <section class="week-strip-bar" id="week-strip-bar">
-          <div class="week-strip-grid">${tiraHTML}</div>
-        </section>
+        ${htmlTiraSemana()}
         ${todoElDiaHTML}
-        ${columnasHTML}
+        <div class="pair-cols-head">
+          <span>${htmlAvatar('Arturo', 22)}${esc(obtenerCalendario('arturo').nombre)}</span>
+          <span>${htmlAvatar('Mariana', 22)}${esc(obtenerCalendario('mariana').nombre)}</span>
+        </div>
         ${hayPlanes ? '' : '<p class="day-hint">Aún no hay eventos · Toca una hora para agregar el primero</p>'}
       </div>
-      <div class="timeline-scroll" id="timeline-scroll">
-        <div class="timeline-canvas">
-          ${horasHTML}
-          ${lineaRojaHTML}
-          <div class="timeline-events-layer">
-            <span class="pair-col-divider" aria-hidden="true"></span>
-            ${franjasHTML}
-            ${bloquesHTML}
-          </div>
+      <div class="timeline" id="timeline-scroll">
+        <div class="timeline-events-layer">
+          <i class="col-line" style="left:50%"></i>
+          ${franjasHTML}
+          ${bloquesHTML}
         </div>
-      </div>
-    `;
+        ${htmlHoras([fecha])}
+        ${fecha === hoy ? htmlLineaAhora() : ''}
+      </div>`;
   }
 
-  function centrarScrollDia(suave) {
-    if (UI.nivel !== 'dia') return;
+  function htmlTodoElDia(ev) {
+    return `<button type="button" class="allday-pill ${clasesEvento(ev)}" style="${varsColorCalendario(ev.calendarioId)}" data-action="open-detail" data-event-id="${esc(ev.eventoId)}" data-date="${ev.fecha}"><span>${esc(ev.titulo)}</span></button>`;
+  }
+
+  function htmlVistaVarios() {
     const hoy = D.hoyYmd();
-    let horaObjetivo = 8;
-    if (UI.fechaSel === hoy) {
-      horaObjetivo = Math.max(0, Math.floor(D.ahoraMinutos() / 60) - 2);
+    const fechas = Array.from({ length: DIAS_VARIOS }, (_, i) => D.sumarDias(UI.fechaSel, i));
+    const todos = expandirVista(Store.filtroVisibilidad(), fechas[0], fechas[DIAS_VARIOS - 1]);
+    const dias = fechas.map((fecha, col) => ({ col, fecha, evs: todos.filter(it => it.fecha === fecha) }));
+
+    const cabeza = fechas.map(f => `
+      <button type="button" class="w-day-btn tabular ${D.esFinDeSemana(f) ? 'wknd' : ''} ${f === hoy ? 'today selected' : ''}" data-action="zoom-to-day" data-date="${f}" aria-label="Ver ${esc(D.formatearFechaLarga(f))}${f === hoy ? ', hoy' : ''}">
+        <span class="w-day-let">${D.DIAS_CORTOS[D.indiceLunes(f)]}</span>
+        <span class="w-day-num">${D.parseYmd(f).getDate()}</span>
+      </button>`).join('');
+
+    // Todo el día: las barras de varios días ocupan sus columnas; lo demás va debajo
+    const deTodoElDia = dias.map(d => Object.assign({}, d, { evs: d.evs.filter(it => it.todoElDia) }));
+    const barras = repartirBarras(deTodoElDia);
+    const alturas = fechas.map((_, i) => Math.max(0, ...barras.filter(b => b.a <= i && b.b >= i).map(b => b.renglon + 1)));
+    let pildoras = barras.map(b => htmlPildoraVarios(b.it, b.a, b.b, b.renglon)).join('');
+    deTodoElDia.forEach((d, i) => d.evs.filter(it => !esDeVariosDias(it)).forEach(it => {
+      pildoras += htmlPildoraVarios(it, i, i, alturas[i]++);
+    }));
+
+    const ancho = 100 / DIAS_VARIOS;
+    const bloques = dias.map((d, i) => D.calcularLayoutHorario(d.evs.filter(it => !it.todoElDia), ALTO_HORA).bloques
+      .map(b => htmlBloqueHora(b, ancho * (i + b.colIndex / b.totalCols), ancho / b.totalCols, true)).join('')).join('');
+
+    return `
+      <div class="day-sticky-top">
+        <div class="varios-head">${cabeza}</div>
+        ${pildoras ? `<section class="varios-allday" aria-label="Todo el día"><span class="allday-label" aria-hidden="true">Todo<br>el día</span>${pildoras}</section>` : ''}
+      </div>
+      <div class="timeline" id="timeline-scroll">
+        <div class="timeline-events-layer">
+          ${fechas.slice(1).map((_, i) => `<i class="col-line" style="left:${ancho * (i + 1)}%"></i>`).join('')}
+          ${bloques}
+        </div>
+        ${htmlHoras(fechas)}
+        ${fechas.indexOf(hoy) >= 0 ? htmlLineaAhora() : ''}
+      </div>`;
+  }
+
+  function htmlPildoraVarios(it, a, b, renglon) {
+    return `<button type="button" class="allday-pill ${clasesEvento(it)}" style="${varsColorCalendario(it.calendarioId)}grid-column:${a + 2} / ${b + 3};grid-row:${renglon + 1}" data-action="open-detail" data-event-id="${esc(it.eventoId)}" data-date="${it.fecha}"><span>${esc(it.titulo)}</span></button>`;
+  }
+
+  /** Lleva las horas a lo que importa: ahora, el primer evento o las 8 de la mañana. */
+  function centrarScrollDia(suave) {
+    const linea = document.getElementById('timeline-scroll');
+    if (!linea) return;
+    const hoy = D.hoyYmd();
+    const hasta = UI.nivel === 'varios' ? D.sumarDias(UI.fechaSel, DIAS_VARIOS - 1) : UI.fechaSel;
+    let min = 8 * 60;
+    if (hoy >= UI.fechaSel && hoy <= hasta) {
+      min = D.ahoraMinutos() - 110;
     } else {
-      const evs = D.expandirEventosEnRango(Store.eventosVisibles(), Store.filtroVisibilidad(), UI.fechaSel, UI.fechaSel).filter(e => !e.todoElDia);
-      if (evs.length) {
-        horaObjetivo = Math.max(0, Math.floor(evs[0].iniMinDia / 60) - 1);
-      }
+      const inicios = expandirVista(Store.filtroVisibilidad(), UI.fechaSel, hasta).filter(e => !e.todoElDia).map(e => e.iniMinDia);
+      if (inicios.length) min = Math.min(...inicios) - 45;
     }
-    const row = document.getElementById(`hour-row-${horaObjetivo}`);
-    if (row) {
-      row.scrollIntoView({ behavior: suave ? 'smooth' : 'auto', block: 'start' });
-    }
+    const fijo = document.querySelector('.day-sticky-top');
+    const tapado = altoEncabezado() + (fijo ? fijo.offsetHeight : 0);
+    const y = linea.getBoundingClientRect().top + global.scrollY + (Math.max(0, min) / 60) * ALTO_HORA - tapado;
+    global.scrollTo({ top: Math.max(0, min <= 0 ? 0 : y), behavior: suave ? 'smooth' : 'auto' });
   }
 
   /* =========================================================================
@@ -1528,12 +1694,12 @@
         </div>
         ${carril('Arturo')}
         ${carril('Mariana')}
-        <div class="avail-scale tabular" aria-hidden="true"><span>7:00</span><span>12:00</span><span>18:00</span><span>24:00</span></div>
+        <div class="avail-scale tabular" aria-hidden="true">${[7, 12, 18, 24].map(h => `<span>${D.textoHora(h * 60)}</span>`).join('')}</div>
         ${orden.length ? `
           <div class="avail-sugs">
             <span class="avail-sugs-lbl">Horas libres juntos:</span>
             <div class="avail-sugs-scroll">
-              ${orden.map(m => `<button type="button" class="guest-pill tabular ${m === ini ? 'active' : ''}" data-action="form-pick-slot" data-min="${m}">${D.minutosAHm(m)}</button>`).join('')}
+              ${orden.map(m => `<button type="button" class="guest-pill tabular ${m === ini ? 'active' : ''}" data-action="form-pick-slot" data-min="${m}">${D.textoHora(m)}</button>`).join('')}
             </div>
           </div>` : ''}
       </div>`;
@@ -1613,7 +1779,7 @@
             </label>
             ${!f.todo_el_dia ? `
               <label class="dt-chip accent">
-                <span>${esc(f.inicio_hora)}</span>
+                <span>${D.textoHora(f.inicio_hora)}</span>
                 <input type="time" id="form-inicio-hora" value="${esc(f.inicio_hora)}" step="300">
               </label>
             ` : ''}
@@ -1630,7 +1796,7 @@
               </label>
               ${!f.todo_el_dia ? `
                 <label class="dt-chip">
-                  <span>${esc(f.fin_hora)}</span>
+                  <span>${D.textoHora(f.fin_hora)}</span>
                   <input type="time" id="form-fin-hora" value="${esc(f.fin_hora)}" step="300">
                 </label>
               ` : ''}
@@ -1892,7 +2058,7 @@
         ${inst.ubicacion ? `
           <div class="card-row">
             <span class="card-row-label">${esVideo ? ICONOS.video : ICONOS.pin}<span>${esc(inst.ubicacion)}</span></span>
-            <a href="${esc(linkUbicacion)}" target="_blank" rel="noopener noreferrer" style="color:var(--red);font-weight:600;font-size:13.5px;text-decoration:none;flex-shrink:0;">
+            <a href="${esc(linkUbicacion)}" target="_blank" rel="noopener noreferrer" class="text-btn" style="display:flex;align-items:center;text-decoration:none;flex-shrink:0;">
               ${esVideo ? 'Unirse' : 'Mapa'} ›
             </a>
           </div>
@@ -2003,7 +2169,7 @@
     if (actual === 'alla') nota = 'Cada quien llega por su lado.';
     else if (actual) {
       const quien = actual === 'recoge_arturo' ? 'Arturo' : 'Mariana';
-      const salida = inst.iniMinDia != null ? D.minutosAHm(Math.max(0, inst.iniMinDia - 45)) : '';
+      const salida = inst.iniMinDia != null ? D.textoHora(Math.max(0, inst.iniMinDia - 45)) : '';
       nota = `${quien} pasa por ${quien === 'Arturo' ? 'Mariana' : 'Arturo'}${salida ? ` · salir cerca de las ${salida}` : ''}.`;
     }
     return `
@@ -2215,7 +2381,7 @@
         <span class="tabular" style="font-size:13px;color:var(--muted)">
           ${visibles.size} de ${cals.length} calendarios visibles
         </span>
-        <button type="button" style="font-size:13.5px;font-weight:600;color:var(--red)" data-action="toggle-all-calendars" data-show="${todosVisibles ? '0' : '1'}">
+        <button type="button" class="text-btn" data-action="toggle-all-calendars" data-show="${todosVisibles ? '0' : '1'}">
           ${todosVisibles ? 'Ocultar todos' : 'Mostrar todos'}
         </button>
       </div>
@@ -2298,7 +2464,7 @@
         <span class="agenda-color-bar"></span>
         <div class="agenda-row-main" role="button" tabindex="0" data-action="jump-search-result" data-event-id="${esc(ev.eventoId)}" data-date="${ev.fecha}">
           <p class="agenda-row-title">${esc(ev.titulo)}</p>
-          <p class="agenda-row-sub">${esc(D.formatearFechaCortaChip(ev.fecha))} · ${esc(ev.todoElDiaEvento ? 'Todo el día' : ev.inicioHora)} · ${esc(obtenerCalendario(ev.calendarioId).nombre)}</p>
+          <p class="agenda-row-sub">${esc(D.formatearFechaCortaChip(ev.fecha))} · ${esc(ev.todoElDiaEvento ? 'Todo el día' : D.textoHora(ev.inicioHora))} · ${esc(obtenerCalendario(ev.calendarioId).nombre)}</p>
         </div>
       </div>
     `;
@@ -2335,7 +2501,7 @@
         ${esc(lbl)}${n ? ` <span class="seg-count tabular">${n}</span>` : ''}
       </button>`;
 
-    const horario = e => e.todo_el_dia ? 'Todo el día' : `${e.inicio_hora}${e.fin_hora ? ' – ' + e.fin_hora : ''}`;
+    const horario = e => e.todo_el_dia ? 'Todo el día' : `${D.textoHora(e.inicio_hora)}${e.fin_hora ? ' – ' + D.textoHora(e.fin_hora) : ''}`;
     const tarjeta = (e, conAcciones) => {
       const autor = e.creado_por || (e.propuesta_para === yo ? pareja : yo);
       const inst = expandirVista(null, e.inicio_fecha, e.inicio_fecha).find(x => x.eventoId === e.id);
@@ -2525,7 +2691,7 @@
             <p style="margin:3px 0 0;font-size:12.5px;color:var(--muted)">${esc(info.detalle)}</p>
           </div>
           ${conectado ? `
-            <button type="button" class="open-day-link" data-action="sync-now">
+            <button type="button" class="pill-btn" data-action="sync-now">
               Actualizar
             </button>
           ` : ''}
@@ -2657,7 +2823,7 @@
       const clave = `${ev.eventoId}::${ev.fechaOcurrencia}::${minAntes}`;
       if (disparoMs > desdeMs && disparoMs <= ahoraMs && !enviados[clave]) {
         enviados[clave] = ahoraMs;
-        dispararNotificacion(ev.titulo, `${ev.todoElDiaEvento ? 'Todo el día' : ev.inicioHora} · ${obtenerCalendario(ev.calendarioId).nombre}`);
+        dispararNotificacion(ev.titulo, `${ev.todoElDiaEvento ? 'Todo el día' : D.textoHora(ev.inicioHora)} · ${obtenerCalendario(ev.calendarioId).nombre}`);
       }
     });
 
@@ -2679,7 +2845,10 @@
       renderTodo(false);
     } else {
       const el = document.getElementById('now-time-line');
-      if (el) el.style.top = `${Math.round((D.ahoraMinutos() / 60) * 64 * 10) / 10}px`;
+      if (el) {
+        el.style.top = `${(D.ahoraMinutos() / 60) * ALTO_HORA}px`;
+        el.firstElementChild.textContent = textoAhora(D.ahoraMinutos());
+      }
       revisarAvisosLocales();
     }
   }
@@ -2711,61 +2880,73 @@
     return delta > 0 ? 'slide-left' : delta < 0 ? 'slide-right' : 'fade';
   }
 
-  function pasoTemporal(dir) {
+  /** Avanza o retrocede lo que muestra la vista. `porSemana`: en Día, al deslizar la tira de arriba. */
+  function pasoTemporal(dir, porSemana) {
     if (!dir) return;
-    const anim = transicionPorDelta(dir);
+    if (UI.nivel === 'mes') {
+      desplazarseMes(dir);
+      return;
+    }
     if (UI.nivel === 'anio') {
       UI.anio += dir;
-      renderTodo(false, anim);
-    } else if (UI.nivel === 'mes') {
-      desplazarseMes(dir);
-    } else if (UI.nivel === 'semana') {
-      cambiarFechaSeleccionada(D.sumarDias(UI.fechaSel, 7 * dir));
-      renderTodo(false, anim);
-    } else if (UI.nivel === 'dia') {
-      cambiarFechaSeleccionada(D.sumarDias(UI.fechaSel, dir));
-      renderTodo(false, anim);
+    } else {
+      const dias = UI.nivel === 'semana' || porSemana ? 7 : UI.nivel === 'varios' ? DIAS_VARIOS : 1;
+      cambiarFechaSeleccionada(D.sumarDias(UI.fechaSel, dias * dir));
     }
+    renderTodo(false, transicionPorDelta(dir));
   }
 
   function irAHoy() {
     const hoy = D.hoyYmd();
+    const anioHoy = parseInt(hoy.slice(0, 4), 10);
+    const mesHoy = parseInt(hoy.slice(5, 7), 10) - 1;
     const fechaPrevia = UI.fechaSel;
-    const yaEstabaEnHoy = UI.fechaSel === hoy &&
-      UI.anio === parseInt(hoy.slice(0, 4), 10) &&
-      UI.mes === parseInt(hoy.slice(5, 7), 10) - 1;
 
+    if (esMesContinuo()) {
+      const lejos = Math.abs(indiceMes(anioHoy, mesHoy) - indiceMes(UI.anio, UI.mes));
+      const previo = indiceMes(UI.anio, UI.mes);
+      const conResumen = UI.panelDia;
+      cambiarFechaSeleccionada(hoy);
+      UI.panelDia = false;
+      if (lejos > 3) {
+        renderTodo(false, indiceMes(anioHoy, mesHoy) > previo ? 'slide-left' : 'slide-right');
+        return;
+      }
+      renderTodo(false);
+      const y = destinoMes(indiceMes(anioHoy, mesHoy), hoy);
+      if (!lejos && !conResumen && Math.abs(global.scrollY - y) < 60) {
+        // Ya estaba en hoy: el segundo toque entra al día
+        UI.nivel = 'dia';
+        renderTodo('instant', 'zoom-in');
+      } else {
+        global.scrollTo({ top: y, behavior: 'smooth' });
+      }
+      return;
+    }
+
+    const yaEstaba = UI.fechaSel === hoy && UI.anio === anioHoy && UI.mes === mesHoy;
     cambiarFechaSeleccionada(hoy);
-
-    if (UI.nivel === 'anio' && yaEstabaEnHoy) {
+    if (yaEstaba && UI.nivel === 'anio') {
       UI.nivel = 'mes';
       renderTodo(false, 'zoom-in');
-    } else if (UI.nivel === 'mes' && yaEstabaEnHoy) {
-      UI.nivel = 'dia';
-      renderTodo('instant', 'zoom-in');
-    } else if (UI.nivel === 'dia' && yaEstabaEnHoy) {
+    } else if (yaEstaba && (UI.nivel === 'dia' || UI.nivel === 'varios')) {
       centrarScrollDia(true);
     } else {
-      const anim = hoy > fechaPrevia ? 'slide-left' : hoy < fechaPrevia ? 'slide-right' : 'fade';
-      renderTodo(UI.nivel === 'dia' ? 'smooth' : false, anim);
-      if (UI.nivel === 'mes' && Store.P.modoMes === 'lista') {
-        const ancla = document.getElementById('list-today-anchor');
-        if (ancla) ancla.scrollIntoView({ behavior: 'smooth', block: 'center' });
-      }
+      renderTodo('instant', hoy > fechaPrevia ? 'slide-left' : hoy < fechaPrevia ? 'slide-right' : 'fade');
     }
   }
 
   function desplazarseMes(delta) {
     if (!delta) return;
     const dt = new Date(UI.anio, UI.mes + delta, 1);
+    if (esMesContinuo()) {
+      const y = destinoMes(indiceMes(dt.getFullYear(), dt.getMonth()));
+      if (y !== null) global.scrollTo({ top: y, behavior: 'smooth' });
+      return;
+    }
     UI.anio = dt.getFullYear();
     UI.mes = dt.getMonth();
-    const hoy = D.hoyYmd();
-    if (UI.anio === parseInt(hoy.slice(0, 4), 10) && UI.mes === parseInt(hoy.slice(5, 7), 10) - 1) {
-      UI.fechaSel = hoy;
-    } else {
-      UI.fechaSel = `${UI.anio}-${D.pad2(UI.mes + 1)}-01`;
-    }
+    UI.fechaSel = fechaParaMes(UI.anio, UI.mes);
     renderTodo(false, transicionPorDelta(delta));
   }
 
@@ -2816,7 +2997,34 @@
   }
 
   async function manejarAccion(accion, el, ev) {
+    const menuPrevio = UI.menu;
+    if (menuPrevio) cerrarMenu(accion === 'close-menu');
     switch (accion) {
+      case 'close-menu':
+        break;
+
+      case 'menu-vista':
+      case 'menu-gente': {
+        const cual = accion.slice(5);
+        if (menuPrevio !== cual) abrirMenu(cual);
+        break;
+      }
+
+      case 'toggle-24h':
+        Store.P.hora24 = !Store.P.hora24;
+        Store.guardarPrefs();
+        D.usarFormato24(Store.P.hora24);
+        renderTodo(false);
+        break;
+
+      case 'step':
+        pasoTemporal(parseInt(el.dataset.delta, 10) || 0);
+        break;
+
+      case 'close-day-panel':
+        cerrarPanelDia();
+        break;
+
       case 'go-today':
         irAHoy();
         break;
@@ -2826,7 +3034,7 @@
         break;
 
       case 'create-at-hour':
-        iniciarFormularioNuevo({ fecha: UI.fechaSel, hora: Math.max(0, Math.min(23, parseInt(el.dataset.hour, 10) || 0)) });
+        iniciarFormularioNuevo({ fecha: el.dataset.date || UI.fechaSel, hora: Math.max(0, Math.min(23, parseInt(el.dataset.hour, 10) || 0)) });
         break;
 
       case 'zoom-to-year':
@@ -2837,12 +3045,7 @@
       case 'select-month-from-year': {
         const m = parseInt(el.dataset.month, 10) || 0;
         UI.mes = m;
-        const hoy = D.hoyYmd();
-        if (UI.anio === parseInt(hoy.slice(0, 4), 10) && m === parseInt(hoy.slice(5, 7), 10) - 1) {
-          UI.fechaSel = hoy;
-        } else {
-          UI.fechaSel = `${UI.anio}-${D.pad2(m + 1)}-01`;
-        }
+        UI.fechaSel = fechaParaMes(UI.anio, m);
         UI.nivel = 'mes';
         renderTodo(false, 'zoom-in');
         break;
@@ -2861,37 +3064,24 @@
         renderTodo('instant', 'zoom-in');
         break;
 
-      case 'step-year': {
-        const delta = parseInt(el.dataset.delta, 10) || 0;
-        UI.anio += delta;
-        renderTodo(false, transicionPorDelta(delta));
-        break;
-      }
-
-      case 'step-month':
-        desplazarseMes(parseInt(el.dataset.delta, 10) || 0);
-        break;
-
-      case 'toggle-month-modes':
-        UI.mostrarModosMes = !UI.mostrarModosMes;
-        actualizarVisibilidadModosMes();
-        break;
-
       case 'set-month-mode': {
         const nuevoModo = el.dataset.mode || 'detallada';
-        const cambio = Store.P.modoMes !== nuevoModo;
+        const cambio = modoMes() !== nuevoModo || UI.nivel !== 'mes';
         Store.P.modoMes = nuevoModo;
-        UI.mostrarModosMes = false;
         Store.guardarPrefs();
-        if (cambio) renderTodo(false, 'fade');
-        else actualizarVisibilidadModosMes();
+        if (cambio) {
+          if (UI.nivel !== 'mes') cambiarFechaSeleccionada(UI.fechaSel);
+          UI.nivel = 'mes';
+          UI.panelDia = false;
+          renderTodo(false, 'fade');
+        }
         break;
       }
 
       case 'tap-month-cell': {
         const fecha = el.dataset.date;
         if (!fecha) return;
-        if (UI.fechaSel === fecha) {
+        if (UI.panelDia && UI.fechaSel === fecha) {
           cambiarFechaSeleccionada(fecha);
           UI.nivel = 'dia';
           renderTodo('instant', 'zoom-in');
@@ -3284,20 +3474,14 @@
         if (nivel === 'anio') UI.anio = D.parseYmd(UI.fechaSel).getFullYear();
         else cambiarFechaSeleccionada(UI.fechaSel);
         UI.nivel = nivel;
-        renderTodo(nivel === 'dia' ? 'instant' : false, idxNuevo > idxPrev ? 'zoom-in' : 'zoom-out');
+        ultimoToque = null; // se eligió en el menú: se acerca desde el centro
+        renderTodo('instant', idxNuevo > idxPrev ? 'zoom-in' : 'zoom-out');
         break;
       }
 
       case 'set-foco':
         Store.fijarFoco(el.dataset.foco || 'todos');
         break;
-
-      case 'step-week': {
-        const delta = parseInt(el.dataset.delta, 10) || 0;
-        cambiarFechaSeleccionada(D.sumarDias(UI.fechaSel, 7 * delta));
-        renderTodo(false, transicionPorDelta(delta));
-        break;
-      }
 
       case 'propose-on': {
         ev.stopPropagation();
@@ -3429,7 +3613,20 @@
     document.addEventListener('click', ev => {
       const btn = ev.target.closest('[data-action]');
       if (!btn) return;
+      // Con teclado o VoiceOver no hay punto de toque: se usa el centro del botón
+      const r = btn.getBoundingClientRect();
+      ultimoToque = ev.clientX || ev.clientY
+        ? { x: ev.clientX, y: ev.clientY, t: performance.now() }
+        : { x: r.left + r.width / 2, y: r.top + r.height / 2, t: performance.now() };
+      const menu = UI.menu;
       manejarAccion(btn.dataset.action, btn, ev);
+      // Al elegir algo del menú, el foco vuelve a su botón para no perder el lugar con VoiceOver
+      const ae = document.activeElement;
+      const perdido = !ae || ae === document.body || Boolean(ae.closest('#app-menu'));
+      if (menu && !UI.menu && !UI.sheet && perdido) {
+        const boton = document.getElementById(`btn-menu-${menu}`);
+        if (boton) boton.focus({ preventScroll: true });
+      }
     });
 
     document.addEventListener('change', ev => {
@@ -3473,13 +3670,21 @@
       const dlg = document.getElementById('confirm-dialog');
       if (dlg && dlg.open) return; // el cuadro de confirmación maneja sus propias teclas
       if (ev.key === 'Escape') {
+        if (UI.menu) {
+          cerrarMenu(true);
+          return;
+        }
         if (UI.sheet) {
           cerrarSheet();
           return;
         }
+        if (UI.panelDia) {
+          cerrarPanelDia();
+          return;
+        }
         const ae = document.activeElement;
         if (ae && /^(INPUT|TEXTAREA|SELECT)$/.test(ae.tagName)) return;
-        if (UI.nivel === 'dia' || UI.nivel === 'semana') {
+        if (UI.nivel === 'dia' || UI.nivel === 'semana' || UI.nivel === 'varios') {
           UI.nivel = 'mes';
           renderTodo(false, 'zoom-out');
         } else if (UI.nivel === 'mes') {
@@ -3494,7 +3699,19 @@
         if (btn) manejarAccion('send-comment', btn, ev);
         return;
       }
-      if (UI.sheet || ev.ctrlKey || ev.metaKey || ev.altKey) return;
+      if (UI.menu && (ev.key === 'ArrowDown' || ev.key === 'ArrowUp')) {
+        ev.preventDefault();
+        const ops = Array.from(document.querySelectorAll('#app-menu button'));
+        const i = ops.indexOf(document.activeElement);
+        ops[(i + (ev.key === 'ArrowDown' ? 1 : -1) + ops.length) % ops.length].focus();
+        return;
+      }
+      if (UI.menu || UI.sheet || ev.ctrlKey || ev.metaKey || ev.altKey) return;
+      if ((ev.key === 'Enter' || ev.key === ' ') && ev.target && ev.target.matches && ev.target.matches('[role="button"]:not(button)')) {
+        ev.preventDefault();
+        ev.target.click();
+        return;
+      }
       const ae = document.activeElement;
       if (ae && (/^(INPUT|TEXTAREA|SELECT)$/.test(ae.tagName) || ae.isContentEditable)) return;
 
@@ -3515,13 +3732,15 @@
     let touchY0 = 0;
     let touchT0 = 0;
     let swipeLock = null;
+    let enTira = false;                // el gesto empezó en la tira de la semana (vista Día)
     let swipeDx = 0;
     let snapTimer = null;
     const stage = document.getElementById('view-stage');
     if (stage) {
       stage.addEventListener('touchstart', e => {
-        if (e.touches.length !== 1 || UI.sheet) return;
-        if (e.target && e.target.closest && e.target.closest('.foco-row, .allday-pills')) return;
+        // En Mes continuo se navega hacia arriba y abajo, no de lado
+        if (e.touches.length !== 1 || UI.sheet || esMesContinuo()) return;
+        enTira = Boolean(e.target && e.target.closest && e.target.closest('#week-strip-bar'));
         clearTimeout(snapTimer);
         touchX0 = e.touches[0].clientX;
         touchY0 = e.touches[0].clientY;
@@ -3573,7 +3792,7 @@
         );
 
         if (valido) {
-          pasoTemporal(dx < 0 ? 1 : -1);
+          pasoTemporal(dx < 0 ? 1 : -1, enTira);
         } else if (eraHorizontal) {
           stage.classList.remove('is-dragging');
           stage.classList.add('is-snapping');
@@ -3746,8 +3965,15 @@
   }
 
   function iniciar() {
+    D.usarFormato24(Store.P.hora24);
     registrarEventosDOM();
+    try { global.history.scrollRestoration = 'manual'; } catch (_) {}
     global.addEventListener('resize', medirTopbar);
+    global.addEventListener('scroll', () => {
+      if (scrollPendiente || UI.nivel !== 'mes') return;
+      scrollPendiente = true;
+      requestAnimationFrame(alDesplazar);
+    }, { passive: true });
     if ('ResizeObserver' in global) {
       const tb = document.getElementById('topbar');
       if (tb) new ResizeObserver(medirTopbar).observe(tb);
@@ -3776,10 +4002,10 @@
 
     // Atajo de ícono ?vista=dia: se aplica antes del primer dibujo
     const vistaInicial = new URLSearchParams(global.location.search).get('vista');
-    if (vistaInicial === 'dia' || vistaInicial === 'semana') {
+    if (vistaInicial === 'dia' || vistaInicial === 'semana' || vistaInicial === 'varios') {
       UI.nivel = vistaInicial;
     }
-    renderTodo(UI.nivel === 'dia' ? 'instant' : false);
+    renderTodo('instant');
     procesarParametrosIniciales();
     // Abrir un enlace #vincular=… con la app ya abierta en la misma pestaña
     global.addEventListener('hashchange', () => {

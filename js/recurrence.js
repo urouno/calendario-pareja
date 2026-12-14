@@ -9,7 +9,7 @@
   ];
   const MESES_CORTOS = ['Ene', 'Feb', 'Mar', 'Abr', 'May', 'Jun', 'Jul', 'Ago', 'Sep', 'Oct', 'Nov', 'Dic'];
   // Índice lunes=0 .. domingo=6
-  const DIAS_LETRA = ['L', 'M', 'X', 'J', 'V', 'S', 'D'];
+  const DIAS_LETRA = ['L', 'Ma', 'Mi', 'J', 'V', 'S', 'D'];
   const DIAS_LARGOS = ['Lunes', 'Martes', 'Miércoles', 'Jueves', 'Viernes', 'Sábado', 'Domingo'];
   const DIAS_CORTOS = ['Lun', 'Mar', 'Mié', 'Jue', 'Vie', 'Sáb', 'Dom'];
 
@@ -82,6 +82,24 @@
   function minutosAHm(min) {
     const m = Math.max(0, Math.min(1439, Math.round(min)));
     return `${pad2(Math.floor(m / 60))}:${pad2(m % 60)}`;
+  }
+
+  // Formato en que se muestran las horas en este teléfono. Los datos siempre se guardan en 24 h.
+  let formato24 = false;
+
+  function usarFormato24(activo) {
+    formato24 = Boolean(activo);
+  }
+
+  /** Hora para leer: recibe 'HH:MM' o minutos desde las 0:00. «8 pm», «8:30 pm» o «20:30». */
+  function textoHora(valor) {
+    if (valor === '' || valor == null) return '';
+    const min = typeof valor === 'number' ? Math.round(valor) : valor.trim() === '24:00' ? 1440 : hmAMinutos(valor);
+    if (formato24) return min >= 1440 ? '24:00' : minutosAHm(min);
+    const m = min % 1440;
+    const h = Math.floor(m / 60);
+    // Espacio que no se parte: «8» y «pm» nunca quedan en renglones distintos
+    return `${h % 12 || 12}${m % 60 ? ':' + pad2(m % 60) : ''}\u00a0${h < 12 ? 'am' : 'pm'}`;
   }
 
   function formatearTituloDia(ymdStr) {
@@ -273,10 +291,10 @@
   function textoHorarioInstancia(inst) {
     if (!inst) return '';
     if (inst.todoElDiaEvento || inst.segmento === 'medio') return 'Todo el día';
-    if (inst.tipo === 'recordatorio') return inst.inicioHora;
-    if (inst.segmento === 'inicio') return `${inst.inicioHora} – 24:00`;
-    if (inst.segmento === 'fin') return `00:00 – ${inst.finHora}`;
-    return `${inst.inicioHora} – ${inst.finHora}`;
+    if (inst.tipo === 'recordatorio') return textoHora(inst.inicioHora);
+    if (inst.segmento === 'inicio') return `${textoHora(inst.inicioHora)} – ${textoHora(1440)}`;
+    if (inst.segmento === 'fin') return `${textoHora(0)} – ${textoHora(inst.finHora)}`;
+    return `${textoHora(inst.inicioHora)} – ${textoHora(inst.finHora)}`;
   }
 
   /** Texto del rango completo de la ocurrencia (para el detalle). */
@@ -288,13 +306,13 @@
     };
     if (inst.finFecha <= inst.fechaOcurrencia) {
       if (inst.todoElDiaEvento) return 'Todo el día';
-      if (inst.tipo === 'recordatorio') return inst.inicioHora;
-      return `${inst.inicioHora} – ${inst.finHora}`;
+      if (inst.tipo === 'recordatorio') return textoHora(inst.inicioHora);
+      return `${textoHora(inst.inicioHora)} – ${textoHora(inst.finHora)}`;
     }
     if (inst.todoElDiaEvento) {
       return `${corta(inst.fechaOcurrencia)} → ${corta(inst.finFecha)} · Todo el día`;
     }
-    return `${corta(inst.fechaOcurrencia)} ${inst.inicioHora} → ${corta(inst.finFecha)} ${inst.finHora}`;
+    return `${corta(inst.fechaOcurrencia)} ${textoHora(inst.inicioHora)} → ${corta(inst.finFecha)} ${textoHora(inst.finHora)}`;
   }
 
   /**
@@ -489,6 +507,8 @@
     diferenciaDias,
     hmAMinutos,
     minutosAHm,
+    usarFormato24,
+    textoHora,
     formatearTituloDia,
     formatearFechaLarga,
     formatearFechaCortaChip,

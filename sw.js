@@ -7,7 +7,7 @@
 // IMPORTANTE: hay que subir el número de CACHE en cada publicación. Sin eso los teléfonos no se
 // enteran de que hay cambios.
 const PREFIJO = 'agenda-pareja-';
-const CACHE = PREFIJO + 'v7';
+const CACHE = PREFIJO + 'v8';
 const ARCHIVOS = [
   './',
   './index.html',
