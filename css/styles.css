@@ -259,6 +259,37 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
   box-shadow: 0 -120px 0 0 var(--bg);
 }
 
+/* Franja fija opaca en el borde superior: iOS 26+ aplica un difuminado progresivo
+   ("scroll edge effect") sobre el contenido bajo la barra de estado en apps instaladas,
+   salvo que haya un elemento sólido FIJO pegado arriba. Solo se muestra instalada. */
+.ios-top-edge {
+  display: none;
+}
+
+@media (display-mode: standalone) {
+  .ios-top-edge {
+    display: block;
+    position: fixed;
+    top: 0;
+    left: 0;
+    right: 0;
+    height: calc(env(safe-area-inset-top, 0px) + 12px);
+    background: var(--bg);
+    z-index: 45;
+    pointer-events: none;
+    -webkit-transform: translateZ(0);
+    transform: translateZ(0);
+  }
+
+  .topbar {
+    padding-top: calc(var(--safe-top) + 12px);
+  }
+
+  .app-menu {
+    top: calc(var(--safe-top) + 64px);
+  }
+}
+
 .topbar-row {
   display: flex;
   align-items: center;
