@@ -6,7 +6,7 @@
 // Ya no hace falta subir la versión a mano en cada publicación: el nombre solo cambia si se
 // quiere forzar una limpieza total de la caché.
 const PREFIJO = 'agenda-pareja-';
-const CACHE = PREFIJO + 'v6';
+const CACHE = PREFIJO + 'v7';
 const ARCHIVOS = [
   './',
   './index.html',
@@ -19,7 +19,8 @@ const ARCHIVOS = [
   './manifest.json',
   './icon-180.png',
   './icon-512.png',
-  './icon-maskable-512.png'
+  './icon-maskable-512.png',
+  './icon.svg'
 ];
 const ESPERA_RED = 3500;
 
