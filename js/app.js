@@ -682,7 +682,7 @@
   const NOMBRES_MODO_MES = { compacta: 'Compacta', apilada: 'Apilada', detallada: 'Detallada', lista: 'Lista' };
   const MODOS_MES_ORDEN = ['compacta', 'apilada', 'detallada', 'lista'];
   const DIAS_VARIOS = 3;               // columnas de la vista «Varios días»
-  const ALTO_HORA = 64;                // px por hora en Día y Varios días (igual que --hora en los estilos)
+  const ALTO_HORA = 48;                // px por hora en Día y Varios días (igual que --hora en los estilos)
 
   function modoMes() {
     return MODOS_MES_ORDEN.indexOf(Store.P.modoMes) >= 0 ? Store.P.modoMes : 'detallada';
@@ -1165,14 +1165,35 @@
     return hoy.slice(0, 7) === prefijo ? hoy : `${prefijo}-01`;
   }
 
+  /**
+   * Alto de cada semana en Mes para que un mes completo (nombre + 6 semanas) quepa entre el
+   * encabezado y la barra inferior. En Detallada también decide cuántos renglones de eventos caben.
+   */
+  const ALTO_NOMBRE_MES = 36;          // igual que --alto-nombre
+  const SOBRE_RENGLONES = 33;          // igual que --sobre: donde empieza el primer renglón
+  const ALTO_RENGLON = 20;             // igual que --renglon
+  function medidasMes(modo) {
+    const dock = document.querySelector('.floating-dock');
+    const pantalla = document.documentElement.clientHeight || global.innerHeight;
+    const libre = pantalla - altoEncabezado() - (dock ? dock.offsetHeight : 84) - ALTO_NOMBRE_MES - 4;
+    const ajuste = Math.floor(libre / 6);
+    const entre = (min, max) => Math.max(min, Math.min(max, ajuste));
+    if (modo === 'compacta') return { fila: entre(46, 58), renglones: 0 };
+    if (modo === 'apilada') return { fila: entre(54, 70), renglones: 0 };
+    const fila = entre(SOBRE_RENGLONES + 2 * ALTO_RENGLON - 1, 102);
+    const renglones = Math.max(2, Math.min(3, Math.floor((fila - SOBRE_RENGLONES + 1) / ALTO_RENGLON)));
+    return { fila, renglones };
+  }
+
   function construirFlujo(stage, centro) {
     const modo = modoMes();
+    const medidas = medidasMes(modo);
     let html = '';
     for (let i = centro - MESES_ALREDEDOR; i <= centro + MESES_ALREDEDOR; i++) {
       html += `<section class="mes" data-idx="${i}" style="--semanas:${semanasDelMes(Math.floor(i / 12), i % 12)}"></section>`;
     }
-    stage.innerHTML = `<div class="month-flow modo-${modo}" id="month-flow">${html}</div>`;
-    flujo = { centro, modo };
+    stage.innerHTML = `<div class="month-flow modo-${modo}" id="month-flow" style="--fila:${medidas.fila}px">${html}</div>`;
+    flujo = { centro, modo, fila: medidas.fila, renglones: medidas.renglones };
   }
 
   function seccionMes(idx) {
@@ -1364,11 +1385,12 @@
   }
 
   /**
-   * Detallada: cada día tiene tres renglones bajo el número. Las barras de varios días usan como
-   * mucho dos; el tercero queda siempre para un evento del día o para «+N más».
+   * Detallada: cada día tiene dos o tres renglones bajo el número, según el alto de pantalla
+   * (ver medidasMes). Las barras de varios días usan todos menos el último, que queda siempre
+   * para un evento del día o para «+N más».
    */
   function htmlEventosSemana(dias) {
-    const RENGLONES = 3;
+    const RENGLONES = (flujo && flujo.renglones) || 3;
     const pos = (col, cuantos, renglon) => `left:calc(${col} * 100% / 7);width:calc(${cuantos} * 100% / 7);--r:${renglon};`;
     const barras = repartirBarras(dias);
     let html = barras.filter(b => b.renglon < RENGLONES - 1).map(b => {
@@ -1380,7 +1402,7 @@
     dias.forEach((d, i) => {
       const deEsteDia = barras.filter(b => b.a <= i && b.b >= i);
       const usados = new Set(deEsteDia.filter(b => b.renglon < RENGLONES - 1).map(b => b.renglon));
-      const libres = [0, 1, 2].filter(r => !usados.has(r));
+      const libres = Array.from({ length: RENGLONES }, (_, r) => r).filter(r => !usados.has(r));
       // Lo que termina de madrugada se dibuja solo el día en que empieza
       const sueltos = d.evs.filter(it => !esDeVariosDias(it) && it.fecha === it.fechaOcurrencia);
       const tapadas = deEsteDia.length - usados.size;
@@ -1419,7 +1441,7 @@
     const lista = expandirVista(Store.filtroVisibilidad(), fecha, fecha);
     // En pantallas bajas caben menos renglones: el resumen nunca debe tapar la semana elegida
     const dock = document.querySelector('.floating-dock');
-    const lugar = global.innerHeight - altoEncabezado() - (dock ? dock.offsetHeight : 0) - 102 - 130;
+    const lugar = global.innerHeight - altoEncabezado() - (dock ? dock.offsetHeight : 0) - ((flujo && flujo.fila) || 102) - 130;
     const MAX = Math.max(1, Math.min(4, Math.floor(lugar / 58)));
     return `
       <div class="day-panel-head">
@@ -2473,9 +2495,9 @@
           <p class="section-caption">¿Para quién?</p>
           <div class="para-grid" role="radiogroup" aria-label="Para quién es">
             ${[
-              ['yo', 'Para mí', htmlAvatar(perfilYo(), 30), colorPersona(perfilYo())],
-              ['pareja', `Para ${perfilPareja()}`, htmlAvatar(perfilPareja(), 30), colorPersona(perfilPareja())],
-              ['juntos', 'Juntos', htmlAvatar('ambos', 30), colorJuntos()]
+              ['yo', 'Para mí', htmlAvatar(perfilYo(), 24), colorPersona(perfilYo())],
+              ['pareja', `Para ${perfilPareja()}`, htmlAvatar(perfilPareja(), 24), colorPersona(perfilPareja())],
+              ['juntos', 'Juntos', htmlAvatar('ambos', 24), colorJuntos()]
             ].map(([k, lbl, av, col]) => `
               <button type="button" class="para-btn ${f.para === k ? 'active' : ''}" style="--cal:${col}" role="radio" aria-checked="${f.para === k}" data-action="form-set-para" data-val="${k}">
                 ${av}<span>${esc(lbl)}</span>

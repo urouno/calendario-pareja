@@ -42,6 +42,9 @@
   --safe-top: max(env(safe-area-inset-top, 0px), 10px);
   --safe-bottom: max(env(safe-area-inset-bottom, 0px), 14px);
 
+  /* Alto de pantalla estable (sin contar la barra de Safari que aparece y desaparece) */
+  --vh-app: 100vh;
+
   --ease: cubic-bezier(0.22, 1, 0.36, 1);
   color-scheme: dark;
 }
@@ -534,15 +537,22 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
    Año
    ========================================================================== */
 
-.year-grid {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 16px 12px;
-  padding: 12px 14px;
+@supports (height: 100svh) {
+  :root { --vh-app: 100svh; }
 }
 
-.mini-month { display: flex; flex-direction: column; padding: 4px 2px; text-align: left; }
-.mini-month-name { margin: 0 0 5px 3px; font-size: 18px; font-weight: 700; letter-spacing: -0.015em; }
+.year-grid {
+  /* Alto de cada renglón de días para que los 12 meses quepan en una pantalla:
+     4 filas de meses × 6 semanas, descontando encabezado, barra inferior, nombres y leyenda */
+  --mini-day-h: clamp(11px, calc((var(--vh-app) - var(--topbar-h, 116px) - 84px - var(--safe-bottom) - 196px) / 24), 17px);
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px 12px;
+  padding: 6px 14px 2px;
+}
+
+.mini-month { display: flex; flex-direction: column; padding: 2px; text-align: left; }
+.mini-month-name { margin: 0 0 2px 3px; font-size: 16px; line-height: 20px; font-weight: 700; letter-spacing: -0.015em; }
 .mini-month.is-current-month .mini-month-name { color: var(--red); }
 
 .mini-weekdays,
@@ -552,11 +562,11 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
   text-align: center;
 }
 
-.mini-weekdays { margin-bottom: 2px; font-size: 9.5px; font-weight: 500; color: var(--muted); }
-.mini-days { row-gap: 2px; }
+.mini-weekdays { margin-bottom: 1px; font-size: 9px; line-height: 12px; font-weight: 500; color: var(--muted); }
+.mini-days { row-gap: 1px; }
 
 .mini-day {
-  height: 17px;
+  height: var(--mini-day-h, 17px);
   display: grid;
   place-items: center;
   position: relative;
@@ -578,7 +588,7 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
   align-items: center;
   justify-content: center;
   gap: 6px;
-  padding: 6px 14px 16px;
+  padding: 4px 14px 8px;
   font-size: 12px;
   color: var(--muted);
 }
@@ -591,7 +601,8 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
    Mes continuo
    ========================================================================== */
 
-.month-flow { --alto-nombre: 36px; --fila: 102px; --renglon: 20px; --sobre: 35px; }
+/* --fila llega desde js/app.js (medidasMes) según el alto de la pantalla: un mes completo a la vista */
+.month-flow { --alto-nombre: 36px; --fila: 102px; --renglon: 20px; --sobre: 33px; }
 .month-flow.modo-compacta { --fila: 58px; }
 .month-flow.modo-apilada { --fila: 70px; }
 
@@ -821,7 +832,7 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
    ========================================================================== */
 
 .week-rows { padding: 0 16px; }
-.week-row { display: flex; gap: 12px; padding: 7px 0; border-bottom: 1px solid var(--hairline); }
+.week-row { display: flex; gap: 12px; padding: 3px 0; border-bottom: 1px solid var(--hairline); }
 
 .week-row-date {
   width: 44px;
@@ -835,7 +846,7 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
 }
 
 .week-row-dow { font-size: 12px; line-height: 1.2; color: var(--muted); }
-.week-row-num { font-size: 22px; font-weight: 600; line-height: 1.2; }
+.week-row-num { font-size: 20px; font-weight: 600; line-height: 1.2; }
 .week-row.wknd .week-row-num { color: var(--muted); }
 .week-row.today .week-row-dow, .week-row.today .week-row-num { color: var(--red); }
 .week-row-body { flex: 1; min-width: 0; min-height: 44px; display: flex; flex-direction: column; justify-content: center; }
@@ -870,7 +881,7 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
 .week-strip-grid { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); padding: 2px 8px 8px; border-bottom: 1px solid var(--hairline); }
 
 .w-day-btn {
-  min-height: 56px;
+  min-height: 48px;
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -879,7 +890,7 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
 }
 
 .w-day-let { font-size: 12px; line-height: 1.2; color: var(--muted); }
-.w-day-num { width: 36px; height: 36px; display: grid; place-items: center; border-radius: 50%; font-size: 18px; }
+.w-day-num { width: 32px; height: 32px; display: grid; place-items: center; border-radius: 50%; font-size: 18px; }
 .w-day-btn.wknd .w-day-num { color: var(--muted); }
 .w-day-btn.today .w-day-num { color: var(--red); font-weight: 600; }
 .w-day-btn.selected .w-day-num { background: var(--text); color: #000; font-weight: 600; }
@@ -924,7 +935,8 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
 .varios-allday .allday-pill { padding: 0 2px; }
 .varios-allday .allday-pill span { width: 100%; padding: 0 6px; }
 
-.timeline { --hora: 64px; position: relative; margin: 12px 10px 16px 58px; height: calc(24 * var(--hora)); }
+/* --hora debe coincidir con ALTO_HORA en js/app.js */
+.timeline { --hora: 48px; position: relative; margin: 12px 10px 16px 58px; height: calc(24 * var(--hora)); }
 
 .hour-row { position: relative; height: var(--hora); display: flex; border-top: 1px solid var(--hairline); }
 .hour-label { position: absolute; left: -58px; top: -9px; width: 50px; text-align: right; font-size: 12px; line-height: 17px; color: var(--muted); }
@@ -1009,7 +1021,7 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
   align-items: flex-start;
   justify-content: space-between;
   gap: 8px;
-  padding: 6px 6px 6px 14px;
+  padding: 0 0 0 14px;
   border: 1px dashed rgba(255, 255, 255, 0.22);
   border-radius: 10px;
   background: var(--bg);
@@ -1221,10 +1233,10 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
   flex: 1;
   overflow-y: auto;
   -webkit-overflow-scrolling: touch;
-  padding: 16px 16px calc(26px + var(--safe-bottom));
+  padding: 12px 16px calc(22px + var(--safe-bottom));
   display: flex;
   flex-direction: column;
-  gap: 16px;
+  gap: 12px;
 }
 
 .sheet-body > * {
@@ -1271,7 +1283,7 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  min-height: 52px;
+  min-height: 48px;
   padding: 4px 15px;
   border-bottom: 1px solid var(--hairline-soft);
 }
@@ -1300,7 +1312,7 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
   font-size: 17px;
   font-weight: 500;
   color: var(--text);
-  padding: 14px 15px;
+  padding: 11px 15px;
 }
 
 .title-input::placeholder,
@@ -1872,15 +1884,18 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
 }
 
 .para-btn {
-  height: 80px;
+  height: 52px;
+  padding: 0 6px;
   border-radius: 14px;
   border: 2px solid var(--surface-low);
   background: var(--surface-low);
   display: flex;
-  flex-direction: column;
+  flex-direction: row;
   align-items: center;
   justify-content: center;
-  gap: 7px;
+  gap: 6px;
+  line-height: 1.15;
+  text-align: left;
   font-size: 13px;
   font-weight: 600;
   color: var(--text);
