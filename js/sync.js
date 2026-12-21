@@ -343,7 +343,7 @@
 
     const preferencias = Object.assign({
       perfil: 'Arturo',          // 'Arturo' | 'Mariana'
-      modoMes: 'detallada',      // 'compacta' | 'apilada' | 'detallada' | 'lista'
+      modoMes: 'compacta',       // 'compacta' | 'apilada' | 'detallada' | 'lista'
       ocultos: [],               // IDs de calendarios ocultos localmente con la palomita
       foco: 'todos',             // filtro rápido por persona
       calsPlegados: true,        // calendarios sin eventos del mes, plegados

@@ -1,4 +1,4 @@
-// Agenda Nocturna · Funciona sin conexión y se actualiza automáticamente al subir cambios.
+// Agenda · Funciona sin conexión y se actualiza automáticamente al subir cambios.
 //
 // Estrategia: los archivos de la app (HTML, JS, CSS, manifest) se piden SIEMPRE primero a la red
 // (revalidando la caché HTTP) y solo se usa la copia guardada si no hay conexión o la red tarda.
@@ -6,7 +6,7 @@
 // Ya no hace falta subir la versión a mano en cada publicación: el nombre solo cambia si se
 // quiere forzar una limpieza total de la caché.
 const PREFIJO = 'agenda-pareja-';
-const CACHE = PREFIJO + 'v6';
+const CACHE = PREFIJO + 'v7';
 const ARCHIVOS = [
   './',
   './index.html',

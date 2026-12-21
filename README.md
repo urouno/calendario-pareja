@@ -1,23 +1,32 @@
 # Agenda · Calendario en Pareja
 
-Aplicación web progresiva (PWA) minimalista en modo oscuro (**Agenda Nocturna**) diseñada para iPhone Safari («Agregar a pantalla de inicio») y sincronizada de forma privada entre dos personas mediante una hoja oculta de Google Sheets + Apps Script.
+Aplicación web progresiva (PWA) para iPhone Safari («Agregar a pantalla de inicio»), sincronizada de forma privada entre dos personas mediante una hoja oculta de Google Sheets + Apps Script.
+
+**Dos vidas, un mismo calendario.** La identidad son dos líneas —una por persona— que se separan, se encuentran y convergen en lo que hacen juntos.
+
+## Sistema de diseño (editorial)
+
+- **Color con significado, 80 % neutros**: papel `#F8F7F3`, tinta `#232521`, grafito `#72746E` y piedra `#E3E3DC`. Ultramar `#3956B8` = Arturo, terracota `#C45E43` = Mariana, ciruela `#80528B` = los dos y verde bosque `#39735D` = finanzas. Son colores fijos de identidad: no cambian con el color de un calendario.
+- **Tipografía**: Instrument Sans para la interfaz y Newsreader para meses, fechas protagonistas, títulos de planes y montos. Números tabulares en horas, fechas e importes.
+- **Geometría**: márgenes de 20 pt, radios de 4–8 pt, divisiones de 1 pt, líneas de identidad de 2–3 pt. Sin sombras, sin degradados, sin tarjetas flotantes.
+- **Tiempo libre visible**: el hueco en que los dos están libres se marca con un tramado diagonal fino en todas las vistas.
+- **Movimiento discreto** (150–300 ms): subrayados que se deslizan, tramado que aparece, línea discontinua que se vuelve continua al aceptar una propuesta y palomita que se dibuja al pagar.
 
 ## Características principales
 
-- **Navegación por niveles de acercamiento**:
-  - **Año**: Los 12 meses en miniatura con el mes actual y el día de hoy en rojo (`#FF3B30`) y fines de semana en gris.
-  - **Mes**: 4 vistas intercambiables (**Detallada**, **Compacta**, **Apilada** y **Lista**).
-  - **Día**: Tira semanal interactiva arriba, eventos de «Todo el día» separados, línea de tiempo proporcional por horas y línea roja de la hora actual en vivo.
-- **Pensada para dos**:
-  - **Selector Año · Mes · Semana · Día** siempre visible y **filtros rápidos por persona** (Todos, Arturo, Mariana, Juntos, Finanzas).
-  - **Año con mapa de calor**: cada día se ve más intenso según cuántos eventos tiene; un punto marca los planes juntos.
-  - **Semana en carriles**: una fila por día y un carril por persona. Los días sin nada de los dos dicen «Libres los dos» con botón *Proponer*, y los pagos quedan como una insignia pequeña.
-  - **Día en dos columnas** (Arturo | Mariana): lo de *Novios* ocupa el ancho completo, los pagos de todo el día se juntan en una píldora de Finanzas y una franja verde marca las horas en que los dos están libres.
-  - **Nuevo evento → ¿Para quién?** (Para mí · Para mi pareja · Juntos) elige el calendario y los invitados. Muestra la disponibilidad de los dos ese día, con horas sugeridas.
-  - **Propuestas y Bandeja**: un plan puede mandarse como propuesta. A tu pareja le llega a la Bandeja (botón abajo a la derecha, con contador) para *Aceptar*, pedir *Otra fecha* o rechazar. Mientras está pendiente se ve con borde punteado.
-  - **Detalle del evento**: quién va, **«¿Llegamos juntos?»** (quién pasa por quién) y **notas entre los dos** dentro del evento.
-  - **Finanzas del mes**: cortes y pagos en una sola lista (atrasados, hoy, próximos 7 días, más adelante, hechos) con barra de avance y marcar pagado en un toque.
-  - **Próximo plan juntos** siempre a la vista en la barra inferior.
+- **Cabecera editorial**: marca de dos líneas, título del periodo en Newsreader (año, mes, semana o día) y niveles **Año · Mes · Semana · Día** con subrayado.
+- **Filtros por persona** (Todo, Arturo, Mariana, Juntos, Finanzas) como texto con punto de color.
+- **Año — el año de ambos**: póster de 12 meses en retícula 3 × 4 con mapa de calor (de libre a lleno) y un punto ciruela en los días con planes juntos.
+- **Mes**: retícula sin divisiones verticales con mapa de calor y un punto por persona; hoy en círculo de tinta. Debajo, el día elegido con horario a la izquierda y el primer hueco libre de los dos. Vistas Compacta (por defecto), Apilada, Detallada y Lista.
+- **Semana — dos ritmos**: retícula horaria con carril izquierdo (Arturo), derecho (Mariana) y los planes juntos a todo lo ancho. El tramado marca cuándo están libres los dos; el botón **Coincidencias** muestra todos los huecos y atenúa lo demás. Abajo, los próximos huecos con **+** para proponer.
+- **Día — la intersección**: dos líneas recorren el día; cada evento es un nodo sobre su línea y en los planes juntos las líneas convergen al centro y vuelven a separarse. Franja tramada «Libres los dos» con botón *Proponer*.
+- **Próximo plan juntos** siempre encima de la navegación. Si no hay ninguno, sugiere el siguiente día libre de los dos.
+- **Navegación inferior**: Calendario · Propuestas · **+** · Finanzas · Ajustes.
+- **Nuevo evento como invitación**: «¿Qué vamos a hacer?», Arturo · Mariana · Los dos, fecha y hora, disponibilidad de los dos con el hueco común tramado y horas sugeridas, y *Enviar como propuesta*.
+- **Propuestas — planes por decidir**: «Mariana propone» con línea discontinua, título en cursiva, cuándo y dónde, disponibilidad y *Aceptar el plan* / *Proponer otra fecha* / *Rechazar*.
+- **Detalle del evento**: fecha en versalitas, título en cursiva, las dos líneas convergiendo en los planes juntos, «¿Llegamos juntos?» y **notas compartidas** sin burbujas.
+- **Finanzas — el libro de cuentas**: total por pagar del mes en grande, avance, y Atrasados / Próximos / Pagados con importes alineados a la derecha. Marcar pagado muestra *Deshacer*. El importe se lee del título o de las notas (por ejemplo «$4,500»).
+- **Privacidad**: los calendarios privados de tu pareja no se ven, pero sus horas cuentan como «ocupado» al buscar tiempo libre juntos (en Semana y Día aparecen como tramo punteado, sin título).
 - **Calendarios por color con visibilidad independiente**:
   - *Novios*, *Arturo*, *Mariana*, *Finanzas y pagos*, *Cumpleaños*, *Días festivos de México* (precargados automáticamente) y *Recordatorios programados*.
   - Cada persona puede mostrar u ocultar calendarios con una palomita en su teléfono sin borrar nada.
@@ -41,7 +50,7 @@ Aplicación web progresiva (PWA) minimalista en modo oscuro (**Agenda Nocturna**
    - **Tipo**: Aplicación web
    - **Ejecutar como**: Yo
    - **Quién tiene acceso**: Cualquier persona
-5. Copia la URL terminada en `/exec`, abre la app, toca **Vincular** arriba a la derecha y pega la URL junto con tu clave.
+5. Copia la URL terminada en `/exec`, abre la app, toca la inicial de tu perfil arriba a la derecha (Pareja y nube) y pega la URL junto con tu clave.
 6. Para instalar en iPhone: abre el enlace de GitHub Pages en **Safari → Compartir → Agregar a pantalla de inicio** y comparte el QR o código `AG-...` con tu pareja.
 
 ## Actualizar el Apps Script
