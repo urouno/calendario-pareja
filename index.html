@@ -4,20 +4,23 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>Agenda · Calendario en Pareja</title>
-  <meta name="description" content="Agenda minimalista en modo oscuro con vistas de Año, Mes, Semana, Varios días y Día, sincronizada en pareja.">
+  <meta name="description" content="Agenda editorial en pareja con vistas de Año, Mes, Semana, Varios días y Día, sincronizada en pareja.">
 
   <!-- Configuración Web App / PWA para iPhone Safari -->
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="mobile-web-app-capable" content="yes">
-  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
   <meta name="apple-mobile-web-app-title" content="Agenda">
-  <meta name="theme-color" content="#000000">
+  <meta name="theme-color" content="#F8F7F3">
 
   <link rel="manifest" href="manifest.json">
   <link rel="apple-touch-icon" href="icon-180.png">
   <link rel="icon" type="image/svg+xml" href="icon.svg">
   <link rel="icon" type="image/png" href="icon-512.png">
 
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Instrument+Sans:wght@400;500;600&family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;1,6..72,400;1,6..72,500&display=swap">
   <link rel="stylesheet" href="css/styles.css">
 </head>
 <body>
@@ -26,6 +29,7 @@
     <!-- Encabezado: regreso y botones, título grande y letras de los días (solo en Mes) -->
     <header class="topbar" id="topbar">
       <div class="topbar-row" id="topbar-row"></div>
+      <nav class="level-tabs" id="level-tabs" aria-label="Vista"></nav>
       <div class="title-row" id="title-row"></div>
       <div class="weekdays-bar" id="weekdays-bar" aria-hidden="true" hidden></div>
     </header>
@@ -36,25 +40,31 @@
     <!-- Resumen del día tocado en Mes -->
     <section class="day-panel" id="day-panel" aria-label="Resumen del día" aria-hidden="true" inert></section>
 
-    <!-- Barra inferior fija: el contenido termina antes de ella y nunca queda debajo de los botones -->
-    <div class="floating-dock" aria-label="Acciones rápidas">
-      <div class="floating-dock-inner">
-        <button type="button" class="glass-fab fab-today" id="btn-floating-today" data-action="go-today">
-          Hoy
+    <!-- Parte inferior fija: el próximo plan juntos y la navegación. El contenido termina antes -->
+    <div class="floating-dock bottom-chrome" aria-label="Próximo plan y navegación">
+      <div class="dock-center next-plan-slot" id="dock-center"></div>
+      <nav class="floating-dock-inner bottom-nav" aria-label="Navegación">
+        <button type="button" class="nav-item" id="btn-floating-today" data-action="go-today" aria-label="Calendario: ir a hoy">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3.5" y="5" width="17" height="15.5" rx="2"/><path d="M3.5 10h17M8 3v4M16 3v4"/></svg>
+          <span>Calendario</span>
         </button>
-        <div class="dock-center" id="dock-center"></div>
-        <div class="dock-right">
-          <button type="button" class="glass-fab fab-inbox" id="btn-floating-inbox" data-action="open-inbox" aria-label="Bandeja de propuestas">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 13l3-8h12l3 8v6H3z"/><path d="M3 13h5l1 3h6l1-3h5"/></svg>
-            <span class="inbox-badge tabular" id="inbox-badge" hidden></span>
-          </button>
-          <button type="button" class="glass-fab fab-add" id="btn-floating-add" data-action="open-create" aria-label="Crear evento o recordatorio">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true">
-              <path d="M12 5v14M5 12h14"/>
-            </svg>
-          </button>
-        </div>
-      </div>
+        <button type="button" class="nav-item" id="btn-floating-inbox" data-action="open-inbox" aria-label="Propuestas">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 8h8c4 0 4 4 8 4h2" /><path d="M3 16h8c4 0 4-4 8-4" stroke-dasharray="2.5 2.5"/></svg>
+          <span>Propuestas</span>
+          <span class="inbox-badge tabular" id="inbox-badge" hidden></span>
+        </button>
+        <button type="button" class="nav-add" id="btn-floating-add" data-action="open-create" aria-label="Crear evento o recordatorio">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
+        </button>
+        <button type="button" class="nav-item" data-action="open-finanzas" aria-label="Finanzas">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 5h16M4 10h16M4 15h10M4 20h7"/><path d="M19 13v8"/></svg>
+          <span>Finanzas</span>
+        </button>
+        <button type="button" class="nav-item" data-action="open-calendars" aria-label="Ajustes y calendarios">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><path d="M4 7h10M18 7h2M4 17h4M12 17h8"/><circle cx="16" cy="7" r="2"/><circle cx="10" cy="17" r="2"/></svg>
+          <span>Ajustes</span>
+        </button>
+      </nav>
     </div>
   </div>
 

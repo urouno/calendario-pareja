@@ -1,15 +1,27 @@
 # Agenda · Calendario en Pareja
 
-Aplicación web progresiva (PWA) minimalista en modo oscuro (**Agenda Nocturna**) diseñada para iPhone Safari («Agregar a pantalla de inicio») y sincronizada de forma privada entre dos personas mediante una hoja oculta de Google Sheets + Apps Script.
+Aplicación web progresiva (PWA) con diseño editorial claro («dos líneas que se encuentran») diseñada para iPhone Safari («Agregar a pantalla de inicio») y sincronizada de forma privada entre dos personas mediante una hoja oculta de Google Sheets + Apps Script.
+
+## Diseño
+
+Editorial, cálido y tranquilo: 80 % neutros y el color solo para informar.
+
+- **Papel** `#F8F7F3`, **tinta** `#232521`, **grafito** `#72746E`, **piedra** `#E3E3DC`.
+- **Ultramar** `#3956B8` = Arturo · **Terracota** `#C45E43` = Mariana · **Ciruela** `#80528B` = juntos · **Verde bosque** `#39735D` = finanzas. Estos colores son fijos; los demás calendarios se muestran en una versión suavizada de su color (la hoja no cambia).
+- Tipografías **Instrument Sans** (lectura) y **Newsreader** (títulos y nombres). Sin conexión se usan las del sistema.
+- Marca: dos líneas que se encuentran y siguen juntas. Sin sombras, degradados, cristal ni corazones.
+- **Libres los dos** se ve con un tramado diagonal ciruela: el tiempo libre es información de primer nivel.
+- Abajo siempre está el **Próximo plan juntos** (o «Proponer uno» si no hay) y la navegación: Calendario · Propuestas · + · Finanzas · Ajustes.
+- En Propuestas, la línea discontinua se vuelve continua cuando el plan se acepta.
 
 ## Características principales
 
-- **Cinco vistas**, con título grande y un menú para cambiar entre ellas:
+- **Cinco vistas**: Año · Mes · Semana · Día en las pestañas de arriba; Varios días y los modos del mes en el menú de vistas:
   - **Año**: los 12 meses en miniatura. Cada día se ve más intenso según cuántos eventos tiene; un punto marca los planes juntos.
   - **Mes**: los meses se deslizan hacia arriba y abajo sin fin. Lo que dura varios días se ve como una sola barra. Tocar un día abre su resumen; tocarlo otra vez entra al día. Se puede ver como **Detallada**, **Compacta**, **Apilada** o **Lista**.
   - **Semana**: una fila por día y un renglón por evento, con la inicial de quién es.
   - **Varios días**: tres días lado a lado con sus horas.
-  - **Día**: dos columnas (Arturo | Mariana), todo el día aparte y línea roja con la hora actual. Deslizar cambia de día; deslizar la tira de arriba cambia de semana.
+  - **Día**: dos columnas (Arturo | Mariana), una línea de color por persona, todo el día aparte y una línea de tinta con la hora actual. Deslizar cambia de día; deslizar la tira de arriba cambia de semana.
 - **Horas como «5 pm»** o, desde el menú de vista, en formato de 24 horas. Se elige en cada teléfono.
 - **Pensada para dos**:
   - **Filtro por persona** (Todos, Arturo, Mariana, Juntos, Finanzas) en el botón de personas. Mientras hay un filtro, el botón muestra su inicial.

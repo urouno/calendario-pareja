@@ -29,7 +29,7 @@
     trash: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6M14 11v6M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"/></svg>',
     pencil: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"/></svg>',
     inbox: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 13l3-8h12l3 8v6H3z"/><path d="M3 13h5l1 3h6l1-3h5"/></svg>',
-    heart: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linejoin="round"><path d="M12 20s-7-4.4-7-10a4 4 0 0 1 7-2.6A4 4 0 0 1 19 10c0 5.6-7 10-7 10z"/></svg>',
+    heart: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 6h5c4 0 4 6 8 6h7"/><path d="M2 18h5c4 0 4-6 8-6"/></svg>',
     card: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><rect x="3" y="6" width="18" height="13" rx="2"/><path d="M3 10h18"/></svg>',
     send: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19V5M5 12l7-7 7 7"/></svg>',
     wifiOff: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M2 8.5a15 15 0 0 1 20 0M5 12a10 10 0 0 1 14 0M8.5 15.5a5 5 0 0 1 7 0"/><path d="M3 3l18 18"/></svg>',
@@ -42,6 +42,28 @@
     '#FBBF24', '#2DD4BF', '#FB923C', '#F472B6',
     '#60A5FA', '#A3E635'
   ];
+
+  /*
+   * Colores de identidad del sistema editorial: fijos para las personas y lo compartido.
+   * Los demás calendarios guardan su color de siempre en la hoja; aquí solo se muestra
+   * su versión suavizada (la hoja no cambia).
+   */
+  const COLORES_IDENTIDAD = { arturo: '#3956B8', mariana: '#C45E43', novios: '#80528B', finanzas: '#39735D' };
+  const COLORES_SUAVIZADOS = {
+    '#FF6B8B': '#B5536B', '#38BDF8': '#3F7FA8', '#A78BFA': '#7A68B0', '#34D399': '#3F8A63',
+    '#FBBF24': '#A88A2E', '#2DD4BF': '#3F8A86', '#FB923C': '#B07436', '#F472B6': '#A8577F',
+    '#60A5FA': '#4F72B0', '#A3E635': '#6F8F35', '#8E8E93': '#8A8C85', '#FF3B30': '#A8382B'
+  };
+
+  function colorEditorial(calId, hex) {
+    if (COLORES_IDENTIDAD[calId]) return COLORES_IDENTIDAD[calId];
+    return COLORES_SUAVIZADOS[String(hex || '').toUpperCase()] || hex;
+  }
+
+  /** Marca: dos líneas que se encuentran y siguen juntas. */
+  function svgMarca(clase) {
+    return `<svg class="${clase || 'brand-mark'}" viewBox="0 0 46 18" fill="none" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M2 3.5h12c7 0 7 5.5 14 5.5" stroke="${colorPersona('Arturo')}"/><path d="M2 14.5h12c7 0 7-5.5 14-5.5" stroke="${colorPersona('Mariana')}"/><path d="M28 9h16" stroke="${colorJuntos()}"/></svg>`;
+  }
 
   /* =========================================================================
      Estado de Navegación y UI
@@ -106,17 +128,17 @@
   }
 
   // Calendario que este teléfono todavía no conoce (p. ej. lo creó la pareja y aún no sincroniza)
-  const CALENDARIO_DESCONOCIDO = { id: '', nombre: 'Otro calendario', color: '#8E8E93', compartido: '' };
+  const CALENDARIO_DESCONOCIDO = { id: '', nombre: 'Otro calendario', color: '#8A8C85', compartido: '' };
 
   /** Siempre devuelve un calendario con color hexadecimal válido. */
   function obtenerCalendario(calId) {
     const cal = Store.calendariosActivos().find(c => c.id === calId);
     if (!cal) return Object.assign({}, CALENDARIO_DESCONOCIDO, { id: calId || '' });
-    return Object.assign({}, cal, { color: Store.colorSeguro(cal.color) });
+    return Object.assign({}, cal, { color: colorEditorial(cal.id, Store.colorSeguro(cal.color)) });
   }
 
   function colorCal(c) {
-    return Store.colorSeguro(c && c.color);
+    return colorEditorial(c && c.id, Store.colorSeguro(c && c.color));
   }
 
   function subtituloCompartido(cal) {
@@ -893,14 +915,20 @@
     if (btnInbox) btnInbox.setAttribute('aria-label', pendientes ? `Bandeja: ${pendientes} ${pendientes === 1 ? 'propuesta' : 'propuestas'}` : sinVer ? 'Bandeja: hay cambios nuevos' : 'Bandeja');
     if (!centro) return;
     const prox = proximoJuntos();
+    const hoy = D.hoyYmd();
     const htmlCentro = prox ? `
-      <button type="button" class="glass-fab next-together" style="--cal:${colorJuntos()}" data-action="open-detail" data-event-id="${esc(prox.eventoId)}" data-date="${prox.fecha}" aria-label="Próximo plan juntos: ${esc(prox.titulo)}, ${esc(textoCuando(prox))}">
-        ${ICONOS.heart}
-        <span class="next-together-txt">
-          <span class="next-together-title">${esc(prox.titulo)}</span>
-          <span class="next-together-cap">${esc(textoCuando(prox))}</span>
-        </span>
-      </button>` : '';
+      <button type="button" class="next-plan" style="--cal:${colorJuntos()}" data-action="open-detail" data-event-id="${esc(prox.eventoId)}" data-date="${prox.fecha}" aria-label="Próximo plan juntos: ${esc(prox.titulo)}, ${esc(textoCuando(prox))}">
+        <span class="next-plan-label">Próximo plan juntos</span>
+        <span class="next-plan-title">${esc(prox.titulo)}</span>
+        <span class="next-plan-when tabular">${esc(textoCuando(prox))}</span>
+        ${svgMarca('next-plan-mark')}
+      </button>` : `
+      <button type="button" class="next-plan is-empty" data-action="propose-on" data-date="${hoy}" aria-label="Sin plan juntos a la vista. Proponer uno">
+        <span class="next-plan-label">Próximo plan juntos</span>
+        <span class="next-plan-title">Sin plan a la vista</span>
+        <span class="next-plan-when">Proponer uno →</span>
+        ${svgMarca('next-plan-mark')}
+      </button>`;
     if (htmlCentro !== ultimoDockCentroHTML) {
       centro.innerHTML = htmlCentro;
       ultimoDockCentroHTML = htmlCentro;
@@ -911,6 +939,9 @@
   function medirTopbar() {
     const tb = document.getElementById('topbar');
     if (tb) document.documentElement.style.setProperty('--topbar-h', `${tb.offsetHeight}px`);
+    // Alto de la parte inferior fija (próximo plan + navegación), sin la zona segura
+    const dock = document.querySelector('.floating-dock');
+    if (dock) document.documentElement.style.setProperty('--dock-h', `${dock.offsetHeight}px`);
   }
 
   /** Qué dice el encabezado en cada vista. */
@@ -922,7 +953,7 @@
     if (UI.nivel === 'mes') {
       return {
         atras: String(UI.anio), accion: 'zoom-to-year', voz: `Ver el año ${UI.anio}`,
-        titulo: D.MESES[UI.mes],
+        titulo: D.MESES[UI.mes], meta: String(UI.anio),
         pasos: modoMes() === 'lista' ? ['Mes anterior', 'Mes siguiente'] : null
       };
     }
@@ -954,10 +985,7 @@
     const ocultos = hayCalendariosOcultos();
     const vozGente = ['Personas y calendarios', filtrado ? `Mostrando solo ${foco.nombre}` : '', avisoSync ? 'No se pudo sincronizar' : ocultos ? 'Hay calendarios ocultos' : ''].filter(Boolean).join('. ');
     const htmlFila = `
-      ${e.atras ? `
-        <button type="button" class="back-btn tabular" data-action="${e.accion}" aria-label="${esc(e.voz)}">
-          ${ICONOS.back}<span>${esc(e.atras)}</span>
-        </button>` : '<span></span>'}
+      <button type="button" class="brand" data-action="go-today" aria-label="Agenda: ir a hoy">${svgMarca()}<span class="brand-word">Agenda</span></button>
       <div class="topbar-caps">
         <button type="button" class="icon-btn" id="btn-menu-vista" data-action="menu-vista" aria-haspopup="menu" aria-expanded="false" aria-label="Cambiar vista. Ahora: ${NOMBRES_NIVEL[UI.nivel]}">${ICONOS.vistas}</button>
         <button type="button" class="icon-btn" id="btn-menu-gente" data-action="menu-gente" aria-haspopup="menu" aria-expanded="false" aria-label="${esc(vozGente)}">
@@ -968,6 +996,7 @@
       </div>`;
     const htmlTitulo = `
       <h1 class="big-title tabular" aria-live="polite">${esc(e.titulo)}</h1>
+      ${e.meta ? `<span class="title-meta tabular">${esc(e.meta)}</span>` : ''}
       ${e.pasos ? `
         <div class="title-steps">
           <button type="button" class="nav-step-btn" data-action="step" data-delta="-1" aria-label="${e.pasos[0]}">${ICONOS.chevLeft}</button>
@@ -978,6 +1007,14 @@
     if (htmlFila !== ultimoTopbarHTML) {
       row.innerHTML = htmlFila;
       ultimoTopbarHTML = htmlFila;
+    }
+    const tabs = document.getElementById('level-tabs');
+    const nivelTab = UI.nivel === 'varios' ? 'semana' : UI.nivel;
+    const htmlTabs = ['anio', 'mes', 'semana', 'dia'].map(n => `
+      <button type="button" class="level-tab ${nivelTab === n ? 'active' : ''}" data-action="set-level" data-level="${n}" ${nivelTab === n ? 'aria-current="page"' : ''}>${NOMBRES_NIVEL[n]}</button>`).join('');
+    if (tabs && tabs.dataset.html !== htmlTabs) {
+      tabs.innerHTML = htmlTabs;
+      tabs.dataset.html = htmlTabs;
     }
     if (htmlTitulo !== ultimoTituloHTML) {
       // Solo cambia el texto mientras se deslizan los meses: así la voz lee el mes nuevo
@@ -1325,7 +1362,7 @@
           ? `${d.evs.length} ${d.evs.length === 1 ? 'evento' : 'eventos'}: ${d.evs.slice(0, 3).map(e => e.titulo).join(', ')}`
           : 'sin eventos'].join(', ');
         return `
-          <button type="button" class="m-dia ${d.col >= 5 ? 'wknd' : ''} ${esHoy ? 'today' : ''} ${sel ? 'selected' : ''}" style="grid-column:${d.col + 1}" data-action="tap-month-cell" data-date="${d.fecha}" ${esHoy ? 'aria-current="date"' : ''} aria-label="${esc(voz)}">
+          <button type="button" class="m-dia ${d.col >= 5 ? 'wknd' : ''} ${esHoy ? 'today' : ''} ${sel ? 'selected' : ''} ${modo === 'detallada' ? '' : 'heat-' + Math.min(3, d.evs.filter(cuentaComoPlan).length)}" style="grid-column:${d.col + 1}" data-action="tap-month-cell" data-date="${d.fecha}" ${esHoy ? 'aria-current="date"' : ''} aria-label="${esc(voz)}">
             <span class="m-num tabular">${d.dia}</span>
             ${modo === 'compacta' ? htmlPuntosDia(d.evs) : modo === 'apilada' ? htmlRayasDia(d.evs) : ''}
           </button>`;
@@ -1703,7 +1740,8 @@
       </div>
       <div class="timeline" id="timeline-scroll">
         <div class="timeline-events-layer">
-          <i class="col-line" style="left:50%"></i>
+          <i class="person-line" style="left:0;--p:${colorPersona('Arturo')}"></i>
+          <i class="person-line" style="left:50%;--p:${colorPersona('Mariana')}"></i>
           ${franjasHTML}
           ${bloquesHTML}
         </div>
@@ -3308,11 +3346,11 @@
           <div class="field-stack cal-edit-box">
             <label for="edit-cal-name">Editar calendario</label>
             <input type="text" id="edit-cal-name" class="field-input" value="${esc(edit.nombre)}" maxlength="40">
-            <div class="color-swatches">
+            ${COLORES_IDENTIDAD[c.id] ? '<p class="cal-group-caption">Su color es fijo: identifica a esta persona o lo compartido en todas las vistas.</p>' : `<div class="color-swatches">
               ${PALETA_CALENDARIOS.map(col => `
-                <button type="button" class="color-swatch ${edit.color === col ? 'active' : ''}" style="background:${col}" data-action="pick-edit-cal-color" data-color="${col}" aria-label="Color ${col}"></button>
+                <button type="button" class="color-swatch ${edit.color === col ? 'active' : ''}" style="background:${colorEditorial('', col)}" data-action="pick-edit-cal-color" data-color="${col}" aria-label="Color ${col}"></button>
               `).join('')}
-            </div>
+            </div>`}
             <div class="cal-aviso-row">
               <span><b>Aviso de los eventos nuevos</b><small>Solo en este teléfono</small></span>
               ${htmlSelect('edit-cal-aviso', 'Aviso de los eventos nuevos', [['sin', 'Sin aviso']].concat(D.OPCIONES_AVISO), edit.aviso)}
@@ -3420,7 +3458,7 @@
             <input type="text" id="new-cal-name" class="field-input" placeholder="Ej. Viajes, Boda, Hogar…" value="${esc(UI.nuevoCalNombre)}" maxlength="40">
             <div class="color-swatches">
               ${PALETA_CALENDARIOS.map(col => `
-                <button type="button" class="color-swatch ${UI.nuevoCalColor === col ? 'active' : ''}" style="background:${col}" data-action="pick-cal-color" data-color="${col}" aria-label="Color ${col}"></button>
+                <button type="button" class="color-swatch ${UI.nuevoCalColor === col ? 'active' : ''}" style="background:${colorEditorial('', col)}" data-action="pick-cal-color" data-color="${col}" aria-label="Color ${col}"></button>
               `).join('')}
             </div>
             <div class="btn-row-2" style="margin-top:6px">

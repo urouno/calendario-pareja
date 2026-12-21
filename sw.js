@@ -1,4 +1,4 @@
-// Agenda Nocturna · Funciona sin conexión y se actualiza automáticamente al subir cambios.
+// Agenda · Funciona sin conexión y se actualiza automáticamente al subir cambios.
 //
 // Estrategia: la app abre SIEMPRE con la copia guardada en el teléfono, así aparece al instante
 // aunque la señal sea mala. Cada versión se descarga completa en su propia caché: o entran todos
@@ -7,7 +7,7 @@
 // IMPORTANTE: hay que subir el número de CACHE en cada publicación. Sin eso los teléfonos no se
 // enteran de que hay cambios.
 const PREFIJO = 'agenda-pareja-';
-const CACHE = PREFIJO + 'v23';
+const CACHE = PREFIJO + 'v24';
 const ARCHIVOS = [
   './',
   './index.html',
