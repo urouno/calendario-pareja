@@ -1,57 +1,71 @@
 # Agenda · Calendario en Pareja
 
-Aplicación web progresiva (PWA) para iPhone Safari («Agregar a pantalla de inicio»), sincronizada de forma privada entre dos personas mediante una hoja oculta de Google Sheets + Apps Script.
-
-**Dos vidas, un mismo calendario.** La identidad son dos líneas —una por persona— que se separan, se encuentran y convergen en lo que hacen juntos.
-
-## Sistema de diseño (editorial)
-
-- **Color con significado, 80 % neutros**: papel `#F8F7F3`, tinta `#232521`, grafito `#72746E` y piedra `#E3E3DC`. Ultramar `#3956B8` = Arturo, terracota `#C45E43` = Mariana, ciruela `#80528B` = los dos y verde bosque `#39735D` = finanzas. Son colores fijos de identidad: no cambian con el color de un calendario.
-- **Tipografía**: Instrument Sans para la interfaz y Newsreader para meses, fechas protagonistas, títulos de planes y montos. Números tabulares en horas, fechas e importes.
-- **Geometría**: márgenes de 20 pt, radios de 4–8 pt, divisiones de 1 pt, líneas de identidad de 2–3 pt. Sin sombras, sin degradados, sin tarjetas flotantes.
-- **Tiempo libre visible**: el hueco en que los dos están libres se marca con un tramado diagonal fino en todas las vistas.
-- **Movimiento discreto** (150–300 ms): subrayados que se deslizan, tramado que aparece, línea discontinua que se vuelve continua al aceptar una propuesta y palomita que se dibuja al pagar.
+Aplicación web progresiva (PWA) minimalista en modo oscuro (**Agenda Nocturna**) diseñada para iPhone Safari («Agregar a pantalla de inicio») y sincronizada de forma privada entre dos personas mediante una hoja oculta de Google Sheets + Apps Script.
 
 ## Características principales
 
-- **Cabecera editorial**: marca de dos líneas, título del periodo en Newsreader (año, mes, semana o día) y niveles **Año · Mes · Semana · Día** con subrayado.
-- **Filtros por persona** (Todo, Arturo, Mariana, Juntos, Finanzas) como texto con punto de color.
-- **Año — el año de ambos**: póster de 12 meses en retícula 3 × 4 con mapa de calor (de libre a lleno) y un punto ciruela en los días con planes juntos.
-- **Mes**: retícula sin divisiones verticales con mapa de calor y un punto por persona; hoy en círculo de tinta. Debajo, el día elegido con horario a la izquierda y el primer hueco libre de los dos. Vistas Compacta (por defecto), Apilada, Detallada y Lista.
-- **Semana — dos ritmos**: retícula horaria con carril izquierdo (Arturo), derecho (Mariana) y los planes juntos a todo lo ancho. El tramado marca cuándo están libres los dos; el botón **Coincidencias** muestra todos los huecos y atenúa lo demás. Abajo, los próximos huecos con **+** para proponer.
-- **Día — la intersección**: dos líneas recorren el día; cada evento es un nodo sobre su línea y en los planes juntos las líneas convergen al centro y vuelven a separarse. Franja tramada «Libres los dos» con botón *Proponer*.
-- **Próximo plan juntos** siempre encima de la navegación. Si no hay ninguno, sugiere el siguiente día libre de los dos.
-- **Navegación inferior**: Calendario · Propuestas · **+** · Finanzas · Ajustes.
-- **Nuevo evento como invitación**: «¿Qué vamos a hacer?», Arturo · Mariana · Los dos, fecha y hora, disponibilidad de los dos con el hueco común tramado y horas sugeridas, y *Enviar como propuesta*.
-- **Propuestas — planes por decidir**: «Mariana propone» con línea discontinua, título en cursiva, cuándo y dónde, disponibilidad y *Aceptar el plan* / *Proponer otra fecha* / *Rechazar*.
-- **Detalle del evento**: fecha en versalitas, título en cursiva, las dos líneas convergiendo en los planes juntos, «¿Llegamos juntos?» y **notas compartidas** sin burbujas.
-- **Finanzas — el libro de cuentas**: total por pagar del mes en grande, avance, y Atrasados / Próximos / Pagados con importes alineados a la derecha. Marcar pagado muestra *Deshacer*. El importe se lee del título o de las notas (por ejemplo «$4,500»).
-- **Privacidad**: los calendarios privados de tu pareja no se ven, pero sus horas cuentan como «ocupado» al buscar tiempo libre juntos (en Semana y Día aparecen como tramo punteado, sin título).
+- **Cinco vistas**, con título grande y un menú para cambiar entre ellas:
+  - **Año**: los 12 meses en miniatura. Cada día se ve más intenso según cuántos eventos tiene; un punto marca los planes juntos.
+  - **Mes**: los meses se deslizan hacia arriba y abajo sin fin. Lo que dura varios días se ve como una sola barra. Tocar un día abre su resumen; tocarlo otra vez entra al día. Se puede ver como **Detallada**, **Compacta**, **Apilada** o **Lista**.
+  - **Semana**: una fila por día y un renglón por evento, con la inicial de quién es.
+  - **Varios días**: tres días lado a lado con sus horas.
+  - **Día**: dos columnas (Arturo | Mariana), todo el día aparte y línea roja con la hora actual. Deslizar cambia de día; deslizar la tira de arriba cambia de semana.
+- **Horas como «5 pm»** o, desde el menú de vista, en formato de 24 horas. Se elige en cada teléfono.
+- **Pensada para dos**:
+  - **Filtro por persona** (Todos, Arturo, Mariana, Juntos, Finanzas) en el botón de personas. Mientras hay un filtro, el botón muestra su inicial.
+  - **«Libres los dos»** con botón *Proponer* en Mes, Semana y Día. Nunca en días u horas que ya pasaron ni con la agenda vacía, y siempre revisa la agenda completa aunque haya un filtro puesto.
+  - En Día, lo de *Novios* ocupa el ancho completo y los pagos se juntan en uno solo.
+  - **Nuevo evento → ¿Para quién?** (Para mí · Para mi pareja · Juntos) elige el calendario y los invitados. Muestra la disponibilidad de los dos ese día, con horas sugeridas.
+  - **Propuestas y Bandeja**: un plan puede mandarse como propuesta. A tu pareja le llega a la Bandeja (botón abajo a la derecha, con contador) para *Aceptar*, pedir *Otra fecha* o rechazar. Mientras está pendiente se ve solo el contorno.
+  - **Detalle del evento**: quién va, **«¿Llegamos juntos?»** (quién pasa por quién) y **notas entre los dos** dentro del evento.
+  - **Finanzas del mes**: cortes y pagos en una sola lista (atrasados, hoy, próximos 7 días, más adelante, hechos) con barra de avance y marcar pagado en un toque.
+  - **Próximo plan juntos** siempre a la vista en la barra inferior.
 - **Calendarios por color con visibilidad independiente**:
   - *Novios*, *Arturo*, *Mariana*, *Finanzas y pagos*, *Cumpleaños*, *Días festivos de México* (precargados automáticamente) y *Recordatorios programados*.
   - Cada persona puede mostrar u ocultar calendarios con una palomita en su teléfono sin borrar nada.
   - Los calendarios que no tienen eventos en el mes se pliegan en una sola fila («2 sin eventos en dic») para no estorbar.
   - **Calendarios privados**: al editar un calendario (por ejemplo *Finanzas y pagos*) puedes elegir **Hacer privado (solo yo)** con una frase. Tu pareja deja de verlo, y su título, lugar, invitados y notas se cifran en tu teléfono (AES-GCM) antes de subir a la hoja: ahí solo se lee «🔒 Privado». Las fechas y horas siguen en claro para poder sincronizar. En otro teléfono tuyo la app te pide la frase para abrirlos.
+- **Crear y mover rápido**:
+  - **En una línea**: escribe «Cena viernes 8 pm» y la fecha y la hora se llenan solas. También entiende «mañana», «el 20», «del 26 al 29 de diciembre», «de 4 a 6», «por 2 horas», «todos los martes» o «cada mes». Debajo del título se ve lo que entendió, con una ✕ para dejar el texto tal cual. La lectura está en `js/rapido.js` y funciona sin internet. También entiende repeticiones: «lunes y miércoles», «primer lunes de cada mes», «cada 3 días», «10 veces», «hasta el 30 de enero».
+  - **Sugerencias**: al escribir un título que ya usaron, un toque copia su calendario, lugar, duración y aviso.
+  - **Mantener presionado** en Día y Varios días: sobre un evento, lo mueve de hora o de día (de 15 en 15 minutos, con *Deshacer*); sobre un espacio vacío, crea uno a esa hora. En Mes, sobre un día, crea uno en esa fecha.
+  - Al mover un evento que se repite se elige **Solo esta fecha**, **Esta y las siguientes** o **Toda la serie**. A otro día solo se mueve esa fecha.
+  - **Duplicar** desde el detalle, con atajos para mañana, una semana o un mes después.
+  - Si el horario **se empalma** con otro plan de quienes van, se avisa con cuál.
+- **Crear y borrar sin sustos**:
+  - Un evento nuevo propone la siguiente hora completa (o la hora que tocaste en el día). Al mover el inicio, conserva su duración.
+  - Al crear, editar, mover, importar o borrar aparece **Deshacer** durante 7 segundos.
 - **Eventos y Recordatorios completos**:
-  - Título, inicio y fin, todo el día, repetición (diaria, L–V, semanal, quincenal 15/fin de mes, mensual, anual), ubicación o videollamada, invitados, calendario, avisos y notas.
+  - Título, inicio y fin, todo el día, repetición, ubicación o videollamada, invitados, calendario, avisos y notas.
+- **Repetición a la medida**: cada N días, semanas, meses o años; varios días de la semana; «el segundo martes», «el último viernes» o «el último día del mes». Termina nunca, en una fecha o tras varias veces.
+  - Al editar o borrar se elige **Solo esta fecha**, **Esta y las siguientes** o **Toda la serie**.
+- **Dos avisos por evento** y, al editar un calendario, el aviso que llevan sus eventos nuevos (se elige en cada teléfono). En una notificación, lo privado solo dice «Privado».
+- **Importar y exportar `.ics`** (Calendarios, hasta abajo): trae eventos de Calendario de iPhone, Google u Outlook, o guarda una copia. Importar el mismo archivo dos veces no duplica. Lo privado queda fuera de la copia salvo que lo elijas, porque en el archivo va sin cifrar.
 - **Base de datos privada fuera del repositorio público**:
   - Este repositorio no contiene IDs ni URLs de la base de datos. Todo se guarda primero en el dispositivo (*offline-first*) y se sincroniza con tu propia hoja de Google Sheets registrando además el historial de cambios en la pestaña `Cambios`.
 - **Vinculación en pareja con Código o QR**:
-  - Una vez conectada en el primer iPhone, genera un **Código QR** local y un código compacto `AG-...` para vincular el segundo iPhone en un toque.
+  - Sin claves que inventar: pega la URL `/exec` en cualquier iPhone y queda vinculado (la hoja genera su clave sola). Para tu pareja, el iPhone vinculado muestra un **QR** y un código `AG-...`.
+  - Los calendarios privados no dependen de esta clave: se cifran con una frase aparte que eliges solo si haces privado un calendario.
+- **Widget y avisos con la app cerrada**: con Scriptable (gratis). Lo próximo, hoy de los dos o el mes, y avisos en cada iPhone. Se instala desde Calendarios › Widget y avisos. Guía y límites en [widgets/README.md](widgets/README.md).
+- **Para coordinarse**:
+  - **Buscar hueco**: duración, días y horario; propone hasta 6 ratos en que los dos están libres. No toma en cuenta los calendarios privados de la otra persona.
+  - **Propuestas con hasta 3 horarios**: la otra persona elige uno y ve con qué se le empalma.
+  - **Bandeja › Cambios**: qué cambió la otra persona, qué decía antes y cuándo. Un punto en la bandeja avisa si hay cambios nuevos.
+  - **Resumen de la semana**: planes juntos, pagos y huecos para los dos.
+  - **Pagos con monto** (opcional): total del mes, pagado, pendiente y porcentaje.
 
 ## Cómo activar la base de datos oculta (una sola vez)
 
 1. Abre tu hoja privada de Google Sheets (`Eventos`, `Calendarios`, `Cambios`, `Ajustes`).
 2. En el menú superior entra a **Extensiones → Apps Script**.
 3. Pega el contenido de [`apps-script/Code.gs`](apps-script/Code.gs) en `Código.gs` y guarda.
-   - Define tu clave en **Configuración del proyecto (⚙) → Propiedades de la secuencia de comandos** con el nombre `CLAVE_ACCESO` (mínimo 12 caracteres). Así no queda escrita en el código.
-   - El servidor rechaza claves cortas o de ejemplo (como `pareja-2026`): mientras no pongas una propia, la sincronización queda bloqueada.
 4. Pulsa **Implementar → Nueva implementación**:
    - **Tipo**: Aplicación web
    - **Ejecutar como**: Yo
    - **Quién tiene acceso**: Cualquier persona
-5. Copia la URL terminada en `/exec`, abre la app, toca la inicial de tu perfil arriba a la derecha (Pareja y nube) y pega la URL junto con tu clave.
-6. Para instalar en iPhone: abre el enlace de GitHub Pages en **Safari → Compartir → Agregar a pantalla de inicio** y comparte el QR o código `AG-...` con tu pareja.
+5. Copia la URL terminada en `/exec`, abre la app, toca el botón de personas (arriba a la derecha) → **Calendarios y sincronización** → **Pareja y Nube** → **Vincular este teléfono**, pega solo la URL y toca **Vincular**. La clave se crea sola.
+6. Para instalar en iPhone: abre el enlace de GitHub Pages en **Safari → Compartir → Agregar a pantalla de inicio** En el iPhone de tu pareja: **Pareja y Nube → Vincular este teléfono** con el QR o el código `AG-...` (en el mismo campo).
+   - Si al pegar un `Code.gs` nuevo la hoja se queda sin clave, el primer teléfono vinculado que sincroniza se la devuelve solo.
 
 ## Actualizar el Apps Script
 
@@ -69,10 +83,41 @@ Esta versión agrega la columna `cifrado` a `Eventos` y `privado_de` y `verifica
 - La pestaña `Cambios` conserva el historial anterior con los títulos en claro. La app ya no se los manda a tu pareja, pero si quieres limpiarlo borra esas filas a mano en la hoja.
 - Las notas entre los dos y «¿Llegamos juntos?» no aparecen en eventos privados.
 
+### Repetición a la medida y dos avisos (sin cambio de hoja)
+
+No hay que tocar Apps Script: usan las columnas que ya existen. `repeticion` guarda el nombre de siempre (`semanal`) o una regla estándar (`RRULE:FREQ=WEEKLY;BYDAY=MO,WE`), y `avisos` guarda uno o dos valores en minutos (`15|1440`).
+
+**Actualiza los dos teléfonos el mismo día.** Uno con la versión `v9` o anterior no muestra los eventos con repetición nueva (no los borra; aparecen al actualizar).
+
+### Montos, varios horarios y cambios (esquema 6)
+
+Agrega las columnas `monto` y `horarios` al final de `Eventos`. No mueve ni borra nada. La pestaña `Cambios` empieza a guardar qué decía antes y qué dice ahora cada evento; el texto de las notas no se copia ahí.
+
+1. **Respaldo**: en la hoja, **Archivo → Hacer una copia**. No la compartas.
+2. **Extensiones → Apps Script**. Revisa la línea `const CLAVE_ACCESO`. Si tiene tu clave entre comillas, primero guárdala en **Configuración del proyecto → Propiedades de la secuencia de comandos** con el nombre `CLAVE_ACCESO` (los teléfonos ya vinculados siguen funcionando igual).
+3. Pega el nuevo `Code.gs` completo y guarda.
+4. **Implementar → Administrar implementaciones → ✏️ → Versión: Nueva versión → Implementar**. Nunca «Nueva implementación»: cambiaría la URL.
+5. Abre Agenda y sincroniza. Las columnas aparecen solas.
+
+Funciona con la app anterior, así que el script se actualiza **antes** de publicar la app. Un teléfono sin actualizar no borra los montos ni los horarios. Si la app se actualiza antes que el script, los montos esperan en el teléfono y suben solos.
+
+## Publicar cambios
+
+1. Sube el número de `CACHE` en `sw.js` (por ejemplo `v12` → `v13`). **Es obligatorio**: la app abre siempre con la copia guardada en el teléfono y solo busca archivos nuevos cuando cambia ese número.
+2. Publica en `main`. GitHub Pages tarda 1 o 2 minutos.
+3. En cada iPhone aparece «Hay una versión nueva · **Actualizar**». También se aplica sola al cerrar y volver a abrir la app.
+
+La versión nueva se descarga completa antes de usarse: si se corta la señal a la mitad, sigue funcionando la anterior.
+
 ## Notas importantes
 
-- **El código `AG-…`, el QR y el enlace `#vincular=` contienen la clave**: trátalos como una contraseña y compártelos solo con tu pareja. Si se filtran, cambia `CLAVE_ACCESO` y vuelve a vincular ambos teléfonos.
-- **Avisos**: una web instalada en iPhone no puede programar notificaciones con la app cerrada (eso requeriría un servidor de notificaciones push). Los avisos suenan con la app abierta o recién suspendida; si se retrasan hasta 15 minutos, se muestran al volver a abrirla.
+- **La URL `/exec`, el código `AG-…`, el QR y el enlace `#vincular=` dan acceso a la agenda**: compártelos solo con tu pareja. Si se filtran, haz una implementación nueva (cambia la URL), borra la propiedad `CLAVE_ACCESO` en Apps Script y vuelve a vincular los dos teléfonos.
+- **Quién es quién**: al vincular, la app pregunta quién usa el teléfono (Arturo o Mariana). Eso decide a nombre de quién quedan los cambios y qué calendarios privados ves. Se puede cambiar en **Pareja y Nube → Este teléfono es de**. Si los dos teléfonos quedan con el mismo nombre, la app lo avisa (cada teléfono se anota en la pestaña `Ajustes`).
+- **Historial**: cada cambio queda a nombre del teléfono que lo envió.
+- **Calendarios privados**: la frase solo se guarda en tu teléfono; al reinstalar la app hay que escribirla otra vez. Si uno quedó a nombre de la otra persona, en **Calendarios** escribe tu frase en «Es mío» y vuelve a ser tuyo.
+- **Puedes volver a vincular cuando quieras** pegando la URL `/exec` (por ejemplo, si borras la app para reinstalarla).
+- **Sincronización**: el estado y el código de vinculación están en el botón de personas → **Calendarios y sincronización** → **Pareja y sincronización**. Si algo falla, ese botón muestra un «!» hasta que se logre.
+- **Avisos**: una web instalada en iPhone no puede programar notificaciones con la app cerrada. En cada teléfono se elige quién avisa: nadie, Agenda (solo abierta) o Scriptable (también cerrada). Nunca los dos, para que no suenen dos veces.
 - **Widgets**: una app web no puede poner widgets en la pantalla de inicio ni de bloqueo del iPhone; eso solo lo permiten las apps nativas.
 - **Conflictos**: las horas de cada cambio se corrigen con el reloj del servidor, y marcar como completada u omitir una fecha de una serie se fusiona en la hoja, así que dos personas pueden marcar fechas distintas sin pisarse. Si los dos editan el mismo evento a la vez, gana el último cambio.
 

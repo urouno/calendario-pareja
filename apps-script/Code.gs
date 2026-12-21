@@ -2,41 +2,44 @@
  * Agenda Nocturna · Calendario en Pareja — API de Google Apps Script
  *
  * El repositorio en GitHub es público, por lo que esta hoja y su URL quedan ocultas.
- * Ningún dato sale sin presentar la clave de acceso configurada abajo.
+ * Ningún dato sale sin presentar la clave de acceso. No tienes que inventarla: se genera
+ * sola y se entrega a quien pegue la URL /exec en la app.
  *
  * Pasos de instalación (solo una vez):
  * 1. Abre tu hoja PER_App_Calendario_Pareja en Google Sheets.
  * 2. Ve a Extensiones → Apps Script.
  * 3. Borra el contenido de Código.gs y pega este archivo completo.
- * 4. Define tu clave (mínimo 12 caracteres, que nadie más conozca). Recomendado:
- *    Configuración del proyecto (⚙) → Propiedades de la secuencia de comandos →
- *    agrega la propiedad CLAVE_ACCESO con tu clave. Así la clave no queda escrita en el código.
- *    Alternativa: escríbela en la constante CLAVE_ACCESO de abajo (NO la subas a GitHub).
+ * 4. (Ya no hace falta definir una clave: se crea sola al conectar el primer teléfono.)
  * 5. Guarda (Cmd+S / Ctrl+S).
  * 6. Haz clic en Implementar → Nueva implementación:
  *    - Tipo: Aplicación web
  *    - Ejecutar como: Yo
  *    - Quién tiene acceso: Cualquier persona
  * 7. Autoriza los permisos y copia la URL que termina en /exec.
- * 8. Abre la app web en tu iPhone, pega la URL /exec + tu clave, y comparte con tu pareja
- *    usando el Código QR o el código corto AG-... desde Ajustes / Sincronización.
+ * 8. Abre la app en tu iPhone y pega solo la URL /exec. Después tu pareja se vincula
+ *    con el código de pareja AG-… (o el QR / enlace) que muestra tu teléfono.
+ *
+ * Puedes volver a vincular cualquier teléfono pegando la URL /exec cuando quieras.
+ * La URL da acceso a la agenda: compártela (o el código AG-…) solo con tu pareja.
  *
  * Al actualizar este archivo: Implementar → Administrar implementaciones → editar (lápiz) →
  * Versión: «Nueva versión». Así se conserva la misma URL /exec.
  */
 
-// Deja vacío si usas la propiedad CLAVE_ACCESO (recomendado). Nunca uses una clave de ejemplo.
+// Déjalo vacío: la clave se genera sola (propiedad CLAVE_ACCESO). Nunca uses una clave de ejemplo.
 const CLAVE_ACCESO = '';
 
 // Claves de ejemplo publicadas en el repositorio: se rechazan siempre.
 const CLAVES_PROHIBIDAS = ['pareja-2026', 'cambia-esta-clave', 'clave', '1234', 'password'];
 const LONGITUD_MINIMA_CLAVE = 12;
 
+const PERSONAS = ['Arturo', 'Mariana'];
+
 // Margen de tolerancia para relojes adelantados de los teléfonos.
 const MARGEN_RELOJ_MS = 2 * 60 * 1000;
 
 // Súbelo si cambian columnas o formatos para que la hoja se revise una vez.
-const ESQUEMA_VERSION = '5';
+const ESQUEMA_VERSION = '6';
 
 const HOJAS = {
   eventos: 'Eventos',
@@ -52,7 +55,8 @@ const ESQUEMA = {
     'repeticion', 'ubicacion', 'invitados', 'avisos', 'notas',
     'completado', 'completados_fechas', 'excepciones_fechas',
     'creado_por', 'creado_en', 'actualizado_por', 'actualizado_en', 'borrado', 'servidor_en',
-    'propuesta', 'propuesta_para', 'llegada', 'comentarios', 'cifrado'
+    'propuesta', 'propuesta_para', 'llegada', 'comentarios', 'cifrado',
+    'monto', 'horarios'
   ],
   Calendarios: [
     'id', 'nombre', 'color', 'grupo', 'compartido', 'orden', 'actualizado_en', 'borrado', 'servidor_en',
@@ -87,8 +91,13 @@ const COLS_TEXTO_PLANO = {
   actualizado: true,
   servidor_en: true,
   completados_fechas: true,
-  excepciones_fechas: true
+  excepciones_fechas: true,
+  monto: true,
+  horarios: true
 };
+
+// Campos que se explican en la bandeja de cambios (qué decía antes y qué dice ahora).
+const CAMPOS_CON_DETALLE = ['titulo', 'ubicacion', 'monto', 'calendario_id', 'repeticion', 'llegada', 'todo_el_dia'];
 
 function obtenerClave_() {
   let clave = '';
@@ -103,6 +112,32 @@ function obtenerClave_() {
 function claveEsSegura_(clave) {
   if (!clave || clave.length < LONGITUD_MINIMA_CLAVE) return false;
   return CLAVES_PROHIBIDAS.indexOf(clave.toLowerCase()) === -1;
+}
+
+function generarClave_() {
+  return Utilities.getUuid().replace(/-/g, '');
+}
+
+/**
+ * Vincular con solo la URL /exec: quien tiene la URL es el dueño de la agenda.
+ * Si la agenda aún no tiene clave, se crea una al azar; si ya tiene, se entrega la misma,
+ * así cualquier teléfono del dueño se vincula cuantas veces quiera.
+ * La URL /exec es lo que da acceso: compártela (o el código AG-…) solo con tu pareja.
+ */
+function reclamar_(propuesta) {
+  const lock = LockService.getScriptLock();
+  try {
+    lock.waitLock(15000);
+    const actual = obtenerClave_();
+    if (claveEsSegura_(actual)) return json_({ ok: true, clave: actual });
+    // Un teléfono ya vinculado puede devolverle a la hoja su clave (si se borró al pegar un Code.gs nuevo)
+    const p = String(propuesta || '').trim();
+    const clave = claveEsSegura_(p) ? p : generarClave_();
+    PropertiesService.getScriptProperties().setProperty('CLAVE_ACCESO', clave);
+    return json_({ ok: true, clave: clave });
+  } finally {
+    try { lock.releaseLock(); } catch (_) {}
+  }
 }
 
 function json_(obj) {
@@ -182,12 +217,14 @@ function doPost(e) {
     const raw = (e && e.postData && e.postData.contents) || '{}';
     const cuerpo = JSON.parse(raw);
 
+    if (cuerpo && cuerpo.accion === 'reclamar') return reclamar_(cuerpo.clave);
+
     const claveEsperada = obtenerClave_();
     if (!claveEsSegura_(claveEsperada)) {
       return json_({
         ok: false,
-        error: 'Configura una clave propia de al menos ' + LONGITUD_MINIMA_CLAVE +
-          ' caracteres en Apps Script (propiedad CLAVE_ACCESO). La sincronización está bloqueada hasta entonces.'
+        sinClave: true,
+        error: 'Esta agenda aún no está vinculada. Pega la URL /exec en la app para conectarla.'
       });
     }
     if (!cuerpo || String(cuerpo.clave || '').trim() !== claveEsperada) {
@@ -210,6 +247,8 @@ function doPost(e) {
 
     const ops = Array.isArray(cuerpo.ops) ? cuerpo.ops : [];
     const autorDefecto = String(cuerpo.autor || 'Pareja').slice(0, 40);
+    // Quien envía la petición es quien hizo los cambios: así el historial no se confunde
+    const autorPersona = PERSONAS.indexOf(autorDefecto) >= 0 ? autorDefecto : '';
     const desde = typeof cuerpo.desde === 'string' ? cuerpo.desde : '';
 
     const tablas = {};
@@ -230,6 +269,10 @@ function doPost(e) {
       if (!tabla) continue;
       const fila = op.fila;
       if (fila.id) tocados[String(fila.id)] = true;
+      if (autorPersona && op.hoja === HOJAS.eventos) {
+        fila.actualizado_por = autorPersona;
+        if ((op.tipoCambio === 'crear' || op.tipoCambio === 'importar') && !fila.creado_por) fila.creado_por = autorPersona;
+      }
 
       // El reloj del teléfono no puede adelantarse al del servidor: evita que un iPhone con
       // la hora adelantada gane siempre los conflictos.
@@ -244,7 +287,7 @@ function doPost(e) {
       if (aplicado) {
         aplicados++;
         if (op.tipoCambio === 'importar') importados++;
-        else cambios.push(filaCambio_(op, autorDefecto));
+        else cambios.push(filaCambio_(op, autorDefecto, tabla.diferencias));
       }
     }
 
@@ -259,17 +302,20 @@ function doPost(e) {
     guardarTabla_(tablas[HOJAS.eventos]);
     guardarTabla_(tablas[HOJAS.calendarios]);
     agregarCambios_(ss, cambios);
+    const dispositivos = registrarDispositivo_(ss, cuerpo.dispositivo, autorPersona, ahoraIso);
 
     const calendarios = filasComoObjetos_(tablas[HOJAS.calendarios], '');
     return json_({
       ok: true,
+      esquema: Number(ESQUEMA_VERSION),
       aplicados: aplicados,
       serverTime: new Date().toISOString(),
       cursor: ahoraIso,
       parcial: !!desde,
       eventos: filasComoObjetos_(tablas[HOJAS.eventos], desde, tocados),
       calendarios: calendarios,
-      cambiosRecientes: ocultarCambiosPrivados_(leerUltimosCambios_(ss, 40), calendarios)
+      cambiosRecientes: ocultarCambiosPrivados_(leerUltimosCambios_(ss, 80), calendarios),
+      dispositivos: dispositivos
     });
   } catch (err) {
     return json_({ ok: false, error: String((err && err.message) || err) });
@@ -317,7 +363,32 @@ function valorCelda_(v) {
   return typeof v === 'object' ? JSON.stringify(v) : v;
 }
 
+/**
+ * Qué cambió entre la fila guardada y la nueva, para explicarlo en la bandeja de la pareja.
+ * Las notas solo dicen que cambiaron: su texto no se copia al historial.
+ */
+function diferencias_(tabla, antes, despues) {
+  const val = function (fila, c) {
+    const i = tabla.idx[c];
+    return i === undefined ? '' : String(normalizarLectura_(c, fila[i]));
+  };
+  const junto = function (fila, f, h) {
+    return (val(fila, f) + ' ' + val(fila, h)).trim();
+  };
+  const out = [];
+  const agregar = function (campo, a, d) {
+    if (a !== d) out.push({ c: campo, a: a.slice(0, 120), d: d.slice(0, 120) });
+  };
+  agregar('inicio', junto(antes, 'inicio_fecha', 'inicio_hora'), junto(despues, 'inicio_fecha', 'inicio_hora'));
+  agregar('fin', junto(antes, 'fin_fecha', 'fin_hora'), junto(despues, 'fin_fecha', 'fin_hora'));
+  CAMPOS_CON_DETALLE.forEach(function (c) { agregar(c, val(antes, c), val(despues, c)); });
+  if (val(antes, 'notas') !== val(despues, 'notas')) out.push({ c: 'notas' });
+  if (val(antes, 'avisos') !== val(despues, 'avisos')) out.push({ c: 'avisos' });
+  return out;
+}
+
 function upsertEnTabla_(tabla, objFila, ahoraIso) {
+  tabla.diferencias = undefined;
   const valorClave = objFila[tabla.colClave];
   if (valorClave === undefined || valorClave === null || String(valorClave) === '') return false;
 
@@ -334,10 +405,13 @@ function upsertEnTabla_(tabla, objFila, ahoraIso) {
 
   const fila = tabla.cols.map(function (c) {
     if (c === 'servidor_en') return ahoraIso;
+    // Un teléfono con la app anterior no conoce las columnas nuevas: no debe borrarlas
+    if (objFila[c] === undefined && pos !== undefined) return tabla.filas[pos][tabla.idx[c]];
     return valorCelda_(objFila[c]);
   });
 
   if (pos !== undefined) {
+    if (tabla.nombre === HOJAS.eventos) tabla.diferencias = diferencias_(tabla, tabla.filas[pos], fila);
     tabla.filas[pos] = fila;
     tabla.modificadas[pos] = true;
   } else {
@@ -353,6 +427,7 @@ function upsertEnTabla_(tabla, objFila, ahoraIso) {
  * actual del servidor, sin pisar lo que haya cambiado la otra persona.
  */
 function aplicarDeltas_(tabla, objFila, deltas, ahoraIso) {
+  tabla.diferencias = undefined;
   const pos = tabla.porClave[String(objFila[tabla.colClave] || '')];
   if (pos === undefined) {
     // La fila aún no existe en la hoja: se crea completa
@@ -488,15 +563,18 @@ function ocultarCambiosPrivados_(cambios, calendarios) {
   return cambios.map(function (ch) {
     if (privados[String(ch.calendario_id || '')] && String(ch.entidad_id || '') !== String(ch.calendario_id || '')) {
       ch.titulo = '🔒 Privado';
+      ch.detalle_json = '';
     }
     return ch;
   });
 }
 
-function filaCambio_(op, autorDefecto) {
+function filaCambio_(op, autorDefecto, diferencias) {
   const f = op.fila || {};
   const accion = op.tipoCambio || (String(f.borrado || '') === 'sí' ? 'eliminar' : 'guardar');
-  const autor = String(f.actualizado_por || f.creado_por || autorDefecto || 'Pareja');
+  const autor = PERSONAS.indexOf(autorDefecto) >= 0
+    ? autorDefecto
+    : String(f.actualizado_por || f.creado_por || autorDefecto || 'Pareja');
   const idCambio = 'chg_' + new Date().getTime() + '_' + Math.floor(Math.random() * 100000);
   const titulo = String(f.titulo || f.nombre || '');
   const calId = String(f.calendario_id || (op.hoja === HOJAS.calendarios ? f.id : '') || '');
@@ -505,7 +583,9 @@ function filaCambio_(op, autorDefecto) {
     todo_el_dia: f.todo_el_dia || '',
     inicio: (f.inicio_fecha || '') + (f.inicio_hora ? ' ' + f.inicio_hora : ''),
     completado: f.completado || '',
-    deltas: op.deltas || undefined
+    deltas: op.deltas || undefined,
+    propuesta: f.propuesta || undefined,
+    cambios: diferencias
   });
   return [idCambio, new Date().toISOString(), autor, accion, String(f.id || ''), titulo, calId, resumen];
 }
@@ -517,4 +597,45 @@ function agregarCambios_(ss, filas) {
   const prox = sh.getLastRow() + 1;
   sh.getRange(prox, 2, filas.length, 1).setNumberFormat('@');
   sh.getRange(prox, 1, filas.length, 8).setValues(filas);
+}
+
+/**
+ * Anota qué perfil usa cada teléfono (pestaña Ajustes, filas «dispositivo:…») y devuelve
+ * los de los últimos 30 días. Con eso la app avisa si dos teléfonos dicen ser la misma persona.
+ */
+function registrarDispositivo_(ss, id, perfil, ahoraIso) {
+  const sh = ss.getSheetByName(HOJAS.ajustes);
+  if (!sh) return [];
+  const idLimpio = String(id || '').replace(/[^\w-]/g, '').slice(0, 40);
+  const n = sh.getLastRow();
+  const datos = n > 1 ? sh.getRange(2, 1, n - 1, 3).getValues() : [];
+  const lista = [];
+  let filaMia = -1;
+  let mio = null;
+  datos.forEach(function (r, i) {
+    const k = String(r[0] || '');
+    if (k.indexOf('dispositivo:') !== 0) return;
+    let v = {};
+    try { v = JSON.parse(String(r[1] || '{}')); } catch (_) {}
+    const d = { id: k.slice(12), perfil: String(v.perfil || ''), desde: String(v.desde || ''), visto: String(v.visto || '') };
+    if (d.id === idLimpio) { filaMia = i + 2; mio = d; }
+    lista.push(d);
+  });
+  if (idLimpio && perfil) {
+    const cambioPerfil = !mio || mio.perfil !== perfil;
+    // Un teléfono que cambia de perfil cuenta como nuevo desde ahora
+    const desde = cambioPerfil ? ahoraIso : mio.desde;
+    const viejo = mio ? Date.parse(mio.visto) : 0;
+    if (cambioPerfil || !viejo || Date.now() - viejo > 10 * 60 * 1000) {
+      const fila = [['dispositivo:' + idLimpio, JSON.stringify({ perfil: perfil, desde: desde, visto: ahoraIso }), ahoraIso]];
+      if (filaMia > 0) sh.getRange(filaMia, 1, 1, 3).setValues(fila);
+      else {
+        sh.getRange(sh.getLastRow() + 1, 1, 1, 3).setNumberFormat('@').setValues(fila);
+      }
+      if (mio) { mio.perfil = perfil; mio.desde = desde; mio.visto = ahoraIso; }
+      else lista.push({ id: idLimpio, perfil: perfil, desde: desde, visto: ahoraIso });
+    }
+  }
+  const hace30 = new Date(Date.now() - 30 * 86400000).toISOString();
+  return lista.filter(function (d) { return d.visto > hace30; });
 }
