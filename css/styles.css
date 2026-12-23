@@ -10,7 +10,7 @@
   --paper: #F8F7F3;
   --paper-2: #F1F0EA;
   --ink: #232521;
-  --graphite: #72746E;
+  --graphite: #686A64;
   --graphite-2: #9A9C95;
   --stone: #E3E3DC;
   --stone-2: #D3D4CB;
@@ -684,7 +684,7 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
   position: absolute;
   top: calc(var(--sobre) + var(--r) * var(--renglon));
   height: 18px;
-  font-size: 11px;
+  font-size: 12px;
   line-height: 18px;
   white-space: nowrap;
   overflow: hidden;
@@ -702,7 +702,7 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
 .m-ev b { font-weight: 500; }
 .m-ev.doble { height: 34px; padding-top: 2px; line-height: 15px; }
 .m-ev.doble b, .m-ev.doble small { display: block; }
-.m-ev.doble small { font-size: 10.5px; opacity: 0.85; }
+.m-ev.doble small { font-size: 12px; opacity: 0.85; }
 .m-ev.barra { background-color: var(--cal); color: var(--on-ink); }
 .m-ev.barra b { font-weight: 600; }
 .m-ev.viene { border-left: 0; border-top-left-radius: 0; border-bottom-left-radius: 0; }
@@ -715,7 +715,7 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
 .m-rayas { width: 100%; display: flex; flex-direction: column; align-items: center; gap: 3px; margin-top: 4px; }
 .m-rayas i { width: 64%; height: 4px; border-radius: 2px; }
 .m-rayas i.reminder { width: 36%; }
-.m-rayas b { font-size: 11px; font-weight: 500; line-height: 11px; color: var(--muted); }
+.m-rayas b { font-size: 12px; font-weight: 500; line-height: 11px; color: var(--muted); }
 
 /* Propuestas sin responder: solo el contorno. Lo completado se apaga. */
 .m-ev.is-proposal,
@@ -880,7 +880,7 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
   text-align: left;
 }
 
-.week-ev .avatar { width: 22px; height: 22px; font-size: 11px; }
+.week-ev .avatar { width: 22px; height: 22px; font-size: 12px; }
 .week-ev-title { flex: 1; min-width: 0; font-size: 16px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .week-ev-time { flex-shrink: 0; font-size: 14px; color: var(--text-soft); }
 .week-ev.is-proposal .avatar { opacity: 0.55; outline: 1.5px dashed var(--text-soft); outline-offset: 2px; }
@@ -916,7 +916,7 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
 .w-day-btn.today.selected .w-day-num { background: var(--red); color: var(--on-ink); }
 
 .allday-strip, .varios-allday { position: relative; padding: 2px 10px 2px var(--lado); border-bottom: 1px solid var(--hairline); }
-.allday-label { position: absolute; left: 12px; top: 10px; font-size: 11px; line-height: 1.15; color: var(--muted); }
+.allday-label { position: absolute; left: 12px; top: 10px; font-size: 12px; line-height: 1.15; color: var(--muted); }
 .allday-pills { display: flex; flex-wrap: wrap; column-gap: 6px; }
 
 /* La píldora se ve de 26 px, pero el botón mide 44 */
@@ -1340,7 +1340,7 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
   flex: 1;
   min-width: 0;
   color: var(--text);
-  font-size: 15px;
+  font-size: 16px;
   min-height: 44px;
 }
 
@@ -1488,6 +1488,8 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
 }
 
 /* Lista de Calendarios y Filtros */
+.form-seguir { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: -4px 0 4px; font-size: 14px; color: var(--graphite); }
+.form-seguir button { flex: none; min-height: 44px; padding: 0 4px; font-weight: 600; color: var(--ink, var(--text)); text-decoration: underline; text-underline-offset: 3px; }
 .section-caption {
   font-size: 12.5px;
   font-weight: 600;
@@ -1694,7 +1696,7 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
   background: var(--bg);
   border: 1px solid var(--hairline);
   font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-  font-size: 11.5px;
+  font-size: 12px;
   color: var(--muted);
   word-break: break-all;
   text-align: left;
@@ -1725,7 +1727,7 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
   background: rgba(35, 37, 33, 0.045);
   border: 1px solid var(--hairline);
   color: var(--text);
-  font-size: 15px;
+  font-size: 16px;
 }
 
 /* Buscador */
@@ -1972,7 +1974,7 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
   display: flex;
   justify-content: space-between;
   padding-left: 28px;
-  font-size: 10px;
+  font-size: 12px;
   color: var(--muted);
 }
 
@@ -2070,7 +2072,7 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
 }
 
 .who-chip small {
-  font-size: 11px;
+  font-size: 12px;
   color: var(--muted);
 }
 
@@ -2096,7 +2098,7 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
 .proposal-tag {
   margin-left: auto;
   font-style: normal;
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 700;
   padding: 2px 8px;
   border-radius: 10px;
@@ -2252,7 +2254,7 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
 }
 
 .note-bubble small {
-  font-size: 10.5px;
+  font-size: 12px;
   color: rgba(35, 37, 33, 0.45);
 }
 
@@ -2361,7 +2363,7 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
   border-radius: 9px;
   background: var(--text);
   color: var(--on-ink);
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 700;
 }
 
@@ -2412,7 +2414,7 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
 
 .free-day span,
 .free-day small {
-  font-size: 11.5px;
+  font-size: 12px;
   font-weight: 600;
   color: var(--cal);
 }
@@ -2497,7 +2499,7 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
 }
 
 .fin-date small {
-  font-size: 10px;
+  font-size: 12px;
   font-weight: 700;
   color: var(--muted);
   text-transform: uppercase;
@@ -2966,11 +2968,12 @@ html, body { font-family: var(--sans); font-size: 15px; letter-spacing: 0; backg
 .filter-badge { background: var(--ciruela); box-shadow: 0 0 0 2px var(--paper); }
 .sync-alert { background: var(--alerta); color: var(--paper); box-shadow: 0 0 0 2px var(--paper); }
 
-.level-tabs { display: flex; gap: 22px; border-bottom: 1px solid var(--stone); margin: 0 -20px; padding: 0 20px; }
+.level-tabs { display: flex; gap: 0; border-bottom: 1px solid var(--stone); margin: 0 -20px; padding: 0 20px; }
 .level-tab {
   position: relative;
-  height: 36px;
-  padding: 0;
+  height: 44px;
+  min-width: 44px;
+  padding: 0 11px;
   font-size: 14px;
   font-weight: 500;
   color: var(--graphite);
@@ -3004,7 +3007,7 @@ html, body { font-family: var(--sans); font-size: 15px; letter-spacing: 0; backg
 .nav-step-btn { color: var(--ink); }
 .nav-step-btn svg { width: 20px; height: 20px; stroke-width: 1.6; }
 .foco-tag { margin-left: auto; height: 32px; padding: 0 8px; border: 1px solid var(--stone); border-radius: 4px; font-size: 13px; color: var(--ink); }
-.weekdays-bar { margin: 0 -20px; padding: 6px 20px 6px; font-size: 11px; font-weight: 500; letter-spacing: 0.08em; text-transform: uppercase; color: var(--graphite); }
+.weekdays-bar { margin: 0 -20px; padding: 6px 20px 6px; font-size: 12px; font-weight: 500; letter-spacing: 0.08em; text-transform: uppercase; color: var(--graphite); }
 .weekdays-bar .wknd { color: var(--graphite-2); }
 
 .avatar { background: transparent; color: var(--av); box-shadow: inset 0 0 0 1.5px var(--av); font-weight: 600; }
@@ -3014,7 +3017,7 @@ html, body { font-family: var(--sans); font-size: 15px; letter-spacing: 0; backg
 /* Menús: hoja de papel con borde, sin sombra */
 .app-menu { background: var(--paper); border: 1px solid var(--stone); border-radius: 8px; }
 .menu-item { font-size: 15px; }
-.menu-caption, .section-caption, .cal-group-caption { font-size: 11px; font-weight: 600; letter-spacing: 0.1em; text-transform: uppercase; color: var(--graphite); }
+.menu-caption, .section-caption, .cal-group-caption { font-size: 12px; font-weight: 600; letter-spacing: 0.1em; text-transform: uppercase; color: var(--graphite); }
 .menu-backdrop { background: rgba(35, 37, 33, 0.12); }
 
 /* ---------- Año: póster de calor ---------- */
@@ -3026,7 +3029,7 @@ html, body { font-family: var(--sans); font-size: 15px; letter-spacing: 0; backg
 .mini-month.is-current-month .mini-month-name { color: var(--ink); text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 4px; }
 .mini-day.is-today { background: var(--ink); border-radius: 2px; color: var(--paper); font-weight: 600; }
 .mini-day { border-radius: 2px; }
-.heat-legend { font-size: 11px; color: var(--graphite); }
+.heat-legend { font-size: 12px; color: var(--graphite); }
 .heat-legend i { border-radius: 2px; }
 
 /* ---------- Mes ---------- */
@@ -3059,7 +3062,7 @@ html, body { font-family: var(--sans); font-size: 15px; letter-spacing: 0; backg
 .m-ev.barra { background-color: color-mix(in srgb, var(--cal) 18%, var(--paper)); color: var(--ink); box-shadow: inset 0 -2px 0 var(--cal); }
 .m-ev.is-proposal { background: none; box-shadow: inset 0 0 0 1px var(--cal); border-style: solid; }
 .m-ev.is-proposal { background-image: none; outline: 0; }
-.m-mas { color: var(--graphite); font-size: 10.5px; }
+.m-mas { color: var(--graphite); font-size: 12px; }
 
 .day-panel { border-radius: 8px; background: var(--paper); border: 1px solid var(--stone); }
 .day-panel-head h2 { font-family: var(--serif); font-weight: 400; font-size: 22px; }
@@ -3074,7 +3077,7 @@ html, body { font-family: var(--sans); font-size: 15px; letter-spacing: 0; backg
 /* ---------- Semana ---------- */
 .week-rows { padding: 0 20px; }
 .week-row { border-bottom: 1px solid var(--stone); padding: 6px 0; }
-.week-row-dow { font-size: 11px; letter-spacing: 0.08em; text-transform: uppercase; }
+.week-row-dow { font-size: 12px; letter-spacing: 0.08em; text-transform: uppercase; }
 .week-row-num { font-family: var(--serif); font-size: 24px; font-weight: 400; }
 .week-row.today .week-row-num { color: var(--paper); background: var(--ink); border-radius: 4px; padding: 0 6px; }
 .week-row.today .week-row-dow { color: var(--ink); font-weight: 600; }
@@ -3084,18 +3087,18 @@ html, body { font-family: var(--sans); font-size: 15px; letter-spacing: 0; backg
 /* ---------- Día: dos columnas, dos líneas ---------- */
 .day-sticky-top { background: var(--paper); }
 .week-strip-grid { border-bottom: 1px solid var(--stone); }
-.w-day-let { font-size: 11px; letter-spacing: 0.06em; text-transform: uppercase; }
+.w-day-let { font-size: 12px; letter-spacing: 0.06em; text-transform: uppercase; }
 .w-day-num { border-radius: 4px; font-size: 17px; }
 .w-day-btn.today .w-day-num { color: var(--ink); font-weight: 600; box-shadow: inset 0 -2px 0 var(--ink); border-radius: 0; }
 .w-day-btn.selected .w-day-num { background: var(--ink); color: var(--paper); border-radius: 4px; box-shadow: none; }
 .w-day-btn.today.selected .w-day-num { background: var(--ink); }
 .pair-cols-head { font-size: 13px; font-weight: 600; letter-spacing: 0.02em; }
 .pair-cols-head span { gap: 8px; }
-.pair-cols-head .avatar { width: 18px !important; height: 18px !important; font-size: 10px !important; }
+.pair-cols-head .avatar { width: 18px !important; height: 18px !important; font-size: 12px !important; }
 .allday-pill span { border-radius: 4px; background: color-mix(in srgb, var(--cal) 16%, var(--paper)); color: var(--ink); box-shadow: inset 2px 0 0 var(--cal); font-weight: 500; }
 .allday-pill.done span { opacity: 0.6; }
 .hour-row { border-top: 1px solid var(--hairline-soft); }
-.hour-label { font-size: 11px; color: var(--graphite); }
+.hour-label { font-size: 12px; color: var(--graphite); }
 .person-line { position: absolute; top: 0; bottom: 0; width: 0; border-left: 2px solid var(--p); opacity: 0.32; }
 
 .time-block {
@@ -3161,7 +3164,7 @@ html, body { font-family: var(--sans); font-size: 15px; letter-spacing: 0; backg
   transition: background-color 0.15s ease;
 }
 .next-plan:active { background: var(--paper-2); }
-.next-plan-label { grid-column: 1; font-size: 10.5px; font-weight: 600; letter-spacing: 0.12em; text-transform: uppercase; color: var(--ciruela); }
+.next-plan-label { grid-column: 1; font-size: 12px; font-weight: 600; letter-spacing: 0.12em; text-transform: uppercase; color: var(--ciruela); }
 .next-plan-title { grid-column: 1; font-family: var(--serif); font-size: 19px; line-height: 1.2; color: var(--ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .next-plan-when { grid-column: 1; font-size: 12.5px; color: var(--graphite); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .next-plan-mark { grid-column: 2; grid-row: 1 / 4; width: 46px; height: 18px; }
@@ -3178,12 +3181,14 @@ html, body { font-family: var(--sans); font-size: 15px; letter-spacing: 0; backg
   justify-content: center;
   gap: 3px;
   color: var(--graphite);
-  font-size: 10.5px;
+  font-size: 12px;
   font-weight: 500;
   transition: color 0.15s ease;
 }
 .nav-item svg { width: 22px; height: 22px; }
 .nav-item:active { color: var(--ink); }
+/* Detrás de cualquier ventana siempre está el calendario */
+#btn-floating-today { color: var(--ink); font-weight: 600; }
 .nav-add {
   justify-self: center;
   width: 44px;
@@ -3197,7 +3202,7 @@ html, body { font-family: var(--sans); font-size: 15px; letter-spacing: 0; backg
 }
 .nav-add svg { width: 22px; height: 22px; }
 .nav-add:active { transform: scale(0.94); }
-.nav-item .inbox-badge { top: 2px; right: calc(50% - 22px); min-width: 17px; padding: 0 4px; border-radius: 3px; background: var(--ciruela); color: var(--paper); font-size: 11px; font-weight: 600; line-height: 17px; }
+.nav-item .inbox-badge { top: 2px; right: calc(50% - 22px); min-width: 17px; padding: 0 4px; border-radius: 3px; background: var(--ciruela); color: var(--paper); font-size: 12px; font-weight: 600; line-height: 17px; }
 .nav-item .inbox-badge.solo-punto { min-width: 7px; width: 7px; height: 7px; padding: 0; border-radius: 50%; top: 6px; right: calc(50% - 15px); }
 
 /* ---------- Hojas ---------- */
@@ -3217,7 +3222,7 @@ html, body { font-family: var(--sans); font-size: 15px; letter-spacing: 0; backg
 /* Detalle: título en serif y la línea de identidad */
 .detail-hero { background: transparent; border: 0; border-left: 3px solid var(--cal); border-radius: 0; padding: 4px 0 4px 16px; }
 .detail-title { font-family: var(--serif); font-size: 30px; font-weight: 400; line-height: 1.12; letter-spacing: -0.01em; }
-.detail-cal-tag { font-size: 11px; letter-spacing: 0.1em; text-transform: uppercase; color: var(--cal); }
+.detail-cal-tag { font-size: 12px; letter-spacing: 0.1em; text-transform: uppercase; color: var(--cal); }
 .arrive-card, .notes-card { background: transparent; border: 0; border-top: 1px solid var(--stone); border-radius: 0; padding: 12px 0; }
 .note-bubble { background: transparent !important; border: 0; border-left: 2px solid var(--cal); border-radius: 0; padding: 2px 0 2px 10px; }
 
@@ -3271,12 +3276,13 @@ html, body { font-family: var(--sans); font-size: 15px; letter-spacing: 0; backg
 
 @media (max-width: 359px) {
   .topbar { padding-inline: 14px; }
-  .level-tabs { margin: 0 -14px; padding: 0 14px; gap: 16px; }
+  .level-tabs { margin: 0 -14px; padding: 0 14px; }
+  .level-tab { padding: 0 8px; }
   .weekdays-bar { margin: 0 -14px; }
   .big-title { font-size: 30px; }
   .next-plan { padding-inline: 14px; }
   .next-plan-mark { display: none; }
-  .nav-item { font-size: 9.5px; }
+  .nav-item { font-size: 12px; }
 }
 
 /* Formulario y detalle: piezas planas con borde, sin rellenos grises */

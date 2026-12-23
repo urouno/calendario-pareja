@@ -425,7 +425,14 @@
         servidorV5: S.servidorV5,
         servidorV6: S.servidorV6
       }));
-    } catch (_) {}
+    } catch (_) { avisarMemoria(); }
+  }
+  // La memoria del teléfono se llenó: se avisa una vez por minuto en vez de callar
+  let avisoMemoria = 0;
+  function avisarMemoria() {
+    if (Date.now() - avisoMemoria < 60000) return;
+    avisoMemoria = Date.now();
+    setTimeout(() => notificar('memoria'), 0);
   }
 
   function guardarPrefs() {

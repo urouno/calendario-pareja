@@ -2062,8 +2062,21 @@
     pintarSheet();
   }
 
+  /* Lo que se escribió y se cerró sin guardar vuelve al abrir el mismo formulario. «Cancelar» sí lo descarta. */
+  let formPendiente = null;
+  function guardarPendiente() {
+    const f = UI.form;
+    if (!f || !UI.sheet || UI.sheet.tipo !== 'form') return;
+    sincronizarCamposFormEnMemoria();
+    const conTexto = f.esNuevo
+      ? [f.titulo, f.notas, f.ubicacion, f.monto].some(x => String(x || '').trim())
+      : f.original !== JSON.stringify(datosDeFormulario(f));
+    if (conTexto && !f.cerrado) formPendiente = f;
+  }
+
   function cerrarSheet(desdePopstate) {
     const estabaAbierta = Boolean(UI.sheet);
+    guardarPendiente();
     UI.sheet = null;
     UI.comentarioBorrador = '';
     UI.form = null;
@@ -2158,9 +2171,22 @@
       horaElegida: opts.hora != null || opts.min != null, // se tocó una hora: escribir solo la fecha no la quita
       entendido: null,                 // lo que se leyó del texto (ver interpretarFormulario)
       antes: null,                     // valores anteriores a lo que se leyó
-      talCual: false                   // la persona pidió no leer el texto
+      talCual: false,                  // la persona pidió no leer el texto
+      diaPedido: fechaPedida,          // el día que se veía al tocar «+» y la fecha que se propuso
+      diaPropuesto: fechaBase
     };
     if (opts.para) aplicarParaEnFormulario(opts.para);
+    const p = formPendiente;
+    if (p && p.esNuevo && opts.hora == null && opts.min == null && !opts.todo_el_dia && !opts.para) {
+      UI.form = Object.assign(p, { recuperado: true });
+      formPendiente = null;
+      // Se eligió otro día antes de volver a tocar «+»: lo escrito pasa a ese día, salvo que ya tuviera una fecha elegida
+      if (p.diaPedido !== fechaPedida && p.inicio_fecha === p.diaPropuesto) {
+        moverInicioForm(fechaBase, p.inicio_hora);
+        p.diaPropuesto = fechaBase;
+      }
+      p.diaPedido = fechaPedida;
+    }
     abrirSheet({ tipo: 'form' });
     // En el mismo toque: así el iPhone abre el teclado de una vez
     const inp = document.getElementById('form-titulo-input');
@@ -2169,6 +2195,7 @@
 
   /** Copia de un evento, lista para cambiarle la fecha. Lo hablado sobre el original no se copia. */
   function iniciarFormularioDuplicar(ev, fecha) {
+    formPendiente = null;
     iniciarFormularioEditar(ev);
     const f = UI.form;
     if (fecha) {
@@ -2217,6 +2244,11 @@
       f.inicio_fecha = occ;
     }
     f.original = JSON.stringify(datosDeFormulario(f));
+    const p = formPendiente;
+    if (p && !p.esNuevo && p.id === f.id && p.occ === f.occ && p.original === f.original) {
+      UI.form = Object.assign(p, { recuperado: true });
+      formPendiente = null;
+    }
     abrirSheet({ tipo: 'form' });
   }
 
@@ -2550,7 +2582,7 @@
       <div class="card-group">
         <div class="card-row">
           <span class="card-row-label">Todo el día</span>
-          <button type="button" class="ios-switch ${f.todo_el_dia ? 'on' : ''}" role="switch" aria-checked="${f.todo_el_dia}" data-action="form-toggle-allday">
+          <button type="button" class="ios-switch ${f.todo_el_dia ? 'on' : ''}" role="switch" aria-label="Todo el día" aria-checked="${f.todo_el_dia}" data-action="form-toggle-allday">
             <span class="ios-switch-knob"></span>
           </button>
         </div>
@@ -2830,6 +2862,7 @@
     );
 
     body.innerHTML = `
+      ${f.recuperado ? '<div class="form-seguir"><span>Sigues donde te quedaste.</span><button type="button" data-action="form-de-cero">Empezar de cero</button></div>' : ''}
       <div class="form-segmented" role="tablist" aria-label="Tipo de elemento">
         <button type="button" class="form-seg-btn ${!esRec ? 'active' : ''}" data-action="form-set-type" data-val="evento">Evento</button>
         <button type="button" class="form-seg-btn ${esRec ? 'active' : ''}" data-action="form-set-type" data-val="recordatorio">Recordatorio</button>
@@ -3032,6 +3065,7 @@
     UI.anio = dObj.getFullYear();
     UI.mes = dObj.getMonth();
 
+    f.cerrado = true;
     cerrarSheet();
     renderTodo(false);
     const cuando = textoCuando({ fecha: guardado.inicio_fecha, todoElDia: guardado.todo_el_dia, iniMinDia: D.hmAMinutos(guardado.inicio_hora) });
@@ -3770,7 +3804,7 @@
     body.innerHTML = `
       <div class="search-box-wrap">
         ${ICONOS.search}
-        <input type="search" class="inline-input" id="search-global-input" placeholder="Evento, pago, cumpleaños, lugar…" value="${esc(UI.busquedaQ)}" autocomplete="off">
+        <input type="search" class="inline-input" id="search-global-input" aria-label="Buscar en la agenda" placeholder="Evento, pago, cumpleaños, lugar…" value="${esc(UI.busquedaQ)}" autocomplete="off">
       </div>
       <div id="search-results-container">${htmlResultadosBusqueda()}</div>
     `;
@@ -4184,7 +4218,7 @@
     const avisoSafariPWA = esIOS() && !esStandalonePWA() ? `
       <div class="card-group" style="border-color:rgba(255,59,48,0.35)">
         <div class="field-stack">
-          <label style="color:#ffb4aa">Instálala como App en tu iPhone</label>
+          <label style="color:#8E2F1D">Instálala como App en tu iPhone</label>
           <p style="margin:0;font-size:13px;color:var(--text-soft);line-height:1.45">
             En Safari toca <b>Compartir</b> → <b>Agregar a pantalla de inicio</b>. Si ya vinculaste aquí, toca <b>Copiar código</b> abajo para pegarlo en un toque al abrir el ícono negro.
           </p>
@@ -4199,7 +4233,7 @@
         ${Store.S.perfilDuplicado ? `
           <div class="card-group" style="border-color:rgba(255,59,48,0.45);margin-bottom:10px">
             <div class="field-stack">
-              <label style="color:#ffb4aa">Los dos teléfonos están como ${esc(perfilActual)}</label>
+              <label style="color:#8E2F1D">Los dos teléfonos están como ${esc(perfilActual)}</label>
               <p style="margin:0;font-size:13px;color:var(--text-soft);line-height:1.45">Así el historial confunde quién hizo qué y los privados se cruzan. Si este teléfono no es de ${esc(perfilActual)}, toca ${esc(perfilPareja)} abajo.</p>
             </div>
           </div>` : ''}
@@ -4259,7 +4293,7 @@
               <p style="margin:0 0 4px;font-size:13px;color:var(--text-soft);line-height:1.45">
                 Pega la <b>URL /exec</b> de tu Apps Script, o el <b>código de pareja</b> (AG-…) que aparece en el teléfono de ${esc(perfilPareja)}.
               </p>
-              <input type="text" id="pair-code-input" class="field-input" placeholder="Código AG-… o URL /exec" value="${esc(UI.codigoPegado)}" autocomplete="off" autocapitalize="off" spellcheck="false">
+              <input type="text" id="pair-code-input" class="field-input" aria-label="Código de vinculación" placeholder="Código AG-… o URL /exec" value="${esc(UI.codigoPegado)}" autocomplete="off" autocapitalize="off" spellcheck="false">
               <div class="btn-row-2" style="margin-top:4px">
                 <button type="button" class="btn-block" data-action="paste-clipboard-code">Pegar</button>
                 <button type="button" class="btn-block primary-white" data-action="apply-pair-code">Vincular</button>
@@ -4555,6 +4589,14 @@
       fijarLoEntendido();
     }
     switch (accion) {
+      case 'form-de-cero': {
+        const f = UI.form;
+        const ev = f.esNuevo ? null : Store.S.eventos.find(x => x.id === f.id);
+        if (ev) iniciarFormularioEditar(ev, f.occ);
+        else iniciarFormularioNuevo({ fecha: UI.fechaSel, tipo: f.tipo });
+        break;
+      }
+
       case 'form-tal-cual':
         UI.form.talCual = true;
         interpretarFormulario();
@@ -5331,6 +5373,7 @@
         break;
 
       case 'close-sheet':
+        if (UI.form && el.classList.contains('sheet-btn-cancel')) UI.form.cerrado = true;
         cerrarSheet();
         break;
     }
@@ -5802,6 +5845,10 @@
       return !!(ae && ae.closest && ae.closest('#sheet-body') && /^(INPUT|TEXTAREA)$/.test(ae.tagName) && ae.type !== 'checkbox');
     };
     Store.suscribir(motivo => {
+      if (motivo === 'memoria') {
+        mostrarToast('No se guardó en este teléfono: la memoria está llena');
+        return;
+      }
       if (motivo === 'perfil') {
         if (Store.S.perfilDuplicado) {
           mostrarToast(`Los dos teléfonos están como ${Store.S.perfilDuplicado}`, { texto: 'Revisar', alTocar: () => abrirSheet({ tipo: 'sync' }) });
