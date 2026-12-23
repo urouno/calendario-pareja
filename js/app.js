@@ -1205,14 +1205,16 @@
   /**
    * Alto de cada semana en Mes para que un mes completo (nombre + 6 semanas) quepa entre el
    * encabezado y la barra inferior. En Detallada también decide cuántos renglones de eventos caben.
+   * «Próximo plan juntos» no cuenta: se pinta después y las semanas cambiaban de alto al volver a Mes.
    */
   const ALTO_NOMBRE_MES = 36;          // igual que --alto-nombre
   const SOBRE_RENGLONES = 33;          // igual que --sobre: donde empieza el primer renglón
   const ALTO_RENGLON = 20;             // igual que --renglon
   function medidasMes(modo) {
     const dock = document.querySelector('.floating-dock');
+    const plan = document.getElementById('dock-center');
     const pantalla = document.documentElement.clientHeight || global.innerHeight;
-    const libre = pantalla - altoEncabezado() - (dock ? dock.offsetHeight : 84) - ALTO_NOMBRE_MES - 4;
+    const libre = pantalla - altoEncabezado() - (dock ? dock.offsetHeight - (plan ? plan.offsetHeight : 0) : 84) - ALTO_NOMBRE_MES - 4;
     const ajuste = Math.floor(libre / 6);
     const entre = (min, max) => Math.max(min, Math.min(max, ajuste));
     if (modo === 'compacta') return { fila: entre(46, 58), renglones: 0 };
