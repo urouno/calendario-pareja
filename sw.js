@@ -7,11 +7,14 @@
 // IMPORTANTE: hay que subir el número de CACHE en cada publicación. Sin eso los teléfonos no se
 // enteran de que hay cambios.
 const PREFIJO = 'agenda-pareja-';
-const CACHE = PREFIJO + 'v26';
+const CACHE = PREFIJO + 'v27';
 const ARCHIVOS = [
   './',
   './index.html',
   './css/styles.css',
+  './letras/instrument-sans.woff2',
+  './letras/newsreader.woff2',
+  './letras/newsreader-cursiva.woff2',
   './js/holidays-mx.js',
   './js/recurrence.js',
   './js/rapido.js',
@@ -64,7 +67,7 @@ self.addEventListener('fetch', event => {
   const req = event.request;
   if (req.method !== 'GET') return;
   const url = new URL(req.url);
-  // Las peticiones hacia Google Apps Script o fuentes externas siempre van directo a red
+  // Las peticiones hacia Google Apps Script siempre van directo a red
   if (url.origin !== self.location.origin) return;
 
   event.respondWith(

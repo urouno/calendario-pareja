@@ -1009,9 +1009,9 @@
       ultimoTopbarHTML = htmlFila;
     }
     const tabs = document.getElementById('level-tabs');
-    const nivelTab = UI.nivel === 'varios' ? 'semana' : UI.nivel;
-    const htmlTabs = ['anio', 'mes', 'semana', 'dia'].map(n => `
-      <button type="button" class="level-tab ${nivelTab === n ? 'active' : ''}" data-action="set-level" data-level="${n}" ${nivelTab === n ? 'aria-current="page"' : ''}>${NOMBRES_NIVEL[n]}</button>`).join('');
+    // «Varios días» se elige en el menú; su pestaña sale al final solo mientras se usa, para no mover las otras
+    const htmlTabs = ['anio', 'mes', 'semana', 'dia'].concat(UI.nivel === 'varios' ? 'varios' : []).map(n => `
+      <button type="button" class="level-tab ${UI.nivel === n ? 'active' : ''}" data-action="set-level" data-level="${n}" ${UI.nivel === n ? 'aria-current="page"' : ''}>${NOMBRES_NIVEL[n]}</button>`).join('');
     if (tabs && tabs.dataset.html !== htmlTabs) {
       tabs.innerHTML = htmlTabs;
       tabs.dataset.html = htmlTabs;
@@ -1633,12 +1633,11 @@
     let html = '';
     for (let h = 0; h < 24; h++) {
       const hora = D.textoHora(h * 60);
+      const aLas = `${h % 12 === 1 ? 'a la' : 'a las'} ${hora}`;
       html += `
         <div class="hour-row" id="hour-row-${h}">
           <span class="hour-label tabular" aria-hidden="true">${h ? hora : ''}</span>
-          ${fechas.map(f => fechas.length > 1
-            ? `<div class="hour-slot-line" data-action="create-at-hour" data-hour="${h}" data-date="${f}"></div>`
-            : `<div class="hour-slot-line" role="button" tabindex="0" data-action="create-at-hour" data-hour="${h}" data-date="${f}" aria-label="Crear evento a las ${hora}"></div>`).join('')}
+          ${fechas.map(f => `<div class="hour-slot-line" role="button" tabindex="0" data-action="create-at-hour" data-hour="${h}" data-date="${f}" aria-label="Crear evento ${fechas.length > 1 ? `el ${esc(D.formatearFechaLarga(f).toLowerCase())} ` : ''}${aLas}"></div>`).join('')}
         </div>`;
     }
     return html;
@@ -3483,7 +3482,7 @@
       ${htmlFilaWidget()}
       ${bannerBloqueo}
       ${bannerAjenos}
-      <p class="priv-sub" style="margin:4px 2px 0">Todos los calendarios los ven los dos. Solo los que hagas privados (🔒) los ves tú nada más: toca el lápiz de uno → «Hacer privado».</p>
+      <p class="priv-sub" style="margin:4px 2px 0">Todos los calendarios los ven los dos. Solo los que hagas privados los ves tú nada más: toca el lápiz de uno → «Hacer privado».</p>
       ${grupos.map(g => `
         <section>
           <p class="section-caption cal-group-caption">${g.icono}<span>${esc(g.titulo)}</span></p>

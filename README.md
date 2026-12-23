@@ -8,7 +8,7 @@ Editorial, cálido y tranquilo: 80 % neutros y el color solo para informar.
 
 - **Papel** `#F8F7F3`, **tinta** `#232521`, **grafito** `#686A64`, **piedra** `#E3E3DC`.
 - **Ultramar** `#3956B8` = Arturo · **Terracota** `#B04F38` = Mariana · **Ciruela** `#80528B` = juntos · **Verde bosque** `#39735D` = finanzas. Estos colores son fijos; los demás calendarios se muestran en una versión suavizada de su color (la hoja no cambia).
-- Tipografías **Instrument Sans** (lectura) y **Newsreader** (títulos y nombres). Sin conexión se usan las del sistema.
+- Tipografías **Instrument Sans** (lectura) y **Newsreader** (títulos y nombres). Van guardadas en `letras/` (licencia OFL), así que también se ven sin conexión.
 - Marca: dos líneas que se encuentran y siguen juntas. Sin sombras, degradados, cristal ni corazones.
 - **Libres los dos** se ve con un tramado diagonal ciruela: el tiempo libre es información de primer nivel.
 - Abajo siempre está el **Próximo plan juntos** (o «Proponer uno» si no hay) y la navegación: Calendario · Propuestas · + · Finanzas · Ajustes.

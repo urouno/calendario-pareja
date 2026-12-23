@@ -250,7 +250,7 @@ const window = {};
 
   function formatearFechaCortaChip(ymdStr) {
     const d = parseYmd(ymdStr);
-    return `${DIAS_CORTOS[indiceLunes(d)]}, ${d.getDate()} ${MESES_CORTOS[d.getMonth()]} ${d.getFullYear()}`;
+    return `${DIAS_CORTOS[indiceLunes(d)]}, ${d.getDate()} ${MESES_CORTOS[d.getMonth()]} ${d.getFullYear()}`.toLowerCase();
   }
 
   function normalizarTextoBusqueda(txt) {
