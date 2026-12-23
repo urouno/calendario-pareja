@@ -1874,7 +1874,7 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
 
 .confirm-dialog::backdrop { background: rgba(35, 37, 33, 0.3); }
 .confirm-dialog h2 { margin: 0 0 8px; font-size: 18px; font-weight: 600; }
-.confirm-dialog p { margin: 0 0 18px; font-size: 14.5px; line-height: 1.45; color: var(--text-soft); overflow-wrap: anywhere; }
+.confirm-dialog p { margin: 0 0 18px; font-size: 14.5px; line-height: 1.45; color: var(--text-soft); overflow-wrap: anywhere; white-space: pre-line; }
 .confirm-dialog .btn-block { min-height: 46px; padding: 10px 8px; }
 .confirm-dialog [hidden] { display: none; }
 /* Con dos caminos, los botones van uno sobre otro y Cancelar al final */

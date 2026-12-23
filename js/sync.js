@@ -198,6 +198,35 @@
     return fila;
   }
 
+  /* Datos que dependen uno del otro: si cambia uno van todos, para no mezclar dos horarios */
+  const DATOS_JUNTOS = [
+    ['tipo', 'todo_el_dia', 'inicio_fecha', 'inicio_hora', 'fin_fecha', 'fin_hora', 'repeticion', 'propuesta', 'propuesta_para', 'horarios'],
+    ['calendario_id', 'invitados']
+  ];
+  const tomar = (obj, claves) => Object.fromEntries(Array.from(claves, k => [k, obj[k]]));
+
+  /**
+   * Qué cambió entre dos filas y cómo estaba antes: { dato: valor anterior }.
+   * `datos` es lo que se pidió guardar: cuenta aunque sea igual, y una propuesta siempre va completa.
+   */
+  function loQueCambio(antes, despues, datos) {
+    const propio = k => k !== 'id' && !k.startsWith('actualizado_');
+    let cambio = Object.keys(despues).filter(k => antes[k] !== despues[k] && propio(k));
+    if (!cambio.length) cambio = Object.keys(datos).filter(k => k in despues && propio(k));
+    if (datos.propuesta === 'pendiente') cambio.push('propuesta');
+    DATOS_JUNTOS.forEach(grupo => { if (grupo.some(k => cambio.includes(k))) cambio = cambio.concat(grupo); });
+    return tomar(antes, new Set(cambio));
+  }
+
+  /** La fila con solo los datos que cambiaron: la hoja conserva los que no van. */
+  function soloCampos(fila, campos) {
+    // `nombre` no es una columna: es el título que enseña el historial cuando el título no cambió
+    const parte = Object.assign({ nombre: fila.titulo }, tomar(fila, ['id', 'actualizado_por', 'actualizado_en'].concat(campos)));
+    // El historial se tapa por calendario: si este puede volverse privado, tiene que saber cuál es
+    if (puedeSerPrivado(fila.calendario_id)) parte.calendario_id = fila.calendario_id;
+    return parte;
+  }
+
   /** Abre con mi frase los eventos cifrados que llegan de la hoja; el resto se queda igual. */
   async function descifrarEventos(lista) {
     if (!cifradoDisponible()) return;
@@ -452,27 +481,28 @@
    * ({ campo, fecha, marcar }) que el servidor aplica sobre su copia actual en vez de
    * sobrescribir el registro completo; así dos personas pueden marcar fechas distintas
    * de una serie sin pisarse.
+   * `base` (opcional) son los datos que cambiaron, con su valor anterior (ver loQueCambio): solo esos
+   * se suben, y la hoja conserva lo que la pareja haya cambiado en los demás.
    */
-  function encolarOperacion(hoja, fila, tipoCambio, delta) {
-    const claveId = fila.id;
-    let completa = !delta;
-    let deltas = [];
-    let tipo = tipoCambio || 'guardar';
-    // Reemplaza operaciones pendientes aún no enviadas sobre el mismo registro, combinándolas
-    S.cola = S.cola.filter(op => {
-      const mismo = op.hoja === hoja && !op.enVuelo && op.fila && op.fila.id === claveId;
-      if (!mismo) return true;
-      if (op.completa === false && Array.isArray(op.deltas)) {
-        deltas = deltas.concat(op.deltas);
-      } else {
-        completa = true;
-        // Un registro creado sin conexión sigue siendo una creación aunque luego se edite
-        if ((op.tipoCambio === 'crear' || op.tipoCambio === 'importar') && tipo !== 'eliminar') tipo = op.tipoCambio;
-      }
-      return false;
-    });
-    const op = { qid: uid('q_'), hoja, fila, tipoCambio: tipo, completa };
-    if (!completa) op.deltas = deltas.concat([delta]);
+  function encolarOperacion(hoja, fila, tipoCambio, delta, base) {
+    const clase = op => (op.completa === false && Array.isArray(op.deltas) ? 'delta' : op.base ? 'partes' : 'entera');
+    // Pendientes aún no enviadas sobre el mismo registro
+    const previas = S.cola.filter(op => op.hoja === hoja && !op.enVuelo && op.fila && op.fila.id === fila.id);
+    const op = { qid: uid('q_'), hoja, fila, tipoCambio: tipoCambio || 'guardar', completa: true };
+    let reemplaza = previas;
+    if ((delta || base) && !previas.some(p => clase(p) === 'entera')) {
+      // Se junta con la última si es de la misma clase; si no, suben una tras otra
+      const ultima = previas[previas.length - 1];
+      const junta = ultima && clase(ultima) === (delta ? 'delta' : 'partes') ? ultima : null;
+      reemplaza = junta ? [junta] : [];
+      if (delta) Object.assign(op, { completa: false, deltas: (junta ? junta.deltas : []).concat([delta]) });
+      else Object.assign(op, junta && { enviada: junta.enviada, otraVez: junta.otraVez }, { base: Object.assign({}, base, junta && junta.base) });
+    } else {
+      // Un registro creado sin conexión sigue siendo una creación aunque luego se edite
+      const alta = previas.filter(p => p.tipoCambio === 'crear' || p.tipoCambio === 'importar').pop();
+      if (alta && op.tipoCambio !== 'eliminar') op.tipoCambio = alta.tipoCambio;
+    }
+    S.cola = S.cola.filter(p => !reemplaza.includes(p));
     S.cola.push(op);
     guardarLocal(true);
     programarSync(900);
@@ -645,9 +675,13 @@
       const ops = [];
       for (let i = 0; i < lote.length; i++) {
         const o = lote[i];
+        const fila = await prepararFilaParaEnvio(o);
+        const porPartes = S.servidorV6 && o.base && o.tipoCambio !== 'importar' && !esPrivadoMio(o.fila.calendario_id);
+        // Sin nada que aplicar, la hoja solo la crea si alguien quitó esa fila: una parte sola dejaría un evento incompleto
+        if (porPartes) ops.push({ hoja: o.hoja, fila, tipoCambio: o.tipoCambio, completa: false, deltas: [] });
         ops.push({
           hoja: o.hoja,
-          fila: await prepararFilaParaEnvio(o),
+          fila: porPartes ? soloCampos(fila, Object.keys(o.base)) : fila,
           tipoCambio: o.tipoCambio,
           completa: o.completa !== false,
           // Las notas de un evento privado no se suben (en claro irían a la hoja)
@@ -683,6 +717,12 @@
         }
       };
 
+      // Si la respuesta se pierde, al reintentar hay que saber que este envío pudo haber llegado
+      const reintentos = new Set(lote.filter(o => o.enviada));
+      if (navigator.onLine !== false && lote.some(o => o.base && !o.enviada)) {
+        lote.forEach(o => { if (o.base) o.enviada = o.enviada || ahoraIso(); });
+        guardarLocal();
+      }
       let json = await enviar();
       // La hoja se quedó sin clave (por ejemplo, al pegar un Code.gs nuevo): se le devuelve la nuestra
       if (json && !json.ok && json.sinClave) {
@@ -723,7 +763,12 @@
         ? S.eventos.filter(e => !e.borrado && (e.monto || e.horarios) && !esPrivadoMio(e.calendario_id) &&
             !(json.eventos || []).some(r => r && r.id === e.id && (r.monto || r.horarios))).map(e => ({ id: e.id, monto: e.monto || '', horarios: e.horarios || '' }))
         : [];
+      const editados = lote.filter(o => o.base).map(o => S.eventos.find(e => e.id === o.fila.id)).filter(e => e && !e.borrado);
       fusionarDesdeServidor(json);
+      const borrado = editados.find(e => e.borrado);
+      const gano = S.servidorV6 && eraV6 ? reponerRechazados(lote, reintentos, json) : '';
+      S.avisoPareja = borrado ? { id: borrado.id, borrado: true } : gano ? { id: gano } : null;
+      if (S.avisoPareja) setTimeout(() => notificar('pareja'), 0);
       if (Array.isArray(json.dispositivos)) revisarDispositivos(json.dispositivos);
       porSubir.forEach(x => {
         const ev = S.eventos.find(e => e.id === x.id);
@@ -763,6 +808,47 @@
     }
   }
 
+  /**
+   * La hoja rechaza un cambio hecho antes que el último que ya tiene: pasa si se guardó sin señal y la pareja
+   * cambió ese evento después. Lo que la pareja no tocó se manda otra vez; en lo que tocaron los dos se queda
+   * lo de la pareja, que es más reciente. Regresa el id del evento en que pasó esto último, para avisar.
+   */
+  function reponerRechazados(lote, reintentos, json) {
+    const mios = (json.cambiosRecientes || []).filter(c => c && c.autor === P.perfil);
+    // La hoja anota cada cambio que acepta: así se sabe cuáles de estos sí entraron, ahora o en un envío anterior
+    const anotados = (o, desde, hasta) => mios.filter(c => String(c.entidad_id) === o.fila.id && c.accion === o.tipoCambio &&
+      String(c.fecha_hora) >= desde && (!hasta || String(c.fecha_hora) < hasta)).length;
+    const entraron = {};
+    const vistos = {};
+    let gano = '';
+    lote.filter(o => o.base).reverse().forEach(o => {
+      const id = o.fila.id;
+      const cuenta = `${id} ${o.tipoCambio}`;
+      const ya = vistos[id] = vistos[id] || new Set();
+      const campos = Object.keys(o.base).filter(k => !ya.has(k));
+      campos.forEach(k => ya.add(k));
+      if (!(cuenta in entraron)) entraron[cuenta] = anotados(o, String(json.cursor));
+      if (entraron[cuenta]-- > 0 || o.otraVez) return;
+      if (reintentos.has(o) && anotados(o, new Date(Date.parse(o.enviada) - 5000).toISOString(), String(json.cursor))) return;
+      const enHoja = (json.eventos || []).find(r => r && String(r.id) === id);
+      if (!enHoja) return;
+      const fila = serializarEventoFila(normalizarEventoRemoto(enHoja));
+      const igual = (grupo, otra) => grupo.every(k => fila[k] === otra[k]);
+      const reponer = [];
+      DATOS_JUNTOS.map(g => g.filter(k => campos.includes(k)))
+        .concat(campos.filter(k => !DATOS_JUNTOS.some(g => g.includes(k))).map(k => [k]))
+        .forEach(grupo => {
+          if (igual(grupo, o.fila)) return;
+          if (igual(grupo, o.base)) reponer.push(...grupo);
+          else gano = id;
+        });
+      if (!reponer.length) return;
+      guardarEvento(Object.assign({ id }, tomar(normalizarEventoRemoto(o.fila), reponer)), false);
+      Object.assign(S.cola[S.cola.length - 1], { tipoCambio: o.tipoCambio, otraVez: true });
+    });
+    return gano;
+  }
+
   /* ================= Operaciones CRUD de negocio ================= */
 
   function guardarEvento(datosEvento, esNuevo) {
@@ -770,6 +856,8 @@
     const autor = P.perfil || 'Pareja';
     const idBuscado = datosEvento && datosEvento.id ? String(datosEvento.id) : '';
     let existente = idBuscado ? S.eventos.find(e => e.id === idBuscado) : null;
+    let tipo = esNuevo ? 'crear' : 'editar';
+    let base = null;
 
     if (!existente) {
       const nuevoId = idBuscado || uid('ev_');
@@ -806,6 +894,8 @@
       });
       S.eventos.push(existente);
     } else {
+      const antes = serializarEventoFila(existente);
+      const entera = esNuevo || esPrivadoMio(existente.calendario_id);
       const reglaAntes = {
         repeticion: existente.repeticion || 'nunca',
         inicio_fecha: existente.inicio_fecha
@@ -813,14 +903,26 @@
       Object.assign(existente, datosEvento, {
         id: existente.id,
         actualizado_por: autor,
-        actualizado_en: ahora
+        // Nunca anterior a lo que ya se tenía: la hoja rechaza un cambio más viejo que el suyo
+        actualizado_en: ahora > antes.actualizado_en ? ahora : antes.actualizado_en
       });
       limpiarFechasHuerfanas(existente, reglaAntes);
+      if (!esNuevo && Boolean(antes.borrado) !== Boolean(existente.borrado)) tipo = existente.borrado ? 'eliminar' : 'restaurar';
+      else if (!entera) base = loQueCambio(antes, serializarEventoFila(existente), datosEvento);
     }
 
-    encolarOperacion('Eventos', serializarEventoFila(existente), esNuevo ? 'crear' : 'editar');
+    encolarOperacion('Eventos', serializarEventoFila(existente), tipo, null, base);
     notificar('datos');
     return existente;
+  }
+
+  /** Deshace un guardado: regresa solo lo que ese guardado cambió; lo que la pareja haya cambiado después se queda. */
+  function deshacerGuardado(antes, despues) {
+    const datos = { id: antes.id };
+    Object.keys(Object.assign({}, antes, despues)).forEach(k => {
+      if (antes[k] !== despues[k] && !k.startsWith('actualizado_')) datos[k] = antes[k] ?? '';
+    });
+    return guardarEvento(datos, false);
   }
 
   /**
@@ -922,27 +1024,37 @@
 
   /**
    * Cambia una serie: 'solo' en la fecha `occ`, 'siguientes' (esa y las que vienen) o 'todos'.
-   * `datos` trae el evento como queda en esa fecha. Regresa { evento, deshacer }.
+   * `datos` trae lo que cambia, visto en esa fecha; lo demás se queda como está. Regresa { evento, deshacer }.
    */
   function guardarEnSerie(eventoId, alcance, occ, datos) {
     const D = AG.dates;
     const ev = S.eventos.find(e => e.id === eventoId);
     if (!ev) return null;
     const antes = Object.assign({}, ev);
-    const nuevo = Object.assign({}, antes, datos);
+    const nuevo = Object.assign({}, antes, {
+      inicio_fecha: occ,
+      fin_fecha: D.sumarDias(antes.fin_fecha || antes.inicio_fecha, D.diferenciaDias(antes.inicio_fecha, occ))
+    }, datos);
     const dias = D.diferenciaDias(occ, nuevo.inicio_fecha);
     const hechas = D.aConjuntoFechas(antes.completados_fechas);
+    const yaOmitida = D.aConjuntoFechas(antes.excepciones_fechas).has(occ);
 
     if (alcance === 'todos') {
-      const largo = D.diferenciaDias(nuevo.inicio_fecha, nuevo.fin_fecha || nuevo.inicio_fecha);
-      nuevo.inicio_fecha = D.sumarDias(antes.inicio_fecha, dias);
-      nuevo.fin_fecha = D.sumarDias(nuevo.inicio_fecha, Math.max(0, largo));
-      empezarEnPrimeraFecha(nuevo);
-      if (D.esSerieEvento(nuevo)) {
-        nuevo.completados_fechas = correrFechas(nuevo, antes.completados_fechas, '', dias);
-        nuevo.excepciones_fechas = correrFechas(nuevo, antes.excepciones_fechas, '', dias);
+      const cambios = Object.assign({}, datos, { id: eventoId });
+      if (datos.inicio_fecha) {
+        const largo = D.diferenciaDias(nuevo.inicio_fecha, nuevo.fin_fecha || nuevo.inicio_fecha);
+        nuevo.inicio_fecha = D.sumarDias(antes.inicio_fecha, dias);
+        nuevo.fin_fecha = D.sumarDias(nuevo.inicio_fecha, Math.max(0, largo));
+        empezarEnPrimeraFecha(nuevo);
+        if (D.esSerieEvento(nuevo)) {
+          nuevo.completados_fechas = correrFechas(nuevo, antes.completados_fechas, '', dias);
+          nuevo.excepciones_fechas = correrFechas(nuevo, antes.excepciones_fechas, '', dias);
+        }
+        ['inicio_fecha', 'fin_fecha', 'repeticion', 'completados_fechas', 'excepciones_fechas'].forEach(k => { cambios[k] = nuevo[k]; });
       }
-      return { evento: guardarEvento(nuevo, false), deshacer: () => guardarEvento(antes, false) };
+      const evento = guardarEvento(cambios, false);
+      const despues = Object.assign({}, evento);
+      return { evento, deshacer: () => deshacerGuardado(antes, despues) };
     }
 
     ['id', 'creado_en', 'cifrado'].forEach(k => delete nuevo[k]);
@@ -965,14 +1077,15 @@
       nuevo.excepciones_fechas = '';
     }
     const creado = guardarEvento(nuevo, true);
-    if (alcance === 'solo') eliminarEvento(eventoId, 'solo_este', occ);
-    else guardarEvento(cortarSerieAntes(antes, occ), false);
+    let cortada;
+    if (alcance === 'solo') yaOmitida || eliminarEvento(eventoId, 'solo_este', occ);
+    else cortada = Object.assign({}, guardarEvento(cortarSerieAntes(antes, occ), false));
     return {
       evento: creado,
       deshacer: () => {
         eliminarEvento(creado.id, 'todos');
-        if (alcance === 'solo') deshacerEliminacion(eventoId, 'solo_este', occ);
-        else guardarEvento(antes, false);
+        if (alcance === 'solo') yaOmitida || deshacerEliminacion(eventoId, 'solo_este', occ);
+        else deshacerGuardado(antes, cortada);
       }
     };
   }
@@ -1068,6 +1181,7 @@
     const D = AG.dates;
     const ev = S.eventos.find(e => e.id === eventoId);
     if (!ev) return null;
+    const antes = serializarEventoFila(ev);
     const elegido = estado === 'aceptada' && horario > 0 ? leerHorarios(ev.horarios)[horario - 1] : null;
     if (elegido) {
       const dias = D.diferenciaDias(ev.inicio_fecha, ev.fin_fecha || ev.inicio_fecha);
@@ -1086,7 +1200,7 @@
     ev.propuesta = normalizarEstadoPropuesta(estado);
     ev.actualizado_por = P.perfil || 'Pareja';
     ev.actualizado_en = ahoraIso();
-    encolarOperacion('Eventos', serializarEventoFila(ev), estado === 'aceptada' ? 'aceptar' : 'rechazar');
+    encolarOperacion('Eventos', serializarEventoFila(ev), estado === 'aceptada' ? 'aceptar' : 'rechazar', null, tomar(antes, DATOS_JUNTOS[0]));
     notificar('datos');
     return ev;
   }
@@ -1095,10 +1209,11 @@
   function fijarLlegada(eventoId, valor) {
     const ev = S.eventos.find(e => e.id === eventoId);
     if (!ev) return null;
+    const base = { llegada: ev.llegada || '' };
     ev.llegada = ev.llegada === valor ? '' : String(valor || '');
     ev.actualizado_por = P.perfil || 'Pareja';
     ev.actualizado_en = ahoraIso();
-    encolarOperacion('Eventos', serializarEventoFila(ev), 'editar');
+    encolarOperacion('Eventos', serializarEventoFila(ev), 'editar', null, base);
     notificar('datos');
     return ev;
   }
@@ -1449,6 +1564,7 @@
     guardarPrefs,
     sincronizar,
     guardarEvento,
+    deshacerGuardado,
     guardarEnSerie,
     empezarEnPrimeraFecha,
     importarEventos,

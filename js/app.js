@@ -229,6 +229,9 @@
     return r === 'ok' ? 'Arturo' : r === 'otra' ? 'Mariana' : '';
   }
 
+  /** «El otro teléfono» a media frase va en minúscula; un nombre se queda igual. */
+  const enFrase = quien => quien.replace(/^El /, 'el ');
+
   const TEXTO_ALCANCE = { solo: 'Solo esta fecha', siguientes: 'Esta y las siguientes', todos: 'Toda la serie' };
 
   /** Pregunta a qué fechas de una serie se aplica algo. Regresa 'solo', 'siguientes', 'todos' o ''. */
@@ -2218,11 +2221,9 @@
     pintarSheet();
   }
 
-  /** `otraFecha`: responde a una propuesta con otro horario. `copia`: solo sirve de base, no recupera un borrador. */
-  function iniciarFormularioEditar(ev, occ, { otraFecha = false, copia = false } = {}) {
-    // Solo se usa si era de todo el día y ahora se le pone hora
-    const horaSug = Math.min(22, horaInicialSugerida(ev.inicio_fecha || UI.fechaSel).hora);
-    UI.form = {
+  /** El formulario de un evento tal como está guardado. `occ`: en una serie, la fecha que se tocó y no la primera. */
+  function formDeEvento(ev, occ, horaSug) {
+    const f = {
       esNuevo: false,
       id: ev.id,
       tipo: ev.tipo || 'evento',
@@ -2243,17 +2244,25 @@
       horarios: [],
       enviarPropuesta: false,
       reproponer: false,
-      avisoElegido: true
+      avisoElegido: true,
+      horaSug // solo se usa si era de todo el día y ahora se le pone hora
     };
-    const f = UI.form;
     if (occ && D.esSerieEvento(ev)) {
-      // Se edita desde la fecha que se tocó, no desde la primera de la serie
-      const dias = D.diferenciaDias(ev.inicio_fecha, occ);
       f.occ = occ;
-      f.fin_fecha = D.sumarDias(f.fin_fecha, dias);
+      f.fin_fecha = D.sumarDias(f.fin_fecha, D.diferenciaDias(ev.inicio_fecha, occ));
       f.inicio_fecha = occ;
     }
+    return f;
+  }
+
+  /** `otraFecha`: responde a una propuesta con otro horario. `copia`: solo sirve de base, no recupera un borrador. */
+  function iniciarFormularioEditar(ev, occ, { otraFecha = false, copia = false } = {}) {
+    const f = UI.form = formDeEvento(ev, occ, Math.min(22, horaInicialSugerida(ev.inicio_fecha || UI.fechaSel).hora));
     f.original = JSON.stringify(datosDeFormulario(f));
+    // Con qué se abrió: al guardar se compara con lo que haya cambiado la pareja
+    f.base = datosDeEvento(ev, f);
+    f.faltaba = faltaFecha(ev, f.occ);
+    f.cursor = Store.S.cursor;
     if (otraFecha) {
       f.reproponer = true;
       f.enviarPropuesta = true;
@@ -2290,6 +2299,136 @@
         ? { propuesta: 'pendiente', propuesta_para: perfilPareja(), horarios: textoHorarios(f) }
         : (f.esNuevo ? { propuesta: '', propuesta_para: '', horarios: '' } : {}))
     };
+  }
+
+  /* Lo que se decide junto en el formulario: si los dos cambiaron algo del mismo grupo, hay que elegir.
+     `textos`: cómo se dice cada versión, de lo más corto a lo más largo, hasta que se distingan. */
+  const inicioDe = d => textoCuando({ fecha: d.inicio_fecha, todoElDia: d.todo_el_dia, iniMinDia: D.hmAMinutos(d.inicio_hora) });
+  const finDe = d => (d.fin_fecha > d.inicio_fecha ? textoCuando({ fecha: d.fin_fecha, todoElDia: d.todo_el_dia, iniMinDia: D.hmAMinutos(d.fin_hora) })
+    : d.todo_el_dia ? '' : D.textoHora(d.fin_hora));
+  const GRUPOS_FORM = [
+    { nombre: 'Nombre', que: 'el nombre', campos: ['titulo'], textos: [d => d.titulo] },
+    {
+      nombre: 'Cuándo', que: 'la fecha, la hora o la repetición',
+      campos: ['tipo', 'todo_el_dia', 'inicio_fecha', 'inicio_hora', 'fin_fecha', 'fin_hora', 'repeticion', 'propuesta', 'propuesta_para', 'horarios'],
+      textos: [inicioDe, d => [inicioDe(d), finDe(d)].filter(Boolean).join(' a ')]
+    },
+    {
+      nombre: 'Calendario', que: 'el calendario o los invitados', campos: ['calendario_id', 'invitados'],
+      textos: [d => obtenerCalendario(d.calendario_id).nombre, d => d.invitados]
+    },
+    { nombre: 'Lugar', que: 'el lugar', campos: ['ubicacion'], textos: [d => d.ubicacion] },
+    { nombre: 'Avisos', que: 'los avisos', campos: ['avisos'], textos: [] },
+    { nombre: 'Notas', que: 'las notas', campos: ['notas'], textos: [d => d.notas] },
+    { nombre: 'Monto', que: 'el monto', campos: ['monto'], textos: [d => (d.monto ? textoMonto(d.monto) : '')] }
+  ];
+
+  /** Los datos de un evento guardado como los ve el formulario `f`, con su propuesta. */
+  function datosDeEvento(ev, f) {
+    return Object.assign(datosDeFormulario(formDeEvento(ev, f.occ, f.horaSug)), {
+      propuesta: ev.propuesta || '', propuesta_para: ev.propuesta_para || '', horarios: ev.horarios || ''
+    });
+  }
+
+  /** ¿La serie ya no tiene esta fecha? */
+  function faltaFecha(ev, occ) {
+    return Boolean(occ) && D.esSerieEvento(ev) && (!D.esOcurrencia(ev, occ) || D.aConjuntoFechas(ev.excepciones_fechas).has(occ));
+  }
+
+  /** «Lugar: Mariana puso «Casa» y tú pusiste «La Finca».» */
+  function textoChoque(g, quien, suyo, mio, base) {
+    const corto = t => (t.length > 60 ? `${t.slice(0, 58).trim()}…` : t);
+    const par = g.textos.map(t => [corto(t(suyo)), corto(t(mio))]).find(([a, b]) => a !== b);
+    if (!par) return `Los dos cambiaron ${g.que}.`;
+    const respuesta = g.nombre === 'Cuándo' && suyo.propuesta !== base.propuesta ? { aceptada: 'ya aceptó', rechazada: 'no puede' }[suyo.propuesta] : '';
+    return `${g.nombre}: ${quien} ${par[0] ? `${respuesta || 'puso'} «${par[0]}»` : 'lo dejó vacío'} y tú ${par[1] ? `pusiste «${par[1]}»` : 'lo dejaste vacío'}.`;
+  }
+
+  /**
+   * Antes de guardar un evento que ya existía: ¿la pareja lo cambió mientras se editaba?
+   * Lo que aquí no se tocó queda como está ahora (`datos` se completa con eso) y, si los dos cambiaron lo mismo
+   * o ya no existe, se pregunta. Regresa null para seguir editando o { campos, otro, soloFecha }:
+   * `campos` es lo que se cambió aquí y `otro`, quién más lo cambió.
+   */
+  async function juntarConPareja(f, datos, ev) {
+    const pareja = perfilPareja();
+    // La hoja anota solo al último que guardó: si fui yo, el historial dice si la pareja también lo cambió
+    const esPareja = ev.actualizado_por === pareja || Store.S.cambiosRecientes.some(c =>
+      String(c.entidad_id) === ev.id && c.autor === pareja && String(c.fecha_hora) > String(f.cursor || ''));
+    const quien = esPareja ? pareja : 'El otro teléfono';
+    if (Store.esPrivadoDeOtro(ev.calendario_id)) {
+      mostrarToast(`${quien} lo hizo privado: tus cambios no se pueden guardar`, { texto: 'Entendido', alTocar: () => {} });
+      return null;
+    }
+    const alAbrir = JSON.parse(f.original);
+    const suyo = datosDeEvento(ev, f);
+    // En un recordatorio la hora de fin no se elige: siempre es la de inicio
+    const cambio = (a, b, campos) => campos.some(k => a[k] !== b[k] && !(k.startsWith('fin_') && a.tipo === 'recordatorio' && b.tipo === 'recordatorio'));
+    let campos = [];
+    let otro = '';
+
+    const soloFecha = !ev.borrado && !f.faltaba && faltaFecha(ev, f.occ);
+    if (ev.borrado || soloFecha) {
+      const r = await pedirConfirmacion({
+        titulo: ev.borrado ? `${quien} borró este evento` : `${quien} quitó esta fecha`,
+        texto: ev.borrado ? 'Si lo recuperas, vuelve a los dos teléfonos con tus cambios.'
+          : `Si la recuperas, el ${fechaCorta(f.occ)} vuelve con tus cambios. Las demás fechas se quedan como están.`,
+        boton: 'Recuperar y guardar', otra: ev.borrado ? 'Dejarlo borrado' : 'Dejarla así', peligro: false
+      });
+      if (r !== 'ok') return r ? { campos, otro: quien } : null;
+      if (ev.borrado) {
+        datos.borrado = false;
+        campos.push('borrado');
+      }
+    }
+
+    const choques = GRUPOS_FORM.filter(g => {
+      const mios = g.campos.filter(k => k in datos);
+      const aqui = cambio(alAbrir, datos, mios);
+      const alla = cambio(f.base, suyo, g.campos);
+      if (aqui) campos = campos.concat(mios);
+      else if (alla) {
+        g.campos.forEach(k => { datos[k] = suyo[k]; });
+        otro = quien;
+      }
+      return aqui && alla && cambio(suyo, datos, mios);
+    });
+    if (choques.length) {
+      const r = await pedirConfirmacion({
+        titulo: `${quien} también lo cambió`,
+        texto: choques.map(g => textoChoque(g, quien, suyo, datos, f.base)).join('\n'),
+        boton: 'Guardar lo mío', otra: esPareja ? `Dejar lo de ${pareja}` : 'Dejar lo del otro teléfono', peligro: false
+      });
+      if (!r) return null;
+      if (r === 'otra') {
+        otro = quien;
+        choques.forEach(g => {
+          g.campos.forEach(k => { datos[k] = suyo[k]; });
+          campos = campos.filter(k => !g.campos.includes(k));
+        });
+      }
+    }
+    return { campos, otro, soloFecha };
+  }
+
+  /** Se guardó un evento y, al subirlo, la pareja ya lo había borrado o había cambiado lo mismo después. */
+  function avisarDeLaPareja({ id, borrado }) {
+    const ev = Store.S.eventos.find(e => e.id === id);
+    if (!ev) return;
+    const suyo = Store.S.cambiosRecientes.find(c => String(c.entidad_id) === id && (borrado ? c.accion === 'eliminar' : c.autor === perfilPareja()));
+    const quien = suyo && suyo.autor === perfilYo() ? 'El otro teléfono' : perfilPareja();
+    if (!borrado) {
+      mostrarToast(`${quien} cambió lo mismo en «${ev.titulo}» después que tú. Quedó lo de ${quien}.`, { texto: 'Entendido', alTocar: () => {} });
+      return;
+    }
+    mostrarToast(`${quien} borró «${ev.titulo}» mientras lo cambiabas`, {
+      texto: 'Recuperar',
+      alTocar: () => {
+        Store.deshacerEliminacion(id, 'todos');
+        renderTodo(false);
+        mostrarToast('Listo, sigue en la agenda');
+      }
+    });
   }
 
   /** Los otros horarios como se guardan, sin repetir el principal. */
@@ -3049,13 +3188,23 @@
       cerrarSheet();
       return;
     }
+    const original = f.esNuevo ? null : Store.S.eventos.find(x => x.id === f.id);
+    const junta = original ? await juntarConPareja(f, datos, original) : null;
+    if (original && !junta) return;
+    if (junta && !junta.campos.length) {
+      f.cerrado = true;
+      cerrarSheet();
+      if (junta.otro) mostrarToast(`Quedó como lo dejó ${enFrase(junta.otro)}`);
+      return;
+    }
+    // De un evento que ya existía se guarda solo lo que se cambió aquí
+    const mios = () => (junta ? Object.fromEntries(junta.campos.map(k => [k, datos[k]])) : datos);
     // En una serie con final puede no quedar ninguna fecha
     if (!D.siguienteOcurrencia(datos, datos.inicio_fecha)) {
       mostrarToast('La repetición termina antes de empezar. Cambia cuándo termina.');
       return;
     }
 
-    const original = f.esNuevo ? null : Store.S.eventos.find(x => x.id === f.id);
     let guardado;
     let deshacer;
     if (f.occ && original && D.esSerieEvento(original)) {
@@ -3064,17 +3213,18 @@
         x === 'solo' ? datos.repeticion === original.repeticion
           : x === 'siguientes' ? !primera
             : primera || datos.inicio_fecha === f.occ);
-      const alcance = alcances.length < 2 ? alcances[0] : await elegirAlcance(alcances, 'Guardar cambios',
+      const alcance = junta.soloFecha ? 'solo' : alcances.length < 2 ? alcances[0] : await elegirAlcance(alcances, 'Guardar cambios',
         `«${original.titulo}» se repite. Elige qué fechas cambian.`, false);
       if (!alcance) return;
-      const r = Store.guardarEnSerie(f.id, alcance, f.occ, datos);
+      const r = Store.guardarEnSerie(f.id, alcance, f.occ, mios());
       guardado = alcance === 'todos' ? Object.assign({}, r.evento, { inicio_fecha: datos.inicio_fecha }) : r.evento;
       deshacer = r.deshacer;
     } else {
       const antes = original && Object.assign({}, original);
       Store.empezarEnPrimeraFecha(datos);
-      guardado = Store.guardarEvento(Object.assign({ id: f.esNuevo ? Store.uid('ev_') : f.id }, datos), f.esNuevo);
-      deshacer = () => (antes ? Store.guardarEvento(antes, false) : Store.eliminarEvento(guardado.id, 'todos'));
+      guardado = Store.guardarEvento(Object.assign({ id: f.esNuevo ? Store.uid('ev_') : f.id }, mios()), f.esNuevo);
+      const despues = Object.assign({}, guardado);
+      deshacer = () => (antes ? Store.deshacerGuardado(antes, despues) : Store.eliminarEvento(guardado.id, 'todos'));
     }
 
     UI.fechaSel = guardado.inicio_fecha;
@@ -3088,7 +3238,8 @@
     const cuando = textoCuando({ fecha: guardado.inicio_fecha, todoElDia: guardado.todo_el_dia, iniMinDia: D.hmAMinutos(guardado.inicio_hora) });
     const texto = f.esNuevo
       ? (f.enviarPropuesta ? `Propuesta enviada: ${cuando}` : `Guardado: ${cuando}`)
-      : (f.enviarPropuesta ? `Propuesta enviada a ${perfilPareja()}` : 'Cambios guardados');
+      : f.enviarPropuesta ? `Propuesta enviada a ${perfilPareja()}`
+      : junta && junta.otro ? `Guardado, junto con lo que cambió ${enFrase(junta.otro)}` : 'Cambios guardados';
     mostrarToast(texto, {
       texto: 'Deshacer',
       alTocar: () => {
@@ -4537,12 +4688,13 @@
     const antes = Object.assign({}, evento);
     const modo = alcance === 'solo' ? 'solo_este' : alcance;
     if (!Store.eliminarEvento(eventoId, modo, fecha)) return;
+    const despues = Object.assign({}, evento);
     cerrarSheet();
     renderTodo(false);
     mostrarToast(!serie ? 'Evento eliminado' : { solo: 'Fecha eliminada', siguientes: 'Esta y las siguientes, eliminadas', todos: 'Serie eliminada' }[alcance], {
       texto: 'Deshacer',
       alTocar: () => {
-        const listo = alcance === 'siguientes' ? Store.guardarEvento(antes, false) : Store.deshacerEliminacion(eventoId, modo, fecha);
+        const listo = alcance === 'siguientes' ? Store.deshacerGuardado(antes, despues) : Store.deshacerEliminacion(eventoId, modo, fecha);
         renderTodo(false);
         mostrarToast(listo ? 'Listo, sigue en la agenda' : 'No se pudo deshacer');
       }
@@ -5860,6 +6012,10 @@
       if (motivo === 'memoria') {
         // Con botón se queda 7 segundos y el texto usa dos renglones en lugar de cortarse
         mostrarToast('No se guardó en este teléfono: la memoria está llena', { texto: 'Entendido', alTocar: () => {} });
+        return;
+      }
+      if (motivo === 'pareja') {
+        avisarDeLaPareja(Store.S.avisoPareja);
         return;
       }
       if (motivo === 'perfil') {
