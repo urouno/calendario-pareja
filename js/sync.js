@@ -1397,7 +1397,7 @@
         detalle: bloqueadas.indexOf('script-viejo') >= 0
           ? 'Actualiza el Apps Script de la hoja (versión 5) para subirlos cifrados.'
           : bloqueadas.indexOf('sin-frase') >= 0
-            ? 'Desbloquea tu calendario privado con tu frase en Calendarios.'
+            ? 'Desbloquea tu calendario privado con tu frase en Ajustes.'
             : 'Este navegador no permite cifrar.'
       };
     }

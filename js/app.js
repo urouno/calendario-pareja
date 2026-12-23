@@ -770,8 +770,8 @@
       <div role="group" aria-label="Más">
         ${htmlOpcionMenu({ rol: 'menuitem', accion: 'open-resumen', texto: 'Resumen de la semana' })}
         ${htmlOpcionMenu({ rol: 'menuitem', accion: 'open-hueco', texto: 'Buscar hueco' })}
-        ${Store.esPrivadoDeOtro('finanzas') ? '' : htmlOpcionMenu({ rol: 'menuitem', accion: 'open-finanzas', texto: 'Pagos del mes' })}
-        ${htmlOpcionMenu({ rol: 'menuitem', accion: 'open-calendars', texto: 'Calendarios y sincronización', nota: avisoSync ? 'No se pudo sincronizar' : hayCalendariosOcultos() ? 'Hay calendarios ocultos' : '' })}
+        ${Store.esPrivadoDeOtro('finanzas') ? '' : htmlOpcionMenu({ rol: 'menuitem', accion: 'open-finanzas', texto: 'Abrir Finanzas' })}
+        ${htmlOpcionMenu({ rol: 'menuitem', accion: 'open-calendars', texto: 'Ajustes', nota: avisoSync ? 'No se pudo sincronizar' : hayCalendariosOcultos() ? 'Hay calendarios ocultos' : '' })}
       </div>`;
   }
 
@@ -899,7 +899,7 @@
     revisarAvisosLocales();
   }
 
-  /** Barra inferior: Hoy · próximo plan juntos · bandeja · nuevo. */
+  /** Barra inferior: próximo plan juntos · calendario · propuestas · nuevo · finanzas · ajustes. */
   function renderDock() {
     const centro = document.getElementById('dock-center');
     const badge = document.getElementById('inbox-badge');
@@ -912,7 +912,7 @@
       badge.textContent = pendientes ? String(pendientes) : '';
     }
     const btnInbox = document.getElementById('btn-floating-inbox');
-    if (btnInbox) btnInbox.setAttribute('aria-label', pendientes ? `Bandeja: ${pendientes} ${pendientes === 1 ? 'propuesta' : 'propuestas'}` : sinVer ? 'Bandeja: hay cambios nuevos' : 'Bandeja');
+    if (btnInbox) btnInbox.setAttribute('aria-label', pendientes ? `Propuestas: ${pendientes} por contestar` : sinVer ? 'Propuestas: hay cambios nuevos' : 'Propuestas');
     if (!centro) return;
     const prox = proximoJuntos();
     const hoy = D.hoyYmd();
@@ -2777,7 +2777,7 @@
           <div class="card-row">
             <div>
               <p style="margin:0;font-size:15px">${f.reproponer ? 'Proponer otra fecha' : 'Enviar como propuesta'}</p>
-              <p style="margin:2px 0 0;font-size:12px;color:var(--muted)">Le llega a la Bandeja de ${esc(perfilPareja())} para aceptar o cambiar</p>
+              <p style="margin:2px 0 0;font-size:12px;color:var(--muted)">Le llega a ${esc(perfilPareja())} en Propuestas para aceptar o cambiar</p>
             </div>
             <button type="button" class="ios-switch ${f.enviarPropuesta ? 'on' : ''}" role="switch" aria-checked="${f.enviarPropuesta}" aria-label="Enviar como propuesta" data-action="form-toggle-proposal">
               <span class="ios-switch-knob"></span>
@@ -3137,7 +3137,7 @@
         <h3 class="detail-title">${esc(inst.titulo)}</h3>
         <p class="detail-meta tabular">${esc(D.formatearFechaLarga(inst.fecha))} · ${esc(horarioStr)}</p>
         ${inst.esSerie ? `<p class="cal-filter-sub">Se repite: ${esc(D.textoRepeticion(inst.repeticion))}</p>` : ''}
-        ${esPrivado ? `<p class="private-note">${ICONOS.lock}<span>${bloqueado ? 'Bloqueado: escribe tu frase en Calendarios para leerlo.' : `Privado: ${esc(perfilPareja())} no lo ve y en la hoja va cifrado.`}</span></p>` : ''}
+        ${esPrivado ? `<p class="private-note">${ICONOS.lock}<span>${bloqueado ? 'Bloqueado: escribe tu frase en Ajustes para leerlo.' : `Privado: ${esc(perfilPareja())} no lo ve y en la hoja va cifrado.`}</span></p>` : ''}
         ${!esAuto && duenoInstancia(inst) === 'ambos' ? `
           <div class="who-row">
             ${PERSONAS.map(p => `<span class="who-chip">${htmlAvatar(p, 26)}<span><b>${esc(p)}</b><small>${esc(estadoPersonaEnEvento(inst, p))}</small></span></span>`).join('')}
@@ -3189,7 +3189,7 @@
       </div>
 
       ${!esAuto ? `
-        <button type="button" class="btn-block ${inst.completado ? '' : 'primary-white'}" data-action="toggle-complete-detail" data-event-id="${esc(inst.eventoId)}" data-date="${inst.fecha}" data-occ="${inst.fechaOcurrencia}">
+        <button type="button" class="btn-block ${!inst.completado && (inst.tipo === 'recordatorio' || inst.calendarioId === 'finanzas') ? 'primary-white' : ''}" data-action="toggle-complete-detail" data-event-id="${esc(inst.eventoId)}" data-date="${inst.fecha}" data-occ="${inst.fechaOcurrencia}">
           ${ICONOS.check}
           <span>${inst.completado ? 'Marcar como pendiente' : (inst.calendarioId === 'finanzas' ? 'Marcar pago realizado' : 'Marcar como completado')}</span>
         </button>
@@ -3345,7 +3345,7 @@
       </button>`;
   }
 
-  /* --- 3. Calendarios y Filtros (con palomitas por color) --- */
+  /* --- 3. Ajustes: calendarios y filtros (con palomitas por color) --- */
   function pintarSheetCalendarios(header, body) {
     const cals = Store.calendariosActivos();
     const visibles = Store.calendariosVisiblesSet();
@@ -3382,7 +3382,7 @@
 
     header.innerHTML = `
       <span style="min-width:68px"></span>
-      <h2 class="sheet-header-title" id="sheet-title">Calendarios</h2>
+      <h2 class="sheet-header-title" id="sheet-title">Ajustes</h2>
       <button type="button" class="sheet-btn-primary" data-action="close-sheet">Listo</button>
     `;
 
@@ -3490,7 +3490,7 @@
           <div class="card-group">${renderGrupo(g)}</div>
         </section>`).join('')}
 
-      ${cals.some(c => c.id === 'finanzas') ? `<button type="button" class="btn-block" data-action="open-finanzas">${ICONOS.card}<span>Ver pagos del mes</span></button>` : ''}
+      ${cals.some(c => c.id === 'finanzas') ? `<button type="button" class="btn-block" data-action="open-finanzas">${ICONOS.card}<span>Abrir Finanzas</span></button>` : ''}
 
       <div style="display:flex;align-items:center;justify-content:space-between;padding:0 4px;">
         <span class="tabular" style="font-size:13px;color:var(--muted)">
@@ -3574,7 +3574,7 @@
         <span class="check-circle ${quien === val ? 'checked' : ''}">${quien === val ? ICONOS.check : ''}</span>
       </button>`;
     header.innerHTML = `
-      <button type="button" class="sheet-btn-cancel" data-action="open-calendars">Calendarios</button>
+      <button type="button" class="sheet-btn-cancel" data-action="open-calendars">Ajustes</button>
       <h2 class="sheet-header-title" id="sheet-title">Widget y avisos</h2>
       <button type="button" class="sheet-btn-primary" data-action="close-sheet">Listo</button>
     `;
@@ -3875,7 +3875,7 @@
   }
 
 
-  /* --- 6. Bandeja: propuestas entre los dos --- */
+  /* --- 6. Propuestas entre los dos --- */
   function pintarSheetBandeja(header, body) {
     const yo = perfilYo();
     const pareja = perfilPareja();
@@ -3891,7 +3891,7 @@
 
     header.innerHTML = `
       <button type="button" class="sheet-btn-cancel" data-action="close-sheet">Cerrar</button>
-      <h2 class="sheet-header-title" id="sheet-title">Bandeja</h2>
+      <h2 class="sheet-header-title" id="sheet-title">Propuestas</h2>
       <span style="min-width:68px"></span>
     `;
 
@@ -3932,7 +3932,7 @@
     else if (tab === 'propuestas') contenido = seccion(`Esperando a ${esc(pareja)}`, enviadas) + seccion('Respondidas', respondidas);
 
     const tabs = sinVer => `
-      <div class="segmented inbox-tabs" role="tablist" aria-label="Bandeja">
+      <div class="segmented inbox-tabs" role="tablist" aria-label="Propuestas">
         ${pestaña('nuevas', 'Para ti', nuevas.length)}
         ${pestaña('propuestas', 'Propuestas', enviadas.length)}
         ${pestaña('cambios', 'Cambios', sinVer)}
@@ -3964,7 +3964,7 @@
       ${tabs(cambiosSinVer())}
       ${contenido || vacio}
       <button type="button" class="btn-block" data-action="open-hueco">Buscar hueco para los dos</button>
-      <button type="button" class="btn-block primary-white" data-action="propose-on" data-date="${UI.fechaSel >= hoy ? UI.fechaSel : hoy}">Proponer un plan</button>
+      <button type="button" class="btn-block ${nuevas.length ? '' : 'primary-white'}" data-action="propose-on" data-date="${UI.fechaSel >= hoy ? UI.fechaSel : hoy}">Proponer un plan</button>
     `;
   }
 
@@ -4214,9 +4214,9 @@
     const perfilPareja = perfilActual === 'Arturo' ? 'Mariana' : 'Arturo';
 
     header.innerHTML = `
-      <button type="button" class="sheet-btn-cancel" data-action="open-calendars">Calendarios</button>
-      <h2 class="sheet-header-title" id="sheet-title">Pareja y Nube</h2>
-      <button type="button" class="sheet-btn-primary" data-action="close-sheet">Listo</button>
+      <button type="button" class="sheet-btn-cancel" style="min-width:44px" data-action="open-calendars">Ajustes</button>
+      <h2 class="sheet-header-title" id="sheet-title">Pareja y sincronización</h2>
+      <button type="button" class="sheet-btn-primary" style="min-width:44px" data-action="close-sheet">Listo</button>
     `;
 
     let qrHTML = '';

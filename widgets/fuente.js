@@ -70,7 +70,7 @@ async function decir(titulo, mensaje) {
 async function conectar() {
   const a = new Alert();
   a.title = 'Conectar con Agenda';
-  a.message = 'En Agenda: Calendarios › Widget y avisos › Copiar código. Pégalo aquí. Funciona como una contraseña: no lo compartas.';
+  a.message = 'En Agenda: Ajustes › Widget y avisos › Copiar código. Pégalo aquí. Funciona como una contraseña: no lo compartas.';
   a.addSecureTextField('AG-…', '');
   a.addAction('Conectar');
   a.addCancelAction('Cancelar');

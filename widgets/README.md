@@ -4,7 +4,7 @@ Se usa **Scriptable**, una app gratis de la App Store (pide iOS 17 o más nuevo)
 
 ## Instalar
 
-En Agenda abre **Calendarios › Widget y avisos**. Ahí están los botones.
+En Agenda abre **Ajustes › Widget y avisos**. Ahí están los botones.
 
 1. Instala Scriptable.
 2. Toca **Copiar script**. En Scriptable toca **+**, pega y ponle de nombre **Agenda**.
