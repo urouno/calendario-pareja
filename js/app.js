@@ -48,7 +48,7 @@
    * Los demás calendarios guardan su color de siempre en la hoja; aquí solo se muestra
    * su versión suavizada (la hoja no cambia).
    */
-  const COLORES_IDENTIDAD = { arturo: '#3956B8', mariana: '#C45E43', novios: '#80528B', finanzas: '#39735D' };
+  const COLORES_IDENTIDAD = { arturo: '#3956B8', mariana: '#B04F38', novios: '#80528B', finanzas: '#39735D' };
   const COLORES_SUAVIZADOS = {
     '#FF6B8B': '#B5536B', '#38BDF8': '#3F7FA8', '#A78BFA': '#7A68B0', '#34D399': '#3F8A63',
     '#FBBF24': '#A88A2E', '#2DD4BF': '#3F8A86', '#FB923C': '#B07436', '#F472B6': '#A8577F',
@@ -2037,6 +2037,7 @@
   let ignorarProximoPop = false;
 
   function abrirSheet(config) {
+    if (config.tipo !== 'form') guardarPendiente(); // otra ventana encima del formulario tampoco borra lo escrito
     const yaAbierta = Boolean(UI.sheet);
     UI.sheet = config;
     const backdrop = document.getElementById('sheet-backdrop');
@@ -2062,16 +2063,18 @@
     pintarSheet();
   }
 
-  /* Lo que se escribió y se cerró sin guardar vuelve al abrir el mismo formulario. «Cancelar» sí lo descarta. */
-  let formPendiente = null;
+  /* Lo que se escribió y se cerró sin guardar vuelve al abrir el mismo formulario. «Cancelar» sí lo descarta.
+     Cada formulario tiene su lugar: el del «+», y el de cada evento que se edita o al que se le propone otra fecha. */
+  const pendientes = new Map();
+  const claveForm = f => (f.esNuevo ? 'nuevo' : [f.id, f.occ || '', f.reproponer].join(' '));
   function guardarPendiente() {
     const f = UI.form;
-    if (!f || !UI.sheet || UI.sheet.tipo !== 'form') return;
+    if (!f || f.cerrado || !UI.sheet || UI.sheet.tipo !== 'form') return;
     sincronizarCamposFormEnMemoria();
-    const conTexto = f.esNuevo
-      ? [f.titulo, f.notas, f.ubicacion, f.monto].some(x => String(x || '').trim())
-      : f.original !== JSON.stringify(datosDeFormulario(f));
-    if (conTexto && !f.cerrado) formPendiente = f;
+    const cambio = f.alAbrir
+      ? f.alAbrir !== JSON.stringify(datosDeFormulario(f))
+      : [f.titulo, f.notas, f.ubicacion, f.monto].some(x => String(x || '').trim());
+    if (cambio) pendientes.set(claveForm(f), f);
   }
 
   function cerrarSheet(desdePopstate) {
@@ -2176,16 +2179,21 @@
       diaPropuesto: fechaBase
     };
     if (opts.para) aplicarParaEnFormulario(opts.para);
-    const p = formPendiente;
-    if (p && p.esNuevo && opts.hora == null && opts.min == null && !opts.todo_el_dia && !opts.para) {
+    const p = pendientes.get('nuevo');
+    if (p && opts.hora == null && opts.min == null && !opts.todo_el_dia && !opts.para) {
       UI.form = Object.assign(p, { recuperado: true });
-      formPendiente = null;
+      pendientes.delete('nuevo');
       // Se eligió otro día antes de volver a tocar «+»: lo escrito pasa a ese día, salvo que ya tuviera una fecha elegida
-      if (p.diaPedido !== fechaPedida && p.inicio_fecha === p.diaPropuesto) {
-        moverInicioForm(fechaBase, p.inicio_hora);
-        p.diaPropuesto = fechaBase;
+      if (p.diaPedido !== fechaPedida) {
+        const leido = Boolean(p.entendido);
+        if (leido) Object.assign(p, p.antes, { antes: null, entendido: null }); // el texto se vuelve a leer con el día nuevo
+        if (p.inicio_fecha === p.diaPropuesto) {
+          moverInicioForm(fechaBase, p.inicio_hora);
+          p.diaPropuesto = fechaBase;
+        }
+        p.diaPedido = fechaPedida;
+        if (leido) interpretarFormulario();
       }
-      p.diaPedido = fechaPedida;
     }
     abrirSheet({ tipo: 'form' });
     // En el mismo toque: así el iPhone abre el teclado de una vez
@@ -2195,8 +2203,7 @@
 
   /** Copia de un evento, lista para cambiarle la fecha. Lo hablado sobre el original no se copia. */
   function iniciarFormularioDuplicar(ev, fecha) {
-    formPendiente = null;
-    iniciarFormularioEditar(ev);
+    iniciarFormularioEditar(ev, '', { copia: true });
     const f = UI.form;
     if (fecha) {
       if (f.todo_el_dia) moverInicioForm(fecha, f.inicio_hora);
@@ -2206,10 +2213,12 @@
       esNuevo: true, id: '', duplicado: true, fechaOriginal: f.inicio_fecha,
       repeticion: 'nunca', horaElegida: true, talCual: true, original: ''
     });
+    f.alAbrir = JSON.stringify(datosDeFormulario(f)); // una copia sin cambios no deja borrador
     pintarSheet();
   }
 
-  function iniciarFormularioEditar(ev, occ) {
+  /** `otraFecha`: responde a una propuesta con otro horario. `copia`: solo sirve de base, no recupera un borrador. */
+  function iniciarFormularioEditar(ev, occ, { otraFecha = false, copia = false } = {}) {
     // Solo se usa si era de todo el día y ahora se le pone hora
     const horaSug = Math.min(22, horaInicialSugerida(ev.inicio_fecha || UI.fechaSel).hora);
     UI.form = {
@@ -2244,10 +2253,17 @@
       f.inicio_fecha = occ;
     }
     f.original = JSON.stringify(datosDeFormulario(f));
-    const p = formPendiente;
-    if (p && !p.esNuevo && p.id === f.id && p.occ === f.occ && p.original === f.original) {
-      UI.form = Object.assign(p, { recuperado: true });
-      formPendiente = null;
+    if (otraFecha) {
+      f.reproponer = true;
+      f.enviarPropuesta = true;
+      if (f.para !== 'pareja' && f.para !== 'juntos') f.para = 'juntos';
+    }
+    f.alAbrir = JSON.stringify(datosDeFormulario(f));
+    const p = copia ? null : pendientes.get(claveForm(f));
+    if (p) {
+      pendientes.delete(claveForm(f));
+      // Si el evento cambió mientras tanto, manda lo que hay ahora
+      if (p.original === f.original) UI.form = Object.assign(p, { recuperado: true });
     }
     abrirSheet({ tipo: 'form' });
   }
@@ -4592,7 +4608,7 @@
       case 'form-de-cero': {
         const f = UI.form;
         const ev = f.esNuevo ? null : Store.S.eventos.find(x => x.id === f.id);
-        if (ev) iniciarFormularioEditar(ev, f.occ);
+        if (ev) iniciarFormularioEditar(ev, f.occ, { otraFecha: f.reproponer });
         else iniciarFormularioNuevo({ fecha: UI.fechaSel, tipo: f.tipo });
         break;
       }
@@ -5295,12 +5311,7 @@
 
       case 'proposal-reschedule': {
         const encontrado = Store.S.eventos.find(x => x.id === el.dataset.eventId);
-        if (!encontrado) return;
-        iniciarFormularioEditar(encontrado);
-        UI.form.reproponer = true;
-        UI.form.enviarPropuesta = true;
-        if (UI.form.para !== 'pareja' && UI.form.para !== 'juntos') UI.form.para = 'juntos';
-        pintarSheet();
+        if (encontrado) iniciarFormularioEditar(encontrado, '', { otraFecha: true });
         break;
       }
 
@@ -5846,7 +5857,8 @@
     };
     Store.suscribir(motivo => {
       if (motivo === 'memoria') {
-        mostrarToast('No se guardó en este teléfono: la memoria está llena');
+        // Con botón se queda 7 segundos y el texto usa dos renglones en lugar de cortarse
+        mostrarToast('No se guardó en este teléfono: la memoria está llena', { texto: 'Entendido', alTocar: () => {} });
         return;
       }
       if (motivo === 'perfil') {

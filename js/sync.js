@@ -409,7 +409,8 @@
     }
   }
 
-  function guardarLocal() {
+  /** `deLaPersona`: alguien acaba de guardar algo; si no cabe, se avisa siempre. */
+  function guardarLocal(deLaPersona) {
     try {
       localStorage.setItem(LS_DATOS, JSON.stringify({
         conn: S.conn,
@@ -425,12 +426,12 @@
         servidorV5: S.servidorV5,
         servidorV6: S.servidorV6
       }));
-    } catch (_) { avisarMemoria(); }
+    } catch (_) { avisarMemoria(deLaPersona === true); }
   }
-  // La memoria del teléfono se llenó: se avisa una vez por minuto en vez de callar
+  // La memoria del teléfono se llenó: se avisa en cada cambio de la persona y, si es de fondo, una vez por minuto
   let avisoMemoria = 0;
-  function avisarMemoria() {
-    if (Date.now() - avisoMemoria < 60000) return;
+  function avisarMemoria(siempre) {
+    if (!siempre && Date.now() - avisoMemoria < 60000) return;
     avisoMemoria = Date.now();
     setTimeout(() => notificar('memoria'), 0);
   }
@@ -473,7 +474,7 @@
     const op = { qid: uid('q_'), hoja, fila, tipoCambio: tipo, completa };
     if (!completa) op.deltas = deltas.concat([delta]);
     S.cola.push(op);
-    guardarLocal();
+    guardarLocal(true);
     programarSync(900);
   }
 
@@ -1012,7 +1013,7 @@
       S.cola.push({ qid: uid('q_'), hoja: 'Eventos', fila: serializarEventoFila(ev), tipoCambio: 'importar', completa: true });
       ids.push(ev.id);
     });
-    guardarLocal();
+    guardarLocal(true);
     programarSync(900);
     notificar('datos');
     return ids;
@@ -1031,7 +1032,7 @@
         S.cola.push({ qid: uid('q_'), hoja: 'Eventos', fila: serializarEventoFila(ev), tipoCambio: 'eliminar', completa: true });
       }
     });
-    guardarLocal();
+    guardarLocal(true);
     programarSync(900);
     notificar('datos');
   }
