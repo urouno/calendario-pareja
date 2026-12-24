@@ -851,6 +851,7 @@
       el.classList.add(clase);
     });
     stageAnimTimer = setTimeout(quitarAnimacion, 340);
+    AG.mov.libres(animados);
   }
 
   /* =========================================================================
@@ -935,6 +936,7 @@
     if (htmlCentro !== ultimoDockCentroHTML) {
       centro.innerHTML = htmlCentro;
       ultimoDockCentroHTML = htmlCentro;
+      AG.mov.marca(centro.querySelector('svg'));
     }
   }
 
@@ -3235,6 +3237,7 @@
     f.cerrado = true;
     cerrarSheet();
     renderTodo(false);
+    AG.mov.guardado(guardado.id, guardado.inicio_fecha);
     const cuando = textoCuando({ fecha: guardado.inicio_fecha, todoElDia: guardado.todo_el_dia, iniMinDia: D.hmAMinutos(guardado.inicio_hora) });
     const texto = f.esNuevo
       ? (f.enviarPropuesta ? `Propuesta enviada: ${cuando}` : `Guardado: ${cuando}`)
@@ -5383,6 +5386,7 @@
         if (UI.sheet && UI.sheet.tipo === 'detalle') UI.sheet.fecha = o.fecha;
         Store.responderPropuesta(e.id, 'aceptada', i);
         delete UI.eleccion[e.id];
+        AG.mov.aceptado(svgMarca('encuentro-marca'), e.titulo);
         mostrarToast(`Plan aceptado: ${textoCuando({ fecha: o.fecha, todoElDia: o.todoElDia, iniMinDia: o.ini })}`);
         pintarSheet();
         break;

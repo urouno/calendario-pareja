@@ -11,6 +11,7 @@ Editorial, cálido y tranquilo: 80 % neutros y el color solo para informar.
 - Tipografías **Instrument Sans** (lectura) y **Newsreader** (títulos y nombres). Van guardadas en `letras/` (licencia OFL), así que también se ven sin conexión.
 - Marca: dos líneas que se encuentran y siguen juntas. Sin sombras, degradados, cristal ni corazones.
 - **Libres los dos** se ve con un tramado diagonal ciruela: el tiempo libre es información de primer nivel.
+- **Movimiento** (`js/movimiento.js`): la marca se dibuja cuando cambia el próximo plan; al aceptar una propuesta aparece «Ya es plan de los dos»; la palomita se traza y la barra de pagos avanza; lo recién guardado se resalta en su lugar; el tramado de libres se pinta y la hora actual late. Se apaga con «Reducir movimiento» del iPhone.
 - Abajo siempre está el **Próximo plan juntos** (o «Proponer uno» si no hay) y la navegación: Calendario · Propuestas · + · Finanzas · Ajustes.
 - En Propuestas, la línea discontinua se vuelve continua cuando el plan se acepta.
 

@@ -3342,3 +3342,40 @@ html, body { font-family: var(--sans); font-size: 15px; letter-spacing: 0; backg
   .title-row { min-height: 50px; padding-top: 2px; }
   .big-title { font-size: 30px; }
 }
+
+/* ==========================================================================
+   Movimiento con carácter (lo dispara js/movimiento.js)
+   ========================================================================== */
+
+/* «Ya es plan de los dos» al aceptar una propuesta; no estorba el dedo */
+.encuentro { position: fixed; inset: 0; z-index: 200; display: grid; place-items: center; padding: 24px; pointer-events: none; }
+.encuentro-hoja {
+  width: min(300px, 100%);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  padding: 26px 22px 22px;
+  text-align: center;
+  background: var(--paper);
+  border: 1px solid var(--stone-2);
+  border-radius: 8px;
+}
+.encuentro-hoja svg { width: 184px; height: 72px; stroke-width: 1.4; margin-bottom: 8px; }
+.encuentro-hoja b { font-family: var(--serif); font-weight: 400; font-size: 24px; line-height: 1.15; color: var(--ink); }
+.encuentro-hoja span { max-width: 100%; font-size: 14px; color: var(--graphite); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* La hora actual late despacio en Día y Varios días */
+.now-line::after {
+  content: '';
+  position: absolute;
+  right: 0;
+  top: -4.5px;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--ink);
+  animation: latido 2.4s ease-in-out infinite;
+}
+@keyframes latido { 50% { opacity: 0.35; transform: scale(0.65); } }
+@media (prefers-reduced-motion: reduce) { .now-line::after { animation: none; } }
