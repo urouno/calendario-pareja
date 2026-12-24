@@ -719,8 +719,9 @@
 
       // Si la respuesta se pierde, al reintentar hay que saber que este envío pudo haber llegado
       const reintentos = new Set(lote.filter(o => o.enviada));
-      if (navigator.onLine !== false && lote.some(o => o.base && !o.enviada)) {
-        lote.forEach(o => { if (o.base) o.enviada = o.enviada || ahoraIso(); });
+      const seRevisa = o => o.base || o.tipoCambio === 'eliminar';
+      if (navigator.onLine !== false && lote.some(o => seRevisa(o) && !o.enviada)) {
+        lote.forEach(o => { if (seRevisa(o)) o.enviada = o.enviada || ahoraIso(); });
         guardarLocal();
       }
       let json = await enviar();
@@ -766,8 +767,9 @@
       const editados = lote.filter(o => o.base).map(o => S.eventos.find(e => e.id === o.fila.id)).filter(e => e && !e.borrado);
       fusionarDesdeServidor(json);
       const borrado = editados.find(e => e.borrado);
-      const gano = S.servidorV6 && eraV6 ? reponerRechazados(lote, reintentos, json) : '';
-      S.avisoPareja = borrado ? { id: borrado.id, borrado: true } : gano ? { id: gano } : null;
+      const rechazo = S.servidorV6 && eraV6 ? reponerRechazados(lote, reintentos, json) : {};
+      S.avisoPareja = borrado ? { id: borrado.id, borrado: true } : rechazo.gano ? { id: rechazo.gano }
+        : rechazo.sigueBorrado ? { id: rechazo.sigueBorrado, sigueBorrado: true } : null;
       if (S.avisoPareja) setTimeout(() => notificar('pareja'), 0);
       if (Array.isArray(json.dispositivos)) revisarDispositivos(json.dispositivos);
       porSubir.forEach(x => {
@@ -811,7 +813,8 @@
   /**
    * La hoja rechaza un cambio hecho antes que el último que ya tiene: pasa si se guardó sin señal y la pareja
    * cambió ese evento después. Lo que la pareja no tocó se manda otra vez; en lo que tocaron los dos se queda
-   * lo de la pareja, que es más reciente. Regresa el id del evento en que pasó esto último, para avisar.
+   * lo de la pareja, que es más reciente. Un borrado sí se vuelve a mandar: lo borrado no reaparece.
+   * Regresa { gano, sigueBorrado } con el id del evento del que hay que avisar.
    */
   function reponerRechazados(lote, reintentos, json) {
     const mios = (json.cambiosRecientes || []).filter(c => c && c.autor === P.perfil);
@@ -821,17 +824,30 @@
     const entraron = {};
     const vistos = {};
     let gano = '';
-    lote.filter(o => o.base).reverse().forEach(o => {
+    let sigueBorrado = '';
+    lote.filter(o => o.base || o.tipoCambio === 'eliminar').reverse().forEach(o => {
       const id = o.fila.id;
       const cuenta = `${id} ${o.tipoCambio}`;
       const ya = vistos[id] = vistos[id] || new Set();
-      const campos = Object.keys(o.base).filter(k => !ya.has(k));
+      const campos = Object.keys(o.base || {}).filter(k => !ya.has(k));
       campos.forEach(k => ya.add(k));
       if (!(cuenta in entraron)) entraron[cuenta] = anotados(o, String(json.cursor));
       if (entraron[cuenta]-- > 0 || o.otraVez) return;
       if (reintentos.has(o) && anotados(o, new Date(Date.parse(o.enviada) - 5000).toISOString(), String(json.cursor))) return;
       const enHoja = (json.eventos || []).find(r => r && String(r.id) === id);
       if (!enHoja) return;
+      if (o.tipoCambio === 'eliminar') {
+        const ev = S.eventos.find(e => e.id === id);
+        // Si ya se deshizo el borrado aquí, hay un cambio pendiente y ese manda
+        if (!ev || ev.borrado || S.cola.some(q => q.hoja === 'Eventos' && q.fila.id === id)) return;
+        ev.borrado = true;
+        ev.actualizado_por = P.perfil || 'Pareja';
+        ev.actualizado_en = ahoraIso() > String(ev.actualizado_en) ? ahoraIso() : ev.actualizado_en;
+        encolarOperacion('Eventos', serializarEventoFila(ev), 'eliminar');
+        S.cola[S.cola.length - 1].otraVez = true;
+        sigueBorrado = id;
+        return;
+      }
       const fila = serializarEventoFila(normalizarEventoRemoto(enHoja));
       const igual = (grupo, otra) => grupo.every(k => fila[k] === otra[k]);
       const reponer = [];
@@ -846,7 +862,7 @@
       guardarEvento(Object.assign({ id }, tomar(normalizarEventoRemoto(o.fila), reponer)), false);
       Object.assign(S.cola[S.cola.length - 1], { tipoCambio: o.tipoCambio, otraVez: true });
     });
-    return gano;
+    return { gano, sigueBorrado };
   }
 
   /* ================= Operaciones CRUD de negocio ================= */
@@ -1416,8 +1432,12 @@
     if (!/^https:\/\/script\.google(usercontent)?\.com\//.test(url)) {
       return { ok: false, error: 'Pega la URL de Apps Script que termina en /exec.' };
     }
+    const sinRed = 'Sin conexión a internet. Conecta la hoja cuando vuelva la señal.';
+    if (navigator.onLine === false) return { ok: false, error: sinRed };
+    const ctrl = new AbortController();
+    const reloj = setTimeout(() => ctrl.abort(), 20000);
     try {
-      const res = await fetch(url, { method: 'POST', body: JSON.stringify({ accion: 'reclamar', clave: clavePropuesta || '' }) });
+      const res = await fetch(url, { method: 'POST', body: JSON.stringify({ accion: 'reclamar', clave: clavePropuesta || '' }), signal: ctrl.signal });
       const json = await res.json();
       if (json && json.ok && json.clave) return { ok: true, clave: String(json.clave) };
       if (json && json.ok) {
@@ -1428,7 +1448,9 @@
       }
       return { ok: false, error: (json && json.error) || 'No se pudo conectar la hoja.' };
     } catch (_) {
-      return { ok: false, error: 'No se pudo conectar. Revisa que la URL termine en /exec y tenga acceso para «Cualquier persona».' };
+      return { ok: false, error: 'No se pudo conectar. Revisa tu internet y que la URL termine en /exec con acceso para «Cualquier persona».' };
+    } finally {
+      clearTimeout(reloj);
     }
   }
 

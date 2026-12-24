@@ -2414,11 +2414,22 @@
   }
 
   /** Se guardó un evento y, al subirlo, la pareja ya lo había borrado o había cambiado lo mismo después. */
-  function avisarDeLaPareja({ id, borrado }) {
+  function avisarDeLaPareja({ id, borrado, sigueBorrado }) {
     const ev = Store.S.eventos.find(e => e.id === id);
     if (!ev) return;
     const suyo = Store.S.cambiosRecientes.find(c => String(c.entidad_id) === id && (borrado ? c.accion === 'eliminar' : c.autor === perfilPareja()));
     const quien = suyo && suyo.autor === perfilYo() ? 'El otro teléfono' : perfilPareja();
+    if (sigueBorrado) {
+      mostrarToast(`${quien} cambió «${ev.titulo}», pero lo habías borrado. Quedó borrado.`, {
+        texto: 'Recuperar',
+        alTocar: () => {
+          Store.deshacerEliminacion(id, 'todos');
+          renderTodo(false);
+          mostrarToast('Listo, sigue en la agenda');
+        }
+      });
+      return;
+    }
     if (!borrado) {
       mostrarToast(`${quien} cambió lo mismo en «${ev.titulo}» después que tú. Quedó lo de ${quien}.`, { texto: 'Entendido', alTocar: () => {} });
       return;
