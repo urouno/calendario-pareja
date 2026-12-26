@@ -287,7 +287,7 @@
     const t = tam || 22;
     const txt = p === 'ambos' ? '' : String(p || '?').slice(0, 1).toUpperCase();
     const color = p === 'ambos' ? colorJuntos() : colorPersona(p);
-    return `<span class="avatar" style="--av:${color};width:${t}px;height:${t}px;font-size:${Math.round(t * 0.46)}px" aria-hidden="true">${p === 'ambos' ? ICONOS.heart : esc(txt)}</span>`;
+    return `<span class="avatar" style="--av:${color};width:${t}px;height:${t}px;font-size:${Math.max(12, Math.round(t * 0.46))}px" aria-hidden="true">${p === 'ambos' ? ICONOS.heart : esc(txt)}</span>`;
   }
 
   /** ¿De quién es esta instancia? 'Arturo' | 'Mariana' | 'ambos' | 'finanzas' | 'festivo' */
@@ -3390,7 +3390,7 @@
           <p class="proposal-from">${htmlAvatar(autor === 'Mariana' || autor === 'Arturo' ? autor : perfilPareja(), 26)}<span><b>${esc(autor)}</b> te propone este plan</span></p>
           ${htmlOpcionesPropuesta(inst.origen, true) || htmlConflictos(inst)}
           <div class="proposal-actions">
-            <button type="button" class="btn-block accept" data-action="proposal-accept" data-event-id="${esc(inst.eventoId)}">Aceptar</button>
+            <button type="button" class="btn-block accept" data-action="proposal-accept" data-event-id="${esc(inst.eventoId)}">Aceptar plan</button>
             <button type="button" class="btn-block" data-action="proposal-reschedule" data-event-id="${esc(inst.eventoId)}">Otra fecha</button>
             <button type="button" class="btn-block icon-only" data-action="proposal-reject" data-event-id="${esc(inst.eventoId)}" aria-label="Rechazar">${ICONOS.close}</button>
           </div>
@@ -4084,7 +4084,7 @@
           ${htmlOpcionesPropuesta(e, conAcciones) || (conAcciones && inst ? htmlConflictos(inst) : '')}
           ${conAcciones ? `
             <div class="proposal-actions">
-              <button type="button" class="btn-block accept" data-action="proposal-accept" data-event-id="${esc(e.id)}">Aceptar</button>
+              <button type="button" class="btn-block accept" data-action="proposal-accept" data-event-id="${esc(e.id)}">Aceptar plan</button>
               <button type="button" class="btn-block" data-action="proposal-reschedule" data-event-id="${esc(e.id)}">Otra fecha</button>
               <button type="button" class="btn-block icon-only" data-action="proposal-reject" data-event-id="${esc(e.id)}" aria-label="Rechazar">${ICONOS.close}</button>
             </div>` : ''}
