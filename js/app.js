@@ -158,6 +158,19 @@
     return s.includes('meet.google') || s.includes('zoom.us') || s.includes('teams.microsoft') || s.includes('facetime');
   }
 
+  /** Lo que se lee en pantalla: el nombre del servicio o del sitio, nunca el enlace completo. */
+  function textoLugar(ubicacion) {
+    const u = String(ubicacion || '').trim();
+    const m = /^https?:\/\/(?:www\.)?([^/?#\s]+)\S*$/i.exec(u);
+    if (!m) return u;
+    const sitio = m[1].toLowerCase();
+    if (sitio.includes('meet.google')) return 'Google Meet';
+    if (sitio.includes('zoom.us')) return 'Zoom';
+    if (sitio.includes('teams.microsoft')) return 'Teams';
+    if (sitio.includes('facetime')) return 'FaceTime';
+    return sitio;
+  }
+
   function urlDeUbicacion(ubicacion) {
     const u = String(ubicacion || '').trim();
     if (!u) return '';
@@ -893,6 +906,7 @@
         if (hoyLista) hoyLista.scrollIntoView({ block: 'start' });
       }
       if (porHoras) prepararArrastre();
+      if (porHoras) despejarHoraActual();
       if (porHoras && scrollDiaHora) centrarScrollDia(scrollDiaHora === 'smooth');
     }
     if (conTransicion) animarStage(stage, transicion);
@@ -1424,8 +1438,14 @@
       });
   }
 
+  /** Terminó antes de hoy. Un pago o recordatorio sin marcar no cuenta: sigue pendiente. */
+  function yaPaso(it) {
+    if ((it.finFecha || it.fecha) >= D.hoyYmd()) return false;
+    return it.completado || !(it.tipo === 'recordatorio' || duenoInstancia(it) === 'finanzas');
+  }
+
   function clasesEvento(it) {
-    return `${it.completado ? 'done' : ''} ${esPropuestaPendiente(it) ? 'is-proposal' : ''}`;
+    return `${it.completado ? 'done' : ''} ${esPropuestaPendiente(it) ? 'is-proposal' : ''} ${yaPaso(it) ? 'past' : ''}`;
   }
 
   /**
@@ -1497,7 +1517,7 @@
       ${lista.length > MAX ? `<button type="button" class="panel-more" data-action="zoom-to-day" data-date="${fecha}">y ${lista.length - MAX} más en «Ver día»</button>` : ''}
       ${sePuedeOfrecerLibre(fecha) ? htmlLibres(fecha, 'Libres los dos', 'Proponer plan')
         : lista.length ? '' : !hayPlanesCapturados() ? htmlInvitaPrimerEvento()
-        : `<div class="free-pill"><span>Sin eventos</span><button type="button" class="pill-btn" data-action="open-create">Agregar</button></div>`}`;
+        : `<div class="free-pill sin-plan"><span>Sin eventos</span><button type="button" class="pill-btn" data-action="open-create">Agregar</button></div>`}`;
   }
 
   function htmlLibres(fecha, texto, boton) {
@@ -1592,7 +1612,7 @@
       const para = ev.origen.propuesta_para;
       subPartes.unshift(para === perfilYo() ? `Propuesta de ${ev.creadoPor || perfilPareja()}` : `Esperando a ${para}`);
     }
-    if (ev.ubicacion) subPartes.push(ev.ubicacion);
+    if (ev.ubicacion) subPartes.push(textoLugar(ev.ubicacion));
     else if (ev.invitados) subPartes.push(ev.invitados);
 
     const mostrarCheck = !ev.esFestivoAuto && (ev.tipo === 'recordatorio' || ev.calendarioId === 'finanzas' || ev.calendarioId === 'recordatorios');
@@ -1655,6 +1675,15 @@
     return `<div class="now-line" id="now-time-line" style="top:${(min / 60) * ALTO_HORA}px" aria-hidden="true"><span class="tabular">${textoAhora(min)}</span></div>`;
   }
 
+  /** La etiqueta de la hora que queda debajo de la hora actual se esconde para que no se encimen. */
+  function despejarHoraActual() {
+    const hayLinea = Boolean(document.getElementById('now-time-line'));
+    const min = D.ahoraMinutos();
+    document.querySelectorAll('.hour-label').forEach((el, h) => {
+      el.classList.toggle('tapada', hayLinea && Math.abs(min - h * 60) * ALTO_HORA / 60 < 19);
+    });
+  }
+
   /** La hora de la línea roja va sin «am» o «pm»: las horas de al lado ya lo dicen. */
   function textoAhora(min) {
     return D.textoHora(min).replace(/\s[ap]m$/, '');
@@ -1676,7 +1705,7 @@
         data-action="open-detail" data-event-id="${esc(b.eventoId)}" data-date="${b.fecha}">
         <span class="time-block-title">${esc(b.titulo)}</span>
         <span class="time-block-time">${esc(horario)}</span>
-        ${conLugar ? `<span class="time-block-loc">${icono}<span>${esc(b.ubicacion)}</span></span>` : ''}
+        ${conLugar ? `<span class="time-block-loc">${icono}<span>${esc(textoLugar(b.ubicacion))}</span></span>` : ''}
       </button>`;
   }
 
@@ -2702,7 +2731,7 @@
         ${empalmes.length ? `<p class="avail-empalme">Se empalma con ${esc(textoEmpalmes(empalmes))}</p>` : ''}
         ${carril('Arturo')}
         ${carril('Mariana')}
-        <div class="avail-scale tabular" aria-hidden="true">${[7, 12, 18, 24].map(h => `<span>${D.textoHora(h * 60)}</span>`).join('')}</div>
+        <div class="avail-scale tabular" aria-hidden="true">${[7, 12, 18, 24].map(h => `<span style="left:${pct(h * 60)}%">${D.textoHora(h * 60)}</span>`).join('')}</div>
         ${orden.length ? `
           <div class="avail-sugs">
             <span class="avail-sugs-lbl">Horas libres juntos:</span>
@@ -3323,7 +3352,7 @@
         ` : ''}
         ${inst.ubicacion ? `
           <div class="card-row">
-            <span class="card-row-label">${esVideo ? ICONOS.video : ICONOS.pin}<span>${esc(inst.ubicacion)}</span></span>
+            <span class="card-row-label">${esVideo ? ICONOS.video : ICONOS.pin}<span>${esc(textoLugar(inst.ubicacion))}</span></span>
             <a href="${esc(linkUbicacion)}" target="_blank" rel="noopener noreferrer" class="text-btn" style="display:flex;align-items:center;text-decoration:none;flex-shrink:0;">
               ${esVideo ? 'Unirse' : 'Mapa'} ›
             </a>
@@ -3360,12 +3389,13 @@
           <span>${inst.completado ? 'Marcar como pendiente' : (inst.calendarioId === 'finanzas' ? 'Marcar pago realizado' : 'Marcar como completado')}</span>
         </button>
 
+        <div class="${bloqueado ? '' : 'btn-row-2'}">
         ${!bloqueado ? `<button type="button" class="btn-block" data-action="duplicate-event" data-event-id="${esc(inst.eventoId)}" data-occ="${inst.fechaOcurrencia}">${ICONOS.copy}<span>Duplicar</span></button>` : ''}
-
         <button type="button" class="btn-block danger" data-action="delete-event" data-event-id="${esc(inst.eventoId)}" data-occ="${inst.fechaOcurrencia}">
           ${ICONOS.trash}
           <span>Eliminar</span>
         </button>
+        </div>
       ` : ''}
     `;
   }
@@ -3440,6 +3470,12 @@
       </section>`;
   }
 
+  function textoFechaNota(iso) {
+    const d = new Date(iso);
+    if (isNaN(d)) return '';
+    return `${d.getDate()} ${D.MESES_CORTOS[d.getMonth()].toLowerCase()}, ${D.textoHora(d.getHours() * 60 + d.getMinutes())}`;
+  }
+
   function htmlBloqueComentarios(inst) {
     const lista = Store.leerComentarios(inst.origen);
     const yo = perfilYo();
@@ -3451,7 +3487,7 @@
             ${lista.map(c => `
               <div class="note-bubble ${c.autor === yo ? 'mine' : ''}" style="--cal:${PERSONAS.indexOf(c.autor) >= 0 ? colorPersona(c.autor) : '#8E8E93'}">
                 <span>${esc(c.texto)}</span>
-                <small>${esc(c.autor)}${c.en ? ' · ' + esc(new Date(c.en).toLocaleString('es-MX', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })) : ''}</small>
+                <small>${esc(c.autor)}${c.en ? ' · ' + esc(textoFechaNota(c.en)) : ''}</small>
               </div>`).join('')}
           </div>` : ''}
         <div class="note-compose">
@@ -3562,7 +3598,7 @@
           <div class="field-stack cal-edit-box">
             <label for="edit-cal-name">Editar calendario</label>
             <input type="text" id="edit-cal-name" class="field-input" value="${esc(edit.nombre)}" maxlength="40">
-            ${COLORES_IDENTIDAD[c.id] ? '<p class="cal-group-caption">Su color es fijo: identifica a esta persona o lo compartido en todas las vistas.</p>' : `<div class="color-swatches">
+            ${COLORES_IDENTIDAD[c.id] ? '<p class="priv-sub">Su color es fijo: identifica a esta persona o lo compartido en todas las vistas.</p>' : `<div class="color-swatches">
               ${PALETA_CALENDARIOS.map(col => `
                 <button type="button" class="color-swatch ${edit.color === col ? 'active' : ''}" style="background:${colorEditorial('', col)}" data-action="pick-edit-cal-color" data-color="${col}" aria-label="Color ${col}"></button>
               `).join('')}
@@ -3587,10 +3623,9 @@
             <span class="cal-filter-dot" style="background:${color}"></span>
             <div>
               <p class="cal-filter-name">${esc(c.nombre)}</p>
-              ${sub ? `<p class="cal-filter-sub ${Store.esPrivadoMio(c.id) ? 'is-private' : ''}">${(Store.esPrivadoMio(c.id) ? ICONOS.lock : ICONOS.users).replace('<svg ', '<svg width="13" height="13" ')}<span>${esc(sub)}</span></p>` : ''}
+              ${sub ? `<p class="cal-filter-sub ${Store.esPrivadoMio(c.id) ? 'is-private' : ''}">${(Store.esPrivadoMio(c.id) ? ICONOS.lock : ICONOS.users).replace('<svg ', '<svg width="13" height="13" ')}<span>${esc(sub)}</span>${conteo.get(c.id) ? `<span class="cal-count tabular">${conteo.get(c.id)} en ${mesCorto}</span>` : ''}</p>` : ''}
             </div>
           </div>
-          <span class="cal-count tabular">${conteo.get(c.id) ? `${conteo.get(c.id)} en ${mesCorto}` : ''}</span>
           <span class="check-circle ${activo ? 'checked' : ''}">
             ${activo ? ICONOS.check : ''}
           </span>
@@ -3649,7 +3684,7 @@
       ${htmlFilaWidget()}
       ${bannerBloqueo}
       ${bannerAjenos}
-      <p class="priv-sub" style="margin:4px 2px 0">Todos los calendarios los ven los dos. Solo los que hagas privados los ves tú nada más: toca el lápiz de uno → «Hacer privado».</p>
+      <p class="priv-sub" style="margin:4px 0 0">Todos los calendarios los ven los dos. Solo los que hagas privados los ves tú nada más: toca el lápiz de uno → «Hacer privado».</p>
       ${grupos.map(g => `
         <section>
           <p class="section-caption cal-group-caption">${g.icono}<span>${esc(g.titulo)}</span></p>
@@ -3658,7 +3693,7 @@
 
       ${cals.some(c => c.id === 'finanzas') ? `<button type="button" class="btn-block" data-action="open-finanzas">${ICONOS.card}<span>Abrir Finanzas</span></button>` : ''}
 
-      <div style="display:flex;align-items:center;justify-content:space-between;padding:0 4px;">
+      <div style="display:flex;align-items:center;justify-content:space-between;">
         <span class="tabular" style="font-size:13px;color:var(--muted)">
           ${visibles.size} de ${cals.length} calendarios visibles
         </span>
@@ -4070,7 +4105,7 @@
     const tarjeta = (e, conAcciones) => {
       const autor = e.creado_por || (e.propuesta_para === yo ? pareja : yo);
       const inst = expandirVista(null, e.inicio_fecha, e.inicio_fecha).find(x => x.eventoId === e.id);
-      const estado = e.propuesta === 'aceptada' ? 'Aceptada' : e.propuesta === 'rechazada' ? 'Rechazada' : (e.propuesta_para === yo ? '' : `Esperando a ${e.propuesta_para}`);
+      const estado = e.propuesta === 'aceptada' ? 'Aceptada' : e.propuesta === 'rechazada' ? 'Rechazada' : '';
       return `
         <article class="proposal-card" style="--cal:${obtenerCalendario(e.calendario_id).color}">
           <p class="proposal-from">${htmlAvatar(PERSONAS.indexOf(autor) >= 0 ? autor : pareja, 26)}<span><b>${esc(autor)}</b> ${e.propuesta_para === yo ? 'te propone' : `le propuso a ${esc(e.propuesta_para)}`}</span>
@@ -4348,7 +4383,7 @@
         <h3>${D.MESES[mes]} ${anio}</h3>
         <button type="button" class="nav-step-btn" data-action="step-fin-month" data-delta="1" aria-label="Mes siguiente">${ICONOS.chevRight}</button>
       </div>
-      <div class="fin-summary" style="--cal:${color}">
+      ${items.length ? `<div class="fin-summary" style="--cal:${color}">
         ${tot.total ? `
           <div class="fin-summary-top"><b class="tabular">${textoMonto(tot.total)}</b><span>Total del mes</span></div>
           <div class="fin-bar" role="img" aria-label="${tot.pct} % pagado"><i style="width:${tot.pct}%"></i></div>
@@ -4362,7 +4397,7 @@
           <div class="fin-bar"><i style="width:${tot.pct}%"></i></div>
           ${items.length ? '<p>Ponles monto para ver el total del mes.</p>' : ''}`}
         ${siguiente ? `<p>Siguiente: <b>${esc(siguiente.titulo)}</b> · ${esc(fechaCorta(siguiente.fecha))} (${esc(textoRelativoDias(siguiente.fecha))})</p>` : '<p>Todo al día este mes.</p>'}
-      </div>
+      </div>` : ''}
       ${grupos.length ? grupos.map(([titulo, lista]) => `
         <section>
           <p class="section-caption">${esc(titulo)}</p>
@@ -4422,10 +4457,10 @@
         <p class="section-caption">Este teléfono es de</p>
         <div class="form-segmented" role="radiogroup" aria-label="Perfil activo">
           <button type="button" class="form-seg-btn ${perfilActual === 'Arturo' ? 'active' : ''}" data-action="set-profile" data-profile="Arturo">
-            <span class="cal-dot-inline" style="background:#38BDF8;display:inline-block;margin-right:6px"></span>Arturo
+            <span class="cal-dot-inline" style="background:${colorPersona('Arturo')};display:inline-block;margin-right:6px"></span>Arturo
           </button>
           <button type="button" class="form-seg-btn ${perfilActual === 'Mariana' ? 'active' : ''}" data-action="set-profile" data-profile="Mariana">
-            <span class="cal-dot-inline" style="background:#A78BFA;display:inline-block;margin-right:6px"></span>Mariana
+            <span class="cal-dot-inline" style="background:${colorPersona('Mariana')};display:inline-block;margin-right:6px"></span>Mariana
           </button>
         </div>
       </section>
@@ -4566,6 +4601,7 @@
       if (el) {
         el.style.top = `${(D.ahoraMinutos() / 60) * ALTO_HORA}px`;
         el.firstElementChild.textContent = textoAhora(D.ahoraMinutos());
+        despejarHoraActual();
       }
       revisarAvisosLocales();
     }

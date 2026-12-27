@@ -3379,3 +3379,130 @@ html, body { font-family: var(--sans); font-size: 15px; letter-spacing: 0; backg
 }
 @keyframes latido { 50% { opacity: 0.35; transform: scale(0.65); } }
 @media (prefers-reduced-motion: reduce) { .now-line::after { animation: none; } }
+
+/* ==========================================================================
+   Afinado (v31): un solo margen, sin cajas dentro de cajas y lo pasado en calma
+   ========================================================================== */
+
+/* ---------- Un solo margen izquierdo en todas las ventanas ----------
+   Las líneas divisorias, los textos y los títulos de sección empiezan en el mismo punto. */
+.section-caption { margin-left: 0; }
+.card-row, .field-stack, .cal-filter-row, .cal-fold-row, .opcion-aviso, .res-fila, .cambio,
+.guest-chips-row, .rep-dias, .rep-resumen, .avail-card, .otros-nota, .otro-agregar { padding-inline: 0; }
+.title-input, .notes-textarea { padding-inline: 0; }
+.leido { padding-left: 0; }
+.res-cab { margin-right: 0; }
+.res-vacio { margin-inline: 0; }
+.sheet-body .empty-day-box { padding-inline: 0; }
+/* El círculo se ve de 24 px dentro de un botón de 44: así su orilla llega al margen */
+.sheet-body .check-circle { margin-right: -10px; }
+.fin-month-nav { margin-inline: -12px; }
+
+/* El título de la ventana, a la misma altura que «Cerrar» y «Guardar» */
+.sheet-header-title { line-height: 24px; padding-top: 4px; }
+
+/* ---------- Campos de texto: la línea del renglón basta ---------- */
+.inline-input { background: none; border: 0; border-radius: 0; padding: 0; }
+.inline-input:focus, .inline-input:focus-visible,
+.title-input:focus-visible, .notes-textarea:focus-visible { outline: none; }
+.card-row:has(.inline-input:focus),
+.card-group:has(> .title-input:focus),
+.card-group:has(> .notes-textarea:focus) { box-shadow: inset 0 -2px 0 var(--ink); }
+.search-box-wrap, .note-compose { border-radius: 6px; background: var(--paper); border: 1px solid var(--stone-2); }
+.search-box-wrap:focus-within, .note-compose:focus-within { border-color: var(--ink); box-shadow: none; }
+.search-box-wrap input { min-height: 46px; }
+.note-compose { padding: 0 0 0 12px; }
+.note-send { border-radius: 0 5px 5px 0; }
+input[type="search"]::-webkit-search-cancel-button {
+  -webkit-appearance: none;
+  width: 20px;
+  height: 20px;
+  background: var(--graphite);
+  -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round'%3E%3Cpath d='M6 6l12 12M18 6L6 18'/%3E%3C/svg%3E") center / contain no-repeat;
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round'%3E%3Cpath d='M6 6l12 12M18 6L6 18'/%3E%3C/svg%3E") center / contain no-repeat;
+}
+
+/* El punto de color queda junto al nombre elegido, no a media fila (donde el navegador ya lo permite) */
+.row-select-wrap select { field-sizing: content; }
+
+/* ---------- Bloques grises que quedaban: ahora planos ---------- */
+.form-segmented { border: 0; border-bottom: 1px solid var(--stone); }
+.form-more-summary { padding-inline: 0; background: none; border: 0; border-block: 1px solid var(--stone); border-radius: 0; }
+.sug { border-radius: 6px; background: var(--paper); border: 1px solid var(--stone-2); }
+.opciones { background: none; border: 0; border-block: 1px solid var(--stone); border-radius: 0; }
+.opcion { padding-inline: 0; }
+.opcion[aria-checked="true"] { background: none; }
+.segmented + .proposal-card { border-top: 0; }
+
+/* Cada hora debajo de su lugar en la barra */
+.avail-scale { position: relative; display: block; height: 17px; margin-left: 28px; padding: 0; }
+.avail-scale span { position: absolute; transform: translateX(-50%); white-space: nowrap; }
+.avail-scale span:first-child { transform: none; }
+.avail-scale span:last-child { transform: translateX(-100%); }
+
+/* ---------- Ajustes: cada calendario en dos renglones ---------- */
+.cal-filter-row { padding-block: 5px; min-height: 58px; }
+.cal-filter-left { flex: 1; }
+.cal-filter-left > div { min-width: 0; }
+.cal-filter-name { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.cal-filter-sub > svg { flex-shrink: 0; }
+.cal-filter-left .cal-filter-sub > span:not(.cal-count) { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.cal-count { margin-left: 0; padding-left: 0; flex-shrink: 0; font-size: 12.5px; }
+.cal-count::before { content: '· '; }
+.cal-filter-row .check-circle { margin-right: -4px; }
+.cal-edit-btn { margin-right: -12px; }
+.cal-edit-spacer { width: 44px; }
+
+/* ---------- Buscar: título y fecha juntos ---------- */
+#search-results-container .agenda-row-card { padding-inline: 0; }
+p.agenda-row-title, p.agenda-row-sub { margin: 0; }
+div.agenda-row-main { display: flex; flex-direction: column; justify-content: center; cursor: pointer; }
+
+/* ---------- Notas entre los dos ---------- */
+.note-bubble small { color: var(--graphite); }
+.note-bubble.mine { border-left: 0; border-right: 2px solid var(--cal); border-radius: 0; padding: 2px 10px 2px 0; text-align: right; }
+
+/* ---------- Año: números con aire ---------- */
+.year-grid { gap: 6px 10px; padding-inline: 10px; }
+.mini-month { padding-inline: 0; }
+.mini-day { letter-spacing: -0.045em; }
+
+/* ---------- Mes ---------- */
+/* Lo que ya pasó pierde el relleno: la vista cae en hoy y en lo que sigue */
+.m-ev.past { background-color: transparent; color: var(--graphite); }
+.m-ev.past:not(.is-proposal):not(.barra) { box-shadow: inset 2px 0 0 color-mix(in srgb, var(--cal) 45%, var(--paper)); }
+.m-ev.barra.past { box-shadow: inset 0 -2px 0 color-mix(in srgb, var(--cal) 45%, var(--paper)); }
+.week-ev.past .week-ev-title { color: var(--graphite); }
+.week-ev.past .avatar { opacity: 0.6; }
+
+/* Un título que no cabe se desvanece en la orilla en lugar de cortarse a media letra */
+.m-ev { --fondo: color-mix(in srgb, var(--cal) 11%, var(--paper)); }
+.m-ev.barra { --fondo: color-mix(in srgb, var(--cal) 18%, var(--paper)); }
+.m-ev.past, .m-ev.is-proposal { --fondo: var(--paper); }
+.m-ev { padding-right: 0; }
+.m-ev b { display: block; position: relative; overflow: hidden; }
+.m-ev b::after {
+  content: '';
+  position: absolute;
+  inset: 0 0 0 auto;
+  width: 9px;
+  background: linear-gradient(to right, transparent, var(--fondo));
+}
+.m-ev.is-proposal b { margin-right: 2px; }
+/* El desvanecido no toca el contorno de una propuesta ni la línea de un viaje */
+.m-ev.is-proposal b::after { inset-block: 1px; }
+.m-ev.barra b::after { bottom: 2px; }
+.m-ev.past small { opacity: 1; }
+
+/* El tramado significa «Libres los dos»; un día sin eventos va liso y el texto siempre se lee */
+.free-pill { padding: 6px 6px 6px 8px; }
+.free-pill > span { padding: 2px 6px; border-radius: 2px; background: var(--paper); font-weight: 500; }
+.free-pill.sin-plan { padding: 0; background: none; border: 0; color: var(--graphite); }
+.free-pill.sin-plan > span { padding: 0 4px; font-weight: 400; }
+
+/* ---------- Semana, Lista, Día ---------- */
+.semana-resumen { width: calc(100% - 40px); margin-inline: 20px; }
+.month-list-stream { padding-inline: 20px; }
+.month-list-stream .agenda-row-card, .month-list-stream .empty-day-box { padding-inline: 0; }
+.hour-label.tapada { visibility: hidden; }
+.varios-allday .allday-pill span { text-align: left; }
