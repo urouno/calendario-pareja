@@ -403,6 +403,7 @@
       avisosCal: {},             // Aviso de los eventos nuevos en cada calendario (solo este teléfono)
       ocultos: [],               // IDs de calendarios ocultos localmente con la palomita
       foco: 'todos',             // filtro rápido por persona
+      tema: 'claro',             // 'claro' | 'oscuro' | 'auto' (la apariencia del iPhone)
       hora24: false,             // horas como 17:00 en lugar de 5 pm
       sabeArrastrar: false,      // ya se explicó cómo mover un evento con el dedo
       calsPlegados: true,        // calendarios sin eventos del mes, plegados

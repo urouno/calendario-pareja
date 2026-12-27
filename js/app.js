@@ -55,9 +55,32 @@
     '#60A5FA': '#4F72B0', '#A3E635': '#6F8F35', '#8E8E93': '#8A8C85', '#FF3B30': '#A8382B'
   };
 
+  /* Los mismos tonos para la apariencia oscura: más claros, para que se lean sobre fondo oscuro */
+  const IDENTIDAD_OSCURA = { arturo: '#93A7F2', mariana: '#E5937A', novios: '#CDA2D9', finanzas: '#82BFA4' };
+  const SUAVIZADOS_OSCUROS = {
+    '#FF6B8B': '#E890A4', '#38BDF8': '#82BEE0', '#A78BFA': '#B5A5E6', '#34D399': '#8CCB9F',
+    '#FBBF24': '#D9BD66', '#2DD4BF': '#7FC7C2', '#FB923C': '#E0A871', '#F472B6': '#DE93B8',
+    '#60A5FA': '#8FB6E8', '#A3E635': '#AEC976', '#8E8E93': '#A5A79F', '#FF3B30': '#EE9485'
+  };
+
+  /** Un color propio que no está en la paleta se aclara hasta que se distinga sobre fondo oscuro. */
+  function aclarar(hex) {
+    const h = String(hex || '').replace('#', '');
+    const largo = h.length === 3 ? h.replace(/./g, '$&$&') : h.slice(0, 6);
+    let rgb = [0, 2, 4].map(i => parseInt(largo.slice(i, i + 2), 16));
+    if (rgb.some(isNaN)) return hex;
+    const luz = c => c.map(v => (v / 255 <= 0.04045 ? v / 255 / 12.92 : ((v / 255 + 0.055) / 1.055) ** 2.4))
+      .reduce((s, v, i) => s + v * [0.2126, 0.7152, 0.0722][i], 0);
+    for (let i = 0; i < 12 && luz(rgb) < 0.3; i++) rgb = rgb.map(v => Math.round(v + (255 - v) * 0.12));
+    return '#' + rgb.map(v => v.toString(16).padStart(2, '0')).join('');
+  }
+
   function colorEditorial(calId, hex) {
-    if (COLORES_IDENTIDAD[calId]) return COLORES_IDENTIDAD[calId];
-    return COLORES_SUAVIZADOS[String(hex || '').toUpperCase()] || hex;
+    const oscuro = AG.tema.esOscuro();
+    const fijos = oscuro ? IDENTIDAD_OSCURA : COLORES_IDENTIDAD;
+    if (fijos[calId]) return fijos[calId];
+    const suave = (oscuro ? SUAVIZADOS_OSCUROS : COLORES_SUAVIZADOS)[String(hex || '').toUpperCase()];
+    return suave || (oscuro ? aclarar(hex) : hex);
   }
 
   /** Marca: dos líneas que se encuentran y siguen juntas. */
@@ -3547,6 +3570,27 @@
       </button>`;
   }
 
+  /** Claro, Oscuro o Automático. Es de este teléfono: no cambia el de la pareja. */
+  function htmlApariencia() {
+    const actual = AG.tema.valido(Store.P.tema);
+    return `
+      <section>
+        <p class="section-caption" id="tema-titulo">Apariencia</p>
+        <div class="form-segmented tres" role="radiogroup" aria-labelledby="tema-titulo" aria-describedby="tema-nota">
+          ${[['claro', 'Claro'], ['oscuro', 'Oscuro'], ['auto', 'Automático']].map(([v, txt]) => `
+            <button type="button" class="form-seg-btn ${actual === v ? 'active' : ''}" role="radio" aria-checked="${actual === v}" data-action="set-tema" data-val="${v}">${txt}</button>`).join('')}
+        </div>
+        <p class="priv-sub" id="tema-nota" style="margin-top:8px">${actual === 'auto' ? 'Cambia junto con la apariencia de tu iPhone.' : 'Solo en este teléfono.'}</p>
+      </section>`;
+  }
+
+  /** Los colores de los calendarios van escritos en cada pieza: al cambiar de apariencia se redibuja. */
+  function redibujarColores() {
+    datosVersion++;
+    renderTodo(false);
+    if (UI.sheet && UI.sheet.tipo !== 'form') pintarSheet();
+  }
+
   /* --- 3. Ajustes: calendarios y filtros (con palomitas por color) --- */
   function pintarSheetCalendarios(header, body) {
     const cals = Store.calendariosActivos();
@@ -3682,6 +3726,7 @@
       ${bannerRed}
       ${htmlFilaSync()}
       ${htmlFilaWidget()}
+      ${htmlApariencia()}
       ${bannerBloqueo}
       ${bannerAjenos}
       <p class="priv-sub" style="margin:4px 0 0">Todos los calendarios los ven los dos. Solo los que hagas privados los ves tú nada más: toca el lápiz de uno → «Hacer privado».</p>
@@ -4435,7 +4480,7 @@
     const avisoSafariPWA = esIOS() && !esStandalonePWA() ? `
       <div class="card-group" style="border-color:rgba(255,59,48,0.35)">
         <div class="field-stack">
-          <label style="color:#8E2F1D">Instálala como App en tu iPhone</label>
+          <label style="color:var(--alerta)">Instálala como App en tu iPhone</label>
           <p style="margin:0;font-size:13px;color:var(--text-soft);line-height:1.45">
             En Safari toca <b>Compartir</b> → <b>Agregar a pantalla de inicio</b>. Si ya vinculaste aquí, toca <b>Copiar código</b> abajo para pegarlo en un toque al abrir el ícono negro.
           </p>
@@ -4450,7 +4495,7 @@
         ${Store.S.perfilDuplicado ? `
           <div class="card-group" style="border-color:rgba(255,59,48,0.45);margin-bottom:10px">
             <div class="field-stack">
-              <label style="color:#8E2F1D">Los dos teléfonos están como ${esc(perfilActual)}</label>
+              <label style="color:var(--alerta)">Los dos teléfonos están como ${esc(perfilActual)}</label>
               <p style="margin:0;font-size:13px;color:var(--text-soft);line-height:1.45">Así el historial confunde quién hizo qué y los privados se cruzan. Si este teléfono no es de ${esc(perfilActual)}, toca ${esc(perfilPareja)} abajo.</p>
             </div>
           </div>` : ''}
@@ -4865,6 +4910,16 @@
       case 'menu-gente': {
         const cual = accion.slice(5);
         if (menuPrevio !== cual) abrirMenu(cual);
+        break;
+      }
+
+      case 'set-tema': {
+        Store.P.tema = AG.tema.valido(el.dataset.val);
+        Store.guardarPrefs();
+        AG.tema.aplicar(Store.P.tema);
+        redibujarColores();
+        const elegida = document.querySelector(`[data-action="set-tema"][data-val="${Store.P.tema}"]`);
+        if (elegida) elegida.focus({ preventScroll: true });
         break;
       }
 
@@ -6041,6 +6096,7 @@
 
   function iniciar() {
     D.usarFormato24(Store.P.hora24);
+    AG.tema.alCambiarSistema(redibujarColores);
     registrarEventosDOM();
     try { global.history.scrollRestoration = 'manual'; } catch (_) {}
     global.addEventListener('resize', medirTopbar);
