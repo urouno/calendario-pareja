@@ -26,19 +26,19 @@
 </head>
 <body>
   <div class="app-shell" id="app-shell">
-    <!-- Barra superior flotante con efecto cristal -->
+    <!-- Barra superior: título del periodo, flechas, accesos y selector de nivel -->
     <header class="topbar" id="topbar">
       <div class="topbar-row" id="topbar-row"></div>
       <div class="segmented-wrap" id="level-bar">
-        <div class="segmented level-seg" role="tablist" aria-label="Nivel de vista">
+        <div class="segmented level-seg seg-slide" role="tablist" aria-label="Nivel de vista">
           <button type="button" class="seg-btn" role="tab" data-action="set-level" data-level="anio">Año</button>
-          <button type="button" class="seg-btn" role="tab" data-action="set-level" data-level="mes">Mes</button>
+          <button type="button" class="seg-btn" role="tab" data-action="set-level" data-level="mes" id="tab-mes" aria-controls="month-modes-bar"><span>Mes</span><svg class="tab-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></button>
           <button type="button" class="seg-btn" role="tab" data-action="set-level" data-level="semana">Semana</button>
           <button type="button" class="seg-btn" role="tab" data-action="set-level" data-level="dia">Día</button>
         </div>
       </div>
       <div class="segmented-wrap month-modes" id="month-modes-bar" hidden>
-        <div class="segmented" role="tablist" aria-label="Modo de vista del mes">
+        <div class="segmented seg-slide" role="tablist" aria-label="Modo de vista del mes">
           <button type="button" class="seg-btn" role="tab" id="mode-btn-compacta" data-action="set-month-mode" data-mode="compacta">Compacta</button>
           <button type="button" class="seg-btn" role="tab" id="mode-btn-apilada" data-action="set-month-mode" data-mode="apilada">Apilada</button>
           <button type="button" class="seg-btn active" role="tab" id="mode-btn-detallada" data-action="set-month-mode" data-mode="detallada">Detallada</button>
@@ -48,40 +48,40 @@
     </header>
 
     <!-- Escenario principal de niveles: Año -> Mes -> Día -->
-    <main class="view-stage" id="view-stage" aria-live="polite"></main>
+    <main class="view-stage" id="view-stage"></main>
 
-    <!-- Controles inferiores flotantes con efecto de cristal -->
-    <div class="floating-dock" aria-label="Acciones rápidas">
-      <div class="floating-dock-inner">
-        <button type="button" class="glass-fab fab-today" id="btn-floating-today" data-action="go-today">
-          Hoy
-        </button>
+    <!-- Barra inferior en el teléfono. En pantallas anchas, app.js pasa #dock-inner a la barra superior -->
+    <div class="floating-dock" id="floating-dock" role="group" aria-label="Acciones rápidas">
+      <div class="floating-dock-inner" id="dock-inner">
+        <button type="button" class="dock-btn fab-today" id="btn-floating-today" data-action="go-today" title="Ir a hoy (H)">Hoy</button>
         <div class="dock-center" id="dock-center"></div>
-        <div class="dock-right">
-          <button type="button" class="glass-fab fab-inbox" id="btn-floating-inbox" data-action="open-inbox" aria-label="Bandeja de propuestas">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 13l3-8h12l3 8v6H3z"/><path d="M3 13h5l1 3h6l1-3h5"/></svg>
-            <span class="inbox-badge tabular" id="inbox-badge" hidden></span>
-          </button>
-        <button type="button" class="glass-fab fab-add" id="btn-floating-add" data-action="open-create" aria-label="Crear evento o recordatorio">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round">
-            <path d="M12 5v14M5 12h14"/>
-          </svg>
+        <button type="button" class="dock-btn fab-inbox" id="btn-floating-inbox" data-action="open-inbox" aria-label="Bandeja de propuestas" title="Propuestas entre los dos">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 13l3-8h12l3 8v6H3z"/><path d="M3 13h5l1 3h6l1-3h5"/></svg>
+          <span class="inbox-badge tabular" id="inbox-badge" hidden></span>
         </button>
-        </div>
+        <button type="button" class="dock-btn fab-add" id="btn-floating-add" data-action="open-create" aria-label="Nuevo evento o recordatorio" title="Nuevo evento (N)">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
+          <span class="solo-ancho">Nuevo</span>
+        </button>
       </div>
     </div>
   </div>
 
   <!-- Hoja modal deslizable (Crear/Editar, Detalle, Calendarios, Buscador, Sincronización QR) -->
   <div class="sheet-backdrop" id="sheet-backdrop" data-action="close-sheet"></div>
-  <aside class="sheet-panel" id="sheet-panel" role="dialog" aria-modal="true" aria-labelledby="sheet-title">
-    <div class="sheet-grabber" aria-hidden="true"></div>
-    <div class="sheet-header" id="sheet-header"></div>
+  <aside class="sheet-panel" id="sheet-panel" role="dialog" aria-modal="true" aria-labelledby="sheet-title" tabindex="-1">
+    <div class="sheet-top" id="sheet-top">
+      <div class="sheet-grabber" aria-hidden="true"></div>
+      <div class="sheet-header" id="sheet-header"></div>
+    </div>
     <div class="sheet-body" id="sheet-body"></div>
   </aside>
 
   <!-- Mensajes breves -->
-  <div class="toast" id="app-toast" role="status" aria-live="polite"></div>
+  <div class="toast" id="app-toast">
+    <span id="app-toast-txt" role="status" aria-live="polite"></span>
+    <button type="button" id="app-toast-btn" hidden></button>
+  </div>
 
   <script src="js/holidays-mx.js"></script>
   <script src="js/recurrence.js"></script>

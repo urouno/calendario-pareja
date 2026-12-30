@@ -775,6 +775,30 @@
     return true;
   }
 
+  /**
+   * Deshace un eliminarEvento reciente: quita solo la marca de borrado (o la fecha omitida),
+   * sin pisar lo que haya cambiado la otra persona mientras tanto.
+   */
+  function restaurarEvento(eventoId, modoSerie, fechaInstanciaYmd) {
+    const ev = S.eventos.find(e => e.id === eventoId);
+    if (!ev) return false;
+    let delta;
+    if (modoSerie === 'solo_este' && fechaInstanciaYmd && ev.repeticion && ev.repeticion !== 'nunca') {
+      const exc = AG.dates.aConjuntoFechas(ev.excepciones_fechas);
+      exc.delete(fechaInstanciaYmd);
+      ev.excepciones_fechas = Array.from(exc).sort().join(',');
+      delta = { campo: 'excepciones_fechas', fecha: fechaInstanciaYmd, marcar: false };
+    } else {
+      ev.borrado = false;
+      delta = { campo: 'borrado', marcar: false };
+    }
+    ev.actualizado_por = P.perfil || 'Pareja';
+    ev.actualizado_en = ahoraIso();
+    encolarOperacion('Eventos', serializarEventoFila(ev), 'restaurar', delta);
+    notificar('datos');
+    return true;
+  }
+
   /** Responde una propuesta de la pareja: 'aceptada' o 'rechazada'. */
   function responderPropuesta(eventoId, estado) {
     const ev = S.eventos.find(e => e.id === eventoId);
@@ -1117,6 +1141,7 @@
     guardarEvento,
     alternarCompletadoInstancia,
     eliminarEvento,
+    restaurarEvento,
     responderPropuesta,
     fijarLlegada,
     agregarComentario,

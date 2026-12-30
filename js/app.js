@@ -13,7 +13,7 @@
     chevLeft: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 18l-6-6 6-6"/></svg>',
     chevRight: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18l6-6-6-6"/></svg>',
     search: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>',
-    calendars: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="17" rx="3"/><path d="M16 2v4M8 2v4M3 10h18"/></svg>',
+    calendars: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6.5l1.8 1.8L8 5M3 16.5l1.8 1.8L8 15M12 7h9M12 17h9"/></svg>',
     sliders: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 6h16M4 12h16M4 18h16"/><circle cx="9" cy="6" r="2" fill="#000"/><circle cx="15" cy="12" r="2" fill="#000"/><circle cx="10" cy="18" r="2" fill="#000"/></svg>',
     check: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M5 13l4 4L19 7"/></svg>',
     pin: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 21s-7-5.6-7-11a7 7 0 1 1 14 0c0 5.4-7 11-7 11z"/><circle cx="12" cy="10" r="2.5"/></svg>',
@@ -61,7 +61,8 @@
     calEdit: null,                     // { id, nombre, color } calendario en edición
     codigoPegado: '',
     bandejaTab: 'nuevas',              // 'nuevas' | 'enviadas' | 'respondidas'
-    comentarioBorrador: ''
+    comentarioBorrador: '',
+    abiertos: {}                       // secciones plegables que la persona abrió o cerró
   };
 
   let timerReloj = null;
@@ -130,13 +131,74 @@
     return `https://maps.apple.com/?q=${encodeURIComponent(u)}`;
   }
 
-  function mostrarToast(msg) {
+  /** Aviso breve. Con `accion` ({ texto, fn }) muestra un botón (p. ej. «Deshacer») y dura más. */
+  function mostrarToast(msg, accion) {
     const el = document.getElementById('app-toast');
-    if (!el) return;
-    el.textContent = msg;
+    const txt = document.getElementById('app-toast-txt');
+    const btn = document.getElementById('app-toast-btn');
+    if (!el || !txt || !btn) return;
+    txt.textContent = msg;
+    btn.hidden = !accion;
+    btn.textContent = accion ? accion.texto : '';
+    btn.onclick = accion ? () => {
+      btn.onclick = null; // tocar dos veces no repite la acción
+      el.classList.remove('show');
+      accion.fn();
+    } : null;
+    el.classList.toggle('con-accion', !!accion);
     el.classList.add('show');
     clearTimeout(toastTimer);
-    toastTimer = setTimeout(() => el.classList.remove('show'), 2400);
+    toastTimer = setTimeout(() => el.classList.remove('show'), accion ? 6000 : Math.max(2400, msg.length * 60));
+  }
+
+  const mqAncho = global.matchMedia('(min-width: 1024px)');
+  const mqReducido = global.matchMedia('(prefers-reduced-motion: reduce)');
+  const CURVA = 'cubic-bezier(0.22, 1, 0.36, 1)';
+
+  /** Pantalla de computadora: barra única arriba y panel del día a un lado. */
+  function esAncho() {
+    return mqAncho.matches;
+  }
+
+  function animar(el, cuadros, ms) {
+    if (!el || !el.animate || mqReducido.matches) return null;
+    return el.animate(cuadros, { duration: ms, easing: CURVA });
+  }
+
+  /** Lo que se mueve al cambiar de periodo. Filtros, días de la semana y tira quedan quietos como ancla. */
+  function partesMoviles() {
+    const stage = document.getElementById('view-stage');
+    return stage ? Array.from(stage.querySelectorAll('[data-movil]')) : [];
+  }
+
+  /** 'sig' | 'ant' (de lado) · 'entrar' | 'salir' (acercar o alejar el nivel) */
+  function animarVista(tipo) {
+    const desde = {
+      sig: 'translateX(36px)',
+      ant: 'translateX(-36px)',
+      entrar: 'scale(0.965)',
+      salir: 'scale(1.03)'
+    }[tipo];
+    if (!desde) return;
+    partesMoviles().forEach(el => animar(el, [{ opacity: 0.15, transform: desde }, { opacity: 1, transform: 'none' }], 240));
+  }
+
+  /** Selector que identifica a un botón aunque la vista se vuelva a dibujar. */
+  function selectorEstable(el) {
+    if (!el || !el.closest) return '';
+    if (el.id) return `#${global.CSS.escape(el.id)}`;
+    const b = el.closest('[data-action]');
+    if (!b) return '';
+    return Array.from(b.attributes)
+      .filter(a => a.name.indexOf('data-') === 0)
+      .map(a => `[${a.name}="${global.CSS.escape(a.value)}"]`)
+      .join('');
+  }
+
+  function enfocar(selector, dentro) {
+    const el = selector && (dentro || document).querySelector(selector);
+    if (el) el.focus({ preventScroll: true });
+    return !!el;
   }
 
   function esIOS() {
@@ -312,38 +374,63 @@
   /** Fila de filtros rápidos por persona (Año, Mes y Semana). */
   function htmlFiltroPersonas() {
     const foco = Store.P.foco || 'todos';
-    const modo = Store.P.modoMes || 'detallada';
     const chip = (id, etiqueta, color) => `
       <button type="button" class="foco-chip ${foco === id ? 'active' : ''}" data-action="set-foco" data-foco="${id}" aria-pressed="${foco === id}">
-        ${color ? `<i style="background:${color}"></i>` : ''}${esc(etiqueta)}
+        ${color ? `<i style="background:${color}"></i>` : ''}<span>${esc(etiqueta)}</span>
       </button>`;
-    const btnModo = UI.nivel === 'mes' ? `
-      <button type="button" class="foco-chip foco-mode-btn ${UI.mostrarModosMes ? 'open' : ''}" data-action="toggle-month-modes" aria-expanded="${Boolean(UI.mostrarModosMes)}" aria-controls="month-modes-bar" aria-label="Cambiar vista del mes: ${NOMBRES_MODO_MES[modo] || 'Detallada'}">
-        <span>${NOMBRES_MODO_MES[modo] || 'Detallada'}</span>
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg>
-      </button>` : '';
+    const conFinanzas = !Store.esPrivadoDeOtro('finanzas');
+    const modo = Store.P.modoMes || 'detallada';
     return `
       <div class="foco-wrap">
         <div class="foco-row" role="group" aria-label="Filtrar por persona">
-          ${btnModo}
           ${chip('todos', 'Todos', '')}
           ${chip('arturo', obtenerCalendario('arturo').nombre, colorPersona('Arturo'))}
           ${chip('mariana', obtenerCalendario('mariana').nombre, colorPersona('Mariana'))}
           ${chip('juntos', 'Juntos', colorJuntos())}
-          ${!Store.esPrivadoDeOtro('finanzas') ? `
-          ${chip('finanzas', 'Finanzas', obtenerCalendario('finanzas').color)}
-          <button type="button" class="foco-chip foco-pagos" data-action="open-finanzas" aria-label="Pagos del mes">${ICONOS.card}<span>Pagos</span></button>` : ''}
+          ${conFinanzas ? chip('finanzas', 'Finanzas', obtenerCalendario('finanzas').color) : ''}
         </div>
-      </div>`;
+        <div class="foco-extra solo-ancho">
+          ${htmlProximoJuntos()}
+          ${UI.nivel === 'mes' ? `
+            <div class="segmented modos-ancho" role="group" aria-label="Modo de vista del mes">
+              ${Object.keys(NOMBRES_MODO_MES).map(m => `<button type="button" class="seg-btn ${m === modo ? 'active' : ''}" aria-pressed="${m === modo}" data-action="set-month-mode" data-mode="${m}">${NOMBRES_MODO_MES[m]}</button>`).join('')}
+            </div>` : ''}
+          ${conFinanzas ? `<button type="button" class="foco-chip foco-pagos" data-action="open-finanzas">${ICONOS.card}<span>Pagos</span></button>` : ''}
+        </div>
+      </div>
+      ${conFinanzas && foco === 'finanzas' ? htmlAccesoPagos() : ''}`;
+  }
+
+  /** Con el filtro Finanzas activo: cuántos pagos faltan este mes y entrada a la lista completa. */
+  function htmlAccesoPagos() {
+    const d = D.parseYmd(UI.nivel === 'anio' ? D.hoyYmd() : UI.fechaSel);
+    const pref = `${d.getFullYear()}-${D.pad2(d.getMonth() + 1)}`;
+    const claves = new Set();
+    expandirVista(null, `${pref}-01`, `${pref}-${D.pad2(D.diasEnMes(d.getFullYear(), d.getMonth()))}`).forEach(it => {
+      if (it.calendarioId === 'finanzas' && !it.completado) claves.add(`${it.eventoId}::${it.fechaOcurrencia}`);
+    });
+    const n = claves.size;
+    return `
+      <button type="button" class="pagos-acceso" style="--cal:${obtenerCalendario('finanzas').color}" data-action="open-finanzas">
+        ${ICONOS.card}
+        <span><b>Pagos de ${D.MESES[d.getMonth()].toLowerCase()}</b><small>${n ? `${n} por pagar` : 'Nada por pagar'}</small></span>
+        ${ICONOS.chevRight}
+      </button>`;
   }
 
   /* =========================================================================
      Renderizado Principal (Barra Superior + Nivel Activo)
      ========================================================================= */
-  function renderTodo(scrollDiaHora) {
-    renderTopbar();
+  /** `scrollDiaHora`: lleva la vista Día a la hora útil. `movimiento`: ver animarVista. */
+  function renderTodo(scrollDiaHora, movimiento) {
     const stage = document.getElementById('view-stage');
+    // Al redibujar se pierde el foco del teclado: se recuerda el botón y se vuelve a enfocar
+    const activo = document.activeElement;
+    const focoPrevio = !UI.sheet && activo && activo.closest && activo.closest('#view-stage, #topbar') ? selectorEstable(activo) : '';
+    renderTopbar();
     if (!stage) return;
+    const cambioNivel = !!stage.dataset.nivel && stage.dataset.nivel !== UI.nivel;
+    stage.dataset.nivel = UI.nivel;
 
     if (UI.nivel === 'anio') {
       stage.innerHTML = htmlVistaAnio();
@@ -353,10 +440,16 @@
       stage.innerHTML = htmlVistaSemana();
     } else {
       stage.innerHTML = htmlVistaDia();
-      if (scrollDiaHora) {
-        requestAnimationFrame(() => centrarScrollDia());
-      }
     }
+
+    if (focoPrevio) enfocar(focoPrevio);
+    medirTopbar();
+    if (cambioNivel) {
+      global.scrollTo(0, 0);
+      if (UI.nivel === 'anio') mostrarMesActualEnAnio();
+    }
+    if (UI.nivel === 'dia' && scrollDiaHora) centrarScrollDia();
+    animarVista(movimiento);
 
     renderDock();
     revisarAvisosLocales();
@@ -373,16 +466,26 @@
     }
     const btnInbox = document.getElementById('btn-floating-inbox');
     if (btnInbox) btnInbox.setAttribute('aria-label', pendientes ? `Bandeja: ${pendientes} ${pendientes === 1 ? 'propuesta' : 'propuestas'}` : 'Bandeja de propuestas');
-    if (!centro) return;
+    if (centro) centro.innerHTML = htmlProximoJuntos();
+  }
+
+  function htmlProximoJuntos() {
     const prox = UI.nivel === 'dia' ? null : proximoJuntos();
-    centro.innerHTML = prox ? `
-      <button type="button" class="glass-fab next-together" style="--cal:${colorJuntos()}" data-action="open-detail" data-event-id="${esc(prox.eventoId)}" data-date="${prox.fecha}">
+    return prox ? `
+      <button type="button" class="next-together" style="--cal:${colorJuntos()}" data-action="open-detail" data-event-id="${esc(prox.eventoId)}" data-date="${prox.fecha}">
         ${ICONOS.heart}
         <span class="next-together-txt">
           <span class="next-together-cap">Próximo juntos · ${esc(textoRelativoDias(prox.fecha))}</span>
           <span class="next-together-title">${esc(prox.titulo)}</span>
         </span>
       </button>` : '';
+  }
+
+  /** En pantallas anchas los botones de abajo pasan a la barra superior. */
+  function ubicarDock() {
+    const dock = document.getElementById('dock-inner');
+    const destino = document.getElementById(esAncho() ? 'topbar' : 'floating-dock');
+    if (dock && destino && dock.parentElement !== destino) destino.appendChild(dock);
   }
 
   /** Alto real de la barra superior: la cabecera fija de la vista Día se pega justo debajo. */
@@ -402,25 +505,26 @@
     const vis = Store.calendariosVisiblesSet();
     const hayOcultos = vis.size < cals.length;
 
-    const inicialPerfil = (Store.P.perfil || 'Arturo').slice(0, 1).toUpperCase();
     const derechaHTML = `
       <div class="topbar-right">
-        <button type="button" class="sync-pill-btn" data-sync="${infoSync.codigo}" data-action="open-sync" aria-label="Pareja y sincronización: ${esc(infoSync.titulo)}" title="${esc(infoSync.titulo)}">
-          <span class="sync-dot"></span>
-          <span>${esc(inicialPerfil)}</span>
-        </button>
-        <button type="button" class="icon-btn" data-action="open-search" aria-label="Buscar eventos">
+        <button type="button" class="icon-btn" data-action="open-search" aria-label="Buscar eventos" title="Buscar">
           ${ICONOS.search}
         </button>
-        <button type="button" class="icon-btn" data-action="open-calendars" aria-label="Calendarios y filtros">
+        <button type="button" class="icon-btn" data-action="open-calendars" aria-label="Elegir qué calendarios se ven${hayOcultos ? ' (hay ocultos)' : ''}" title="Qué calendarios se ven">
           ${ICONOS.calendars}
           ${hayOcultos ? '<span class="filter-badge" aria-hidden="true"></span>' : ''}
+        </button>
+        <button type="button" class="icon-btn perfil-btn" data-sync="${infoSync.codigo}" data-action="open-sync" aria-label="${esc(perfilYo())}. Pareja y sincronización: ${esc(infoSync.titulo)}" title="${esc(infoSync.titulo)}">
+          ${htmlAvatar(perfilYo(), 28)}
+          <span class="sync-dot" aria-hidden="true"></span>
         </button>
       </div>
     `;
 
+    // Selector de nivel: la pastilla se desliza al nivel activo
     const levelBar = document.getElementById('level-bar');
     if (levelBar) {
+      levelBar.firstElementChild.style.setProperty('--i', ['anio', 'mes', 'semana', 'dia'].indexOf(UI.nivel));
       levelBar.querySelectorAll('[data-level]').forEach(b => {
         const on = b.dataset.level === UI.nivel;
         b.classList.toggle('active', on);
@@ -428,79 +532,69 @@
       });
     }
 
-    if (UI.nivel === 'anio') {
-      UI.mostrarModosMes = false;
-      modesBar.hidden = true;
-      row.innerHTML = `
-        <div class="year-header-nav">
-          <h1 class="year-title-big tabular">${UI.anio}</h1>
-          <button type="button" class="nav-step-btn" data-action="step-year" data-delta="-1" aria-label="Año anterior">${ICONOS.chevLeft}</button>
-          <button type="button" class="nav-step-btn" data-action="step-year" data-delta="1" aria-label="Año siguiente">${ICONOS.chevRight}</button>
-        </div>
-        ${derechaHTML}
-      `;
-    } else if (UI.nivel === 'mes') {
-      modesBar.hidden = !UI.mostrarModosMes;
-      const modo = Store.P.modoMes || 'detallada';
-      ['compacta', 'apilada', 'detallada', 'lista'].forEach(m => {
-        const b = document.getElementById(`mode-btn-${m}`);
-        if (b) {
-          b.classList.toggle('active', m === modo);
-          b.setAttribute('aria-selected', String(m === modo));
-        }
-      });
-
-      row.innerHTML = `
-        <div class="topbar-left">
-          <button type="button" class="back-btn tabular" data-action="zoom-to-year" aria-label="Volver al año ${UI.anio}">
-            ${ICONOS.back}
-            <span>${UI.anio}</span>
-          </button>
-        </div>
-        <div class="topbar-center">
-          <button type="button" class="nav-step-btn" data-action="step-month" data-delta="-1" aria-label="Mes anterior">${ICONOS.chevLeft}</button>
-          <h1 class="topbar-title">${D.MESES[UI.mes]}</h1>
-          <button type="button" class="nav-step-btn" data-action="step-month" data-delta="1" aria-label="Mes siguiente">${ICONOS.chevRight}</button>
-        </div>
-        ${derechaHTML}
-      `;
-    } else if (UI.nivel === 'semana') {
-      UI.mostrarModosMes = false;
-      modesBar.hidden = true;
-      const nombreMes = D.MESES_CORTOS[D.parseYmd(UI.fechaSel).getMonth()];
-      row.innerHTML = `
-        <div class="topbar-left">
-          <button type="button" class="back-btn" data-action="zoom-to-month" aria-label="Volver a ${nombreMes}">
-            ${ICONOS.back}
-            <span>${nombreMes}</span>
-          </button>
-        </div>
-        <div class="topbar-center">
-          <button type="button" class="nav-step-btn" data-action="step-week" data-delta="-1" aria-label="Semana anterior">${ICONOS.chevLeft}</button>
-          <h1 class="topbar-title topbar-title-sm tabular">${esc(textoRangoSemana(D.inicioSemanaLunes(UI.fechaSel)))}</h1>
-          <button type="button" class="nav-step-btn" data-action="step-week" data-delta="1" aria-label="Semana siguiente">${ICONOS.chevRight}</button>
-        </div>
-        ${derechaHTML}
-      `;
-    } else {
-      UI.mostrarModosMes = false;
-      modesBar.hidden = true;
-      const d = D.parseYmd(UI.fechaSel);
-      const nombreMesCorto = D.MESES_CORTOS[d.getMonth()];
-      const nombreMesLargo = D.MESES[d.getMonth()];
-      row.innerHTML = `
-        <div class="topbar-left">
-          <button type="button" class="back-btn" data-action="zoom-to-month" aria-label="Volver a ${nombreMesLargo}">
-            ${ICONOS.back}
-            <span>${nombreMesCorto}</span>
-          </button>
-        </div>
-        <div class="topbar-center">
-          <h1 class="topbar-title tabular">${D.formatearTituloDia(UI.fechaSel)}</h1>
-        </div>
-        ${derechaHTML}
-      `;
+    if (UI.nivel !== 'mes' || esAncho()) UI.mostrarModosMes = false;
+    modesBar.hidden = !UI.mostrarModosMes;
+    const modos = ['compacta', 'apilada', 'detallada', 'lista'];
+    const modo = Store.P.modoMes || 'detallada';
+    modesBar.firstElementChild.style.setProperty('--i', modos.indexOf(modo));
+    modos.forEach(m => {
+      const b = document.getElementById(`mode-btn-${m}`);
+      if (b) {
+        b.classList.toggle('active', m === modo);
+        b.setAttribute('aria-selected', String(m === modo));
+      }
+    });
+    // «Mes ⌄»: tocarlo otra vez abre las cuatro formas de ver el mes
+    const tabMes = document.getElementById('tab-mes');
+    if (tabMes) {
+      tabMes.setAttribute('aria-expanded', String(!!UI.mostrarModosMes));
+      tabMes.setAttribute('aria-label', UI.nivel === 'mes' && !esAncho() ? `Mes. Vista ${NOMBRES_MODO_MES[modo]}; toca para cambiarla` : 'Mes');
     }
+
+    // Título del periodo + flechas. Tocar el título sube un nivel.
+    let titulo = '';
+    let chico = '';
+    let subir = '';
+    let paso = '';
+    let nombrePaso = '';
+    if (UI.nivel === 'anio') {
+      titulo = String(UI.anio);
+      paso = 'step-year';
+      nombrePaso = 'Año';
+    } else if (UI.nivel === 'mes') {
+      titulo = D.MESES[UI.mes];
+      chico = String(UI.anio);
+      subir = 'zoom-to-year';
+      paso = 'step-month';
+      nombrePaso = 'Mes';
+    } else if (UI.nivel === 'semana') {
+      titulo = textoRangoSemana(D.inicioSemanaLunes(UI.fechaSel));
+      subir = 'zoom-to-month';
+      paso = 'step-week';
+      nombrePaso = 'Semana';
+    } else {
+      const d = D.parseYmd(UI.fechaSel);
+      const dow = D.indiceLunes(d);
+      const lejos = Math.abs(D.diferenciaDias(D.hoyYmd(), UI.fechaSel)) > 1;
+      titulo = `<span class="solo-ancho">${D.DIAS_LARGOS[dow]} ${d.getDate()} de ${D.MESES[d.getMonth()].toLowerCase()}</span><span class="solo-movil">${D.DIAS_CORTOS[dow]} ${d.getDate()} ${D.MESES_CORTOS[d.getMonth()].toLowerCase()}</span>`;
+      chico = lejos ? '' : textoRelativoDias(UI.fechaSel);
+      subir = 'zoom-to-month';
+      paso = 'step-day';
+      nombrePaso = 'Día';
+    }
+    const adentro = `<span class="topbar-title-main tabular">${titulo}</span>${chico ? `<small class="tabular ${chico === 'hoy' ? 'es-hoy' : ''}">${esc(chico)}</small>` : ''}`;
+    row.innerHTML = `
+      <div class="topbar-left">
+        <h1 class="topbar-title">${subir
+          ? `<button type="button" class="topbar-title-btn" data-action="${subir}" title="${subir === 'zoom-to-year' ? 'Ver el año' : 'Ver el mes'}">${adentro}</button>`
+          : `<span class="topbar-title-btn">${adentro}</span>`}</h1>
+        <div class="topbar-steps">
+          <button type="button" class="nav-step-btn" data-action="${paso}" data-delta="-1" aria-label="${nombrePaso} anterior" title="${nombrePaso} anterior (←)">${ICONOS.chevLeft}</button>
+          <button type="button" class="nav-step-btn" data-action="${paso}" data-delta="1" aria-label="${nombrePaso} siguiente" title="${nombrePaso} siguiente (→)">${ICONOS.chevRight}</button>
+        </div>
+      </div>
+      ${derechaHTML}
+    `;
   }
 
   /* =========================================================================
@@ -572,7 +666,7 @@
 
     return `
       ${htmlFiltroPersonas()}
-      <section class="year-grid" id="year-grid">${htmlMeses}</section>
+      <section class="year-grid" id="year-grid" data-movil>${htmlMeses}</section>
       <div class="heat-legend" aria-hidden="true">
         <span>Menos</span><i class="heat-1"></i><i class="heat-2"></i><i class="heat-3"></i><span>Más eventos</span>
         <span class="heat-legend-sep"></span><i class="heat-juntos" style="background:${colorJuntos()}"></i><span>Juntos</span>
@@ -580,6 +674,15 @@
     `;
   }
 
+
+  /** Al entrar al año, si el mes actual queda fuera de la pantalla lo acerca. */
+  function mostrarMesActualEnAnio() {
+    const el = document.querySelector('.mini-month.is-current-month');
+    if (!el) return;
+    const r = el.getBoundingClientRect();
+    const abajo = global.innerHeight - (esAncho() ? 16 : 96);
+    if (r.bottom > abajo) global.scrollTo(0, Math.ceil(r.bottom - abajo));
+  }
 
   /* =========================================================================
      Nivel 2b: Vista Semana en carriles (una fila por día, un carril por persona)
@@ -633,7 +736,7 @@
         const items = lista.filter(it => duenoInstancia(it) === c.clave);
         if (!items.length) return '';
         return `
-          <div class="lane">
+          <div class="lane lane-${c.clave}">
             ${c.avatar}
             <div class="lane-items">
               ${items.map(it => `
@@ -647,7 +750,7 @@
       const libre = !lista.some(cuentaComoPlan);
       const destacarLibre = esHoy || i >= 5;
       filas += `
-        <section class="week-row ${esHoy ? 'today' : ''}">
+        <section class="week-row ${esHoy ? 'today' : ''} ${pagos.length ? 'con-pagos' : ''}">
           <button type="button" class="week-row-date" data-action="zoom-to-day" data-date="${f}" aria-label="Ver ${esc(D.formatearFechaLarga(f))}">
             <span class="week-row-dow">${D.DIAS_CORTOS[i]}</span>
             <span class="week-row-num tabular">${D.parseYmd(f).getDate()}</span>
@@ -669,6 +772,7 @@
 
     return `
       ${htmlFiltroPersonas()}
+      <div data-movil>
       <div class="week-tiles">
         ${tile(totales.total, 'Eventos', '')}
         ${tile(totales.Arturo, obtenerCalendario('arturo').nombre, colorPersona('Arturo'))}
@@ -676,12 +780,17 @@
         ${tile(totales.ambos, 'Juntos', colorJuntos())}
       </div>
       <div class="week-rows">${filas}</div>
+      </div>
     `;
   }
 
   /* =========================================================================
      Nivel 2: Vista Mes (Compacta, Apilada, Detallada, Lista)
      ========================================================================= */
+  function textoEventos(n) {
+    return n ? `${n} ${n === 1 ? 'evento' : 'eventos'}` : 'sin eventos';
+  }
+
   function construirCeldasMes(anio, mes0a11) {
     const primero = new Date(anio, mes0a11, 1);
     const offset = D.indiceLunes(primero);
@@ -762,18 +871,20 @@
         interior = `<div class="stack-bars">${barras}${extra}</div>`;
       } else {
         // Modo Detallada (por defecto)
-        const maxPills = 2;
-        const pills = evs.slice(0, maxPills).map(ev => `
+        // Primero los planes de cada quien; pagos, festivos y demás después
+        const maxPills = esAncho() ? 3 : 2;
+        const orden = evs.filter(cuentaComoPlan).concat(evs.filter(ev => !cuentaComoPlan(ev)));
+        const pills = orden.slice(0, maxPills).map(ev => `
           <div class="cell-pill ${ev.completado ? 'done' : ''} ${esPropuestaPendiente(ev) ? 'is-proposal' : ''}" style="${varsColorCalendario(ev.calendarioId)}" data-action="open-detail" data-event-id="${esc(ev.eventoId)}" data-date="${c.fecha}">
-            ${esc(ev.titulo)}
+            ${ev.todoElDia ? '' : `<b class="solo-ancho">${esc(ev.inicioHora || D.minutosAHm(ev.iniMinDia))}</b> `}${esc(ev.titulo)}
           </div>
         `).join('');
-        const extra = evs.length > maxPills ? `<span class="cell-more">+${evs.length - maxPills} más</span>` : '';
+        const extra = evs.length > maxPills ? `<span class="cell-more">+${evs.length - maxPills}<span class="solo-ancho"> más</span></span>` : '';
         interior = `<div class="cell-pills">${pills}${extra}</div>`;
       }
 
       htmlCeldas += `
-        <div class="${clases} tabular" role="button" tabindex="0" data-action="tap-month-cell" data-date="${c.fecha}" aria-label="${D.formatearFechaLarga(c.fecha)}, ${evs.length} eventos">
+        <div class="${clases} tabular" role="button" tabindex="0" data-action="tap-month-cell" data-date="${c.fecha}" aria-label="${D.formatearFechaLarga(c.fecha)}, ${textoEventos(evs.length)}" aria-current="${esHoy ? 'date' : 'false'}">
           <span class="m-num">${c.dia}</span>
           ${interior}
         </div>
@@ -797,16 +908,15 @@
     const libreSel = !expandirVista(null, UI.fechaSel, UI.fechaSel).some(cuentaComoPlan);
 
     const resumenHTML = `
-      <section class="day-summary-panel">
+      <section class="day-summary-panel" id="day-summary" data-movil>
         <div class="day-summary-header">
-          <h2 class="day-summary-title">${esc(D.formatearFechaLarga(UI.fechaSel))}</h2>
-          <div class="day-summary-actions">
-            ${esSelHoy ? `<span class="day-summary-badge">Hoy${delDiaSel.length ? ' · ' + delDiaSel.length : ''}</span>` : ''}
-            ${juntosSel ? `<span class="day-summary-badge juntos" style="--cal:${colorJuntos()}">${juntosSel} juntos</span>` : ''}
-            <button type="button" class="open-day-link" data-action="zoom-to-day" data-date="${UI.fechaSel}">
-              Ver día ›
-            </button>
+          <div>
+            <h2 class="day-summary-title">${esc(D.formatearFechaLarga(UI.fechaSel))}</h2>
+            <p class="day-summary-sub">${esSelHoy ? '<b>Hoy</b> · ' : ''}${textoEventos(delDiaSel.length)}${juntosSel ? ` · <span style="color:${colorJuntos()}">${`${juntosSel} de los dos`}</span>` : ''}</p>
           </div>
+          <button type="button" class="open-day-link" data-action="zoom-to-day" data-date="${UI.fechaSel}">
+            <span>Ver día</span>${ICONOS.chevRight}
+          </button>
         </div>
         ${delDiaSel.length
           ? `<div class="agenda-card-list">${delDiaSel.map(ev => htmlTarjetaEventoFila(ev, hoy)).join('')}</div>`
@@ -819,10 +929,14 @@
 
     return `
       ${htmlFiltroPersonas()}
-      ${cabDias}
-      <div class="month-grid mode-${modo}" id="month-grid">${htmlCeldas}</div>
-      ${leyendaHTML}
-      ${resumenHTML}
+      <div class="month-layout">
+        <div class="month-main">
+          ${cabDias}
+          <div class="month-grid mode-${modo}" id="month-grid" data-movil>${htmlCeldas}</div>
+          ${leyendaHTML}
+        </div>
+        ${resumenHTML}
+      </div>
     `;
   }
 
@@ -845,13 +959,13 @@
     if (!fechasOrdenadas.length) {
       return `
         ${htmlFiltroPersonas()}
-        <div class="month-list-stream">
+        <div class="month-list-stream" data-movil>
           <div class="empty-day-box">No hay eventos visibles en ${D.MESES[UI.mes]} ${UI.anio}.</div>
         </div>
       `;
     }
 
-    let html = htmlFiltroPersonas() + '<div class="month-list-stream">';
+    let html = htmlFiltroPersonas() + '<div class="month-list-stream" data-movil>';
     for (let i = 0; i < fechasOrdenadas.length; i++) {
       const fecha = fechasOrdenadas[i];
       const lista = grupos.get(fecha) || [];
@@ -898,7 +1012,7 @@
     const mostrarCheck = !ev.esFestivoAuto && (ev.tipo === 'recordatorio' || ev.calendarioId === 'finanzas' || ev.calendarioId === 'recordatorios');
 
     return `
-      <div class="agenda-row-card tabular ${ev.completado ? 'done' : ''} ${esAhora ? 'is-now' : ''} ${esPropuestaPendiente(ev) ? 'is-proposal' : ''}" style="${varsColorCalendario(ev.calendarioId)}">
+      <div class="agenda-row-card tabular ${ev.completado ? 'done' : ''} ${esAhora ? 'is-now' : ''} ${esPropuestaPendiente(ev) ? 'is-proposal' : ''}" style="${varsColorCalendario(ev.calendarioId)}" data-action="open-detail" data-event-id="${esc(ev.eventoId)}" data-date="${ev.fecha}">
         <span class="agenda-color-bar"></span>
         <div class="agenda-row-main" role="button" tabindex="0" data-action="open-detail" data-event-id="${esc(ev.eventoId)}" data-date="${ev.fecha}">
           <p class="agenda-row-title">${esc(ev.titulo)}</p>
@@ -907,7 +1021,7 @@
         <div class="agenda-row-right">
           ${esAhora ? '<span class="now-pill">Ahora</span>' : `<span class="agenda-time-tag">${esc(textoHorario)}</span>`}
           ${mostrarCheck ? `
-            <button type="button" class="check-circle ${ev.completado ? 'checked' : ''}" data-action="toggle-complete" data-event-id="${esc(ev.eventoId)}" data-date="${ev.fecha}" data-occ="${ev.fechaOcurrencia}" aria-label="Marcar completado">
+            <button type="button" class="check-circle ${ev.completado ? 'checked' : ''}" data-action="toggle-complete" data-event-id="${esc(ev.eventoId)}" data-date="${ev.fecha}" data-occ="${ev.fechaOcurrencia}" aria-label="${ev.completado ? 'Marcar como pendiente' : 'Marcar como completado'}" aria-pressed="${ev.completado}">
               ${ev.completado ? ICONOS.check : ''}
             </button>
           ` : ''}
@@ -934,8 +1048,8 @@
       const esSel = f === UI.fechaSel;
 
       tiraHTML += `
-        <button type="button" class="w-day-btn tabular ${wknd ? 'wknd' : ''} ${esHoy ? 'today' : ''} ${esSel ? 'selected' : ''}" data-action="select-day-in-strip" data-date="${f}" aria-current="${esSel ? 'date' : 'false'}">
-          <span class="w-day-let">${D.DIAS_LETRA[i]}</span>
+        <button type="button" class="w-day-btn tabular ${wknd ? 'wknd' : ''} ${esHoy ? 'today' : ''} ${esSel ? 'selected' : ''}" data-action="select-day-in-strip" data-date="${f}" aria-label="${esc(D.formatearFechaLarga(f))}" aria-current="${esSel ? 'date' : 'false'}">
+          <span class="w-day-let" aria-hidden="true">${D.DIAS_LETRA[i]}</span>
           <span class="w-day-num">${dNum}</span>
         </button>
       `;
@@ -1064,14 +1178,14 @@
       : '';
 
     return `
-      <div class="day-sticky-top">
+      <div class="day-sticky-top" id="day-sticky-top">
         <section class="week-strip-bar" id="week-strip-bar">
           <div class="week-strip-grid">${tiraHTML}</div>
         </section>
         ${todoElDiaHTML}
         ${columnasHTML}
       </div>
-      <div class="timeline-scroll" id="timeline-scroll">
+      <div class="timeline-scroll" id="timeline-scroll" data-movil>
         <div class="timeline-canvas">
           ${horasHTML}
           ${lineaRojaHTML}
@@ -1085,12 +1199,24 @@
     `;
   }
 
+  /** En pantallas chicas, al elegir un día sube lo justo para ver su lista sin perder de vista la celda. */
+  function acercarResumenDia() {
+    const panel = document.getElementById('day-summary');
+    const celda = document.querySelector('.m-cell.selected');
+    if (esAncho() || !panel || !celda) return;
+    const r = panel.getBoundingClientRect();
+    const falta = Math.min(r.bottom, r.top + 150) - (global.innerHeight - document.getElementById('floating-dock').offsetHeight);
+    const margen = celda.getBoundingClientRect().top - document.getElementById('topbar').offsetHeight - 8;
+    const mover = Math.min(falta, margen);
+    if (mover > 0) global.scrollBy({ top: mover, behavior: mqReducido.matches ? 'auto' : 'smooth' });
+  }
+
   function centrarScrollDia() {
     if (UI.nivel !== 'dia') return;
     const hoy = D.hoyYmd();
     let horaObjetivo = 8;
     if (UI.fechaSel === hoy) {
-      horaObjetivo = Math.max(0, Math.floor(D.ahoraMinutos() / 60) - 2);
+      horaObjetivo = Math.max(0, Math.floor(D.ahoraMinutos() / 60) - 1);
     } else {
       const evs = D.expandirEventosEnRango(Store.eventosVisibles(), Store.filtroVisibilidad(), UI.fechaSel, UI.fechaSel).filter(e => !e.todoElDia);
       if (evs.length) {
@@ -1098,31 +1224,78 @@
       }
     }
     const row = document.getElementById(`hour-row-${horaObjetivo}`);
-    if (row) {
-      row.scrollIntoView({ behavior: 'smooth', block: 'start' });
-    }
+    if (!row) return;
+    // Descuenta lo que tapan la barra superior y la cabecera fija del día
+    const tapado = document.getElementById('topbar').offsetHeight + document.getElementById('day-sticky-top').offsetHeight;
+    global.scrollTo(0, Math.max(0, row.getBoundingClientRect().top + global.scrollY - tapado - 14));
   }
 
   /* =========================================================================
      Hojas Modales: Crear/Editar, Detalle, Calendarios, Buscar y Pareja QR
      ========================================================================= */
+  let abridorSheet = '';      // botón que abrió la hoja: al cerrar, el foco vuelve ahí
+
   function abrirSheet(config) {
+    const panel = document.getElementById('sheet-panel');
+    const body = document.getElementById('sheet-body');
+    const yaAbierta = !!UI.sheet;
+    const altoPrevio = yaAbierta ? panel.offsetHeight : 0;
+    if (!yaAbierta) abridorSheet = selectorEstable(document.activeElement);
     UI.sheet = config;
     document.documentElement.classList.add('modal-open');
     document.getElementById('sheet-backdrop').classList.add('open');
-    document.getElementById('sheet-panel').classList.add('open');
+    panel.classList.add('open');
+    panel.style.transform = '';
+    document.getElementById('app-shell').inert = true;
     pintarSheet();
+    body.scrollTop = 0;
+    if (yaAbierta && UI.sheet) {
+      // Misma hoja, otro contenido: cambia de altura en vez de saltar
+      const alto = panel.offsetHeight;
+      if (Math.abs(alto - altoPrevio) > 4) animar(panel, [{ height: `${altoPrevio}px` }, { height: `${alto}px` }], 260);
+      animar(body, [{ opacity: 0 }, { opacity: 1 }], 200);
+    }
+    if (UI.sheet) panel.focus({ preventScroll: true });
   }
 
   function cerrarSheet() {
     UI.sheet = null;
     UI.comentarioBorrador = '';
     UI.form = null;
+    UI.formInicial = '';
     UI.nuevoCalAbierto = false;
     UI.calEdit = null;
+    UI.abiertos = {};
     document.documentElement.classList.remove('modal-open');
     document.getElementById('sheet-backdrop').classList.remove('open');
     document.getElementById('sheet-panel').classList.remove('open');
+    document.getElementById('app-shell').inert = false;
+    if (!enfocar(abridorSheet) && document.activeElement) document.activeElement.blur();
+  }
+
+  /** Cerrar sin guardar (Cancelar, fondo, arrastre o Escape). Lo escrito se puede recuperar. */
+  function descartarSheet() {
+    let borrador = null;
+    if (UI.sheet && UI.sheet.tipo === 'form' && UI.form) {
+      sincronizarCamposFormEnMemoria();
+      if (String(UI.form.titulo || '').trim() && JSON.stringify(UI.form) !== UI.formInicial) borrador = UI.form;
+    }
+    cerrarSheet();
+    if (borrador) {
+      mostrarToast('No se guardó', {
+        texto: 'Recuperar',
+        fn: () => {
+          UI.form = borrador;
+          abrirSheet({ tipo: 'form' });
+        }
+      });
+    }
+  }
+
+  /** Atributos de un <details> que recuerda si estaba abierto aunque la hoja se redibuje. */
+  function attrsPlegable(id, abiertoPorDefecto) {
+    const abierto = id in UI.abiertos ? UI.abiertos[id] : abiertoPorDefecto;
+    return `data-plegable="${id}" ${abierto ? 'open' : ''}`;
   }
 
   function pintarSheet() {
@@ -1177,6 +1350,7 @@
       reproponer: false
     };
     if (opts.para) aplicarParaEnFormulario(opts.para);
+    UI.formInicial = JSON.stringify(UI.form);
     abrirSheet({ tipo: 'form' });
     setTimeout(() => {
       const inp = document.getElementById('form-titulo-input');
@@ -1205,6 +1379,7 @@
       enviarPropuesta: false,
       reproponer: false
     };
+    UI.formInicial = JSON.stringify(UI.form);
     abrirSheet({ tipo: 'form' });
   }
 
@@ -1294,8 +1469,8 @@
 
     header.innerHTML = `
       <button type="button" class="sheet-btn-cancel" data-action="close-sheet">Cancelar</button>
-      <h2 class="sheet-header-title" id="sheet-title">${f.esNuevo ? 'Nuevo' : 'Editar'}</h2>
-      <button type="button" class="sheet-btn-primary" id="btn-save-event" data-action="save-form">Guardar</button>
+      <h2 class="sheet-header-title" id="sheet-title">${f.reproponer ? 'Otra fecha' : `${f.esNuevo ? 'Nuevo' : 'Editar'} ${esRec ? 'recordatorio' : 'evento'}`}</h2>
+      <button type="button" class="sheet-btn-primary is-cta" id="btn-save-event" data-action="save-form">${f.enviarPropuesta && !esRec ? 'Enviar' : 'Guardar'}</button>
     `;
 
     const invitadosActuales = String(f.invitados || '');
@@ -1323,6 +1498,11 @@
         <button type="button" class="form-seg-btn ${esRec ? 'active' : ''}" data-action="form-set-type" data-val="recordatorio">Recordatorio</button>
       </div>
 
+      <div class="card-group title-card">
+        <label class="visually-hidden" for="form-titulo-input">Título</label>
+        <input type="text" class="title-input" id="form-titulo-input" placeholder="${esRec ? 'Título del recordatorio' : 'Título del evento'}" value="${esc(f.titulo)}" maxlength="140" autocomplete="off" enterkeyhint="done">
+      </div>
+
       ${!esRec ? `
         <section>
           <p class="section-caption">¿Para quién?</p>
@@ -1340,13 +1520,9 @@
       ` : ''}
 
       <div class="card-group">
-        <input type="text" class="title-input" id="form-titulo-input" placeholder="${esRec ? 'Título del recordatorio' : 'Título del evento'}" value="${esc(f.titulo)}" maxlength="140" autocomplete="off">
-      </div>
-
-      <div class="card-group">
         <div class="card-row">
           <span class="card-row-label">Todo el día</span>
-          <button type="button" class="ios-switch ${f.todo_el_dia ? 'on' : ''}" role="switch" aria-checked="${f.todo_el_dia}" data-action="form-toggle-allday">
+          <button type="button" class="ios-switch ${f.todo_el_dia ? 'on' : ''}" role="switch" aria-checked="${f.todo_el_dia}" aria-label="Todo el día" data-action="form-toggle-allday">
             <span class="ios-switch-knob"></span>
           </button>
         </div>
@@ -1393,7 +1569,7 @@
           <div class="card-row">
             <div>
               <p style="margin:0;font-size:15px">${f.reproponer ? 'Proponer otra fecha' : 'Enviar como propuesta'}</p>
-              <p style="margin:2px 0 0;font-size:12px;color:var(--muted)">Le llega a la Bandeja de ${esc(perfilPareja())} para aceptar o cambiar</p>
+              <p style="margin:2px 0 0;font-size:12.5px;color:var(--muted)">Le llega a la Bandeja de ${esc(perfilPareja())} para aceptar o cambiar</p>
             </div>
             <button type="button" class="ios-switch ${f.enviarPropuesta ? 'on' : ''}" role="switch" aria-checked="${f.enviarPropuesta}" aria-label="Enviar como propuesta" data-action="form-toggle-proposal">
               <span class="ios-switch-knob"></span>
@@ -1402,7 +1578,7 @@
         </div>
       ` : ''}
 
-      <details class="form-more" ${tieneExtras ? 'open' : ''}>
+      <details class="form-more" ${attrsPlegable('form-mas', tieneExtras)}>
         <summary class="form-more-summary">
           <span class="form-more-left">
             <span class="cal-dot-inline" style="background:${colorCal(calSel)}"></span>
@@ -1485,6 +1661,11 @@
         </div>
       </details>
     `;
+
+    // La hora elegida se ve aunque esté al final de la tira
+    const tira = body.querySelector('.avail-sugs-scroll');
+    const horaSel = tira && tira.querySelector('.active');
+    if (horaSel) tira.scrollLeft = horaSel.offsetLeft - tira.offsetLeft - (tira.clientWidth - horaSel.offsetWidth) / 2;
   }
 
   function sincronizarCamposFormEnMemoria() {
@@ -1584,10 +1765,10 @@
 
     header.innerHTML = `
       <button type="button" class="sheet-btn-cancel" data-action="close-sheet">Cerrar</button>
-      <h2 class="sheet-header-title" id="sheet-title">${inst.tipo === 'recordatorio' ? 'Recordatorio' : 'Detalle'}</h2>
+      <h2 class="sheet-header-title" id="sheet-title">${inst.tipo === 'recordatorio' ? 'Recordatorio' : inst.calendarioId === 'finanzas' ? 'Pago' : 'Evento'}</h2>
       ${!esAuto && !bloqueado
         ? `<button type="button" class="sheet-btn-primary" data-action="edit-from-detail" data-event-id="${esc(inst.eventoId)}">Editar</button>`
-        : '<span style="min-width:68px"></span>'
+        : '<span class="sheet-hueco"></span>'
       }
     `;
 
@@ -1595,6 +1776,14 @@
 
     const linkUbicacion = urlDeUbicacion(inst.ubicacion);
     const esVideo = esLinkVideollamada(inst.ubicacion);
+
+    // En pagos y recordatorios, marcar como hecho es lo principal: va arriba y en blanco
+    const esTarea = inst.tipo === 'recordatorio' || inst.calendarioId === 'finanzas' || inst.calendarioId === 'recordatorios';
+    const btnCompletar = esAuto ? '' : `
+      <button type="button" class="btn-block ${esTarea && !inst.completado ? 'primary-white' : ''}" data-action="toggle-complete-detail" data-event-id="${esc(inst.eventoId)}" data-date="${inst.fecha}" data-occ="${inst.fechaOcurrencia}">
+        ${ICONOS.check}
+        <span>${inst.completado ? 'Marcar como pendiente' : (inst.calendarioId === 'finanzas' ? 'Marcar como pagado' : 'Marcar como completado')}</span>
+      </button>`;
 
     body.innerHTML = `
       <div class="detail-hero" style="${varsColorCalendario(inst.calendarioId)}">
@@ -1612,6 +1801,7 @@
           </div>` : ''}
       </div>
 
+      ${esTarea ? btnCompletar : ''}
       ${!esAuto ? htmlBloquePropuesta(inst) : ''}
       ${!esAuto && !esPrivado && duenoInstancia(inst) === 'ambos' && inst.tipo !== 'recordatorio' && !inst.todoElDiaEvento ? htmlBloqueLlegada(inst) : ''}
       ${!esAuto && !esPrivado ? htmlBloqueComentarios(inst) : ''}
@@ -1620,8 +1810,8 @@
         ${inst.ubicacion ? `
           <div class="card-row">
             <span class="card-row-label">${esVideo ? ICONOS.video : ICONOS.pin}<span>${esc(inst.ubicacion)}</span></span>
-            <a href="${esc(linkUbicacion)}" target="_blank" rel="noopener noreferrer" style="color:var(--red);font-weight:600;font-size:13.5px;text-decoration:none;flex-shrink:0;">
-              ${esVideo ? 'Unirse' : 'Mapa'} ›
+            <a href="${esc(linkUbicacion)}" target="_blank" rel="noopener noreferrer" class="open-day-link">
+              <span>${esVideo ? 'Unirse' : 'Abrir mapa'}</span>${ICONOS.chevRight}
             </a>
           </div>
         ` : ''}
@@ -1651,18 +1841,15 @@
       </div>
 
       ${!esAuto ? `
-        <button type="button" class="btn-block ${inst.completado ? '' : 'primary-white'}" data-action="toggle-complete-detail" data-event-id="${esc(inst.eventoId)}" data-date="${inst.fecha}" data-occ="${inst.fechaOcurrencia}">
-          ${ICONOS.check}
-          <span>${inst.completado ? 'Marcar como pendiente' : (inst.calendarioId === 'finanzas' ? 'Marcar pago realizado' : 'Marcar como completado')}</span>
-        </button>
+        ${esTarea ? '' : btnCompletar}
 
         ${inst.esSerie ? `
           <div class="btn-row-2">
             <button type="button" class="btn-block danger" data-action="delete-event" data-event-id="${esc(inst.eventoId)}" data-mode="solo_este" data-date="${inst.fecha}" data-occ="${inst.fechaOcurrencia}">
-              ${inst.finFecha > inst.fechaOcurrencia ? 'Solo esta vez' : 'Solo este día'}
+              ${inst.finFecha > inst.fechaOcurrencia ? 'Eliminar solo esta vez' : 'Eliminar solo este día'}
             </button>
             <button type="button" class="btn-block danger" data-action="delete-event" data-event-id="${esc(inst.eventoId)}" data-mode="todos" data-date="${inst.fecha}">
-              Toda la serie
+              Eliminar toda la serie
             </button>
           </div>
         ` : `
@@ -1836,8 +2023,8 @@
       </div>` : '';
 
     header.innerHTML = `
-      <button type="button" class="sheet-btn-cancel" data-action="open-sync">Pareja / QR</button>
-      <h2 class="sheet-header-title" id="sheet-title">Calendarios</h2>
+      <span class="sheet-hueco"></span>
+      <h2 class="sheet-header-title" id="sheet-title">Qué calendarios se ven</h2>
       <button type="button" class="sheet-btn-primary" data-action="close-sheet">Listo</button>
     `;
 
@@ -1866,7 +2053,7 @@
         `;
       }
       return `
-        <div class="cal-filter-wrap">
+        <div class="cal-filter-wrap ${activo ? '' : 'is-off'}">
         <button type="button" class="cal-filter-row" style="--cal:${color}" data-action="toggle-calendar" data-cal-id="${esc(c.id)}" role="checkbox" aria-checked="${activo}">
           <div class="cal-filter-left">
             <span class="cal-filter-dot" style="background:${color}"></span>
@@ -1876,7 +2063,7 @@
             </div>
           </div>
           <span class="cal-count tabular">${conteo.get(c.id) ? `${conteo.get(c.id)} en ${mesCorto}` : ''}</span>
-          <span class="check-circle ${activo ? 'checked' : ''}">
+          <span class="check-circle ${activo ? 'checked' : ''}" aria-hidden="true">
             ${activo ? ICONOS.check : ''}
           </span>
         </button>
@@ -1919,6 +2106,7 @@
     body.innerHTML = `
       ${bannerRed}
       ${bannerBloqueo}
+      <p class="sheet-ayuda">Toca un calendario para mostrarlo u ocultarlo aquí. No cambia lo que ve ${esc(perfilPareja())}.</p>
       ${grupos.map(g => `
         <section>
           <p class="section-caption cal-group-caption">${g.icono}<span>${esc(g.titulo)}</span></p>
@@ -1931,7 +2119,7 @@
         <span class="tabular" style="font-size:13px;color:var(--muted)">
           ${visibles.size} de ${cals.length} calendarios visibles
         </span>
-        <button type="button" style="font-size:13.5px;font-weight:600;color:var(--red)" data-action="toggle-all-calendars" data-show="${todosVisibles ? '0' : '1'}">
+        <button type="button" class="open-day-link" data-action="toggle-all-calendars" data-show="${todosVisibles ? '0' : '1'}">
           ${todosVisibles ? 'Ocultar todos' : 'Mostrar todos'}
         </button>
       </div>
@@ -1957,13 +2145,15 @@
           + Agregar calendario
         </button>
       `}
+
+      <button type="button" class="btn-block" data-action="open-sync">${ICONOS.users}<span>Pareja y sincronización</span></button>
     `;
   }
 
   /* --- 4. Buscador Global --- */
   function pintarSheetBuscar(header, body) {
     header.innerHTML = `
-      <span style="min-width:68px"></span>
+      <span class="sheet-hueco"></span>
       <h2 class="sheet-header-title" id="sheet-title">Buscar</h2>
       <button type="button" class="sheet-btn-primary" data-action="close-sheet">Listo</button>
     `;
@@ -2043,12 +2233,12 @@
     header.innerHTML = `
       <button type="button" class="sheet-btn-cancel" data-action="close-sheet">Cerrar</button>
       <h2 class="sheet-header-title" id="sheet-title">Bandeja</h2>
-      <span style="min-width:68px"></span>
+      <span class="sheet-hueco"></span>
     `;
 
     const pestaña = (id, lbl, n) => `
       <button type="button" class="seg-btn ${tab === id ? 'active' : ''}" role="tab" aria-selected="${tab === id}" data-action="inbox-tab" data-tab="${id}">
-        ${esc(lbl)}${n ? ` <span class="seg-count tabular">${n}</span>` : ''}
+        ${esc(lbl)}${n ? ` <span class="seg-count tabular ${id === 'nuevas' ? '' : 'neutro'}">${n}</span>` : ''}
       </button>`;
 
     const horario = e => e.todo_el_dia ? 'Todo el día' : `${e.inicio_hora}${e.fin_hora ? ' – ' + e.fin_hora : ''}`;
@@ -2141,7 +2331,7 @@
     header.innerHTML = `
       <button type="button" class="sheet-btn-cancel" data-action="close-sheet">Cerrar</button>
       <h2 class="sheet-header-title" id="sheet-title">Finanzas</h2>
-      ${Store.esPrivadoMio('finanzas') ? `<span class="private-chip">${ICONOS.lock}<span>Solo tú</span></span>` : '<span style="min-width:68px"></span>'}
+      ${Store.esPrivadoMio('finanzas') ? `<span class="private-chip">${ICONOS.lock}<span>Solo tú</span></span>` : '<span class="sheet-hueco"></span>'}
     `;
 
     const fila = it => {
@@ -2188,8 +2378,8 @@
     const perfilPareja = perfilActual === 'Arturo' ? 'Mariana' : 'Arturo';
 
     header.innerHTML = `
-      <button type="button" class="sheet-btn-cancel" data-action="open-calendars">Calendarios</button>
-      <h2 class="sheet-header-title" id="sheet-title">Pareja y Nube</h2>
+      <span class="sheet-hueco"></span>
+      <h2 class="sheet-header-title" id="sheet-title">Pareja y sincronización</h2>
       <button type="button" class="sheet-btn-primary" data-action="close-sheet">Listo</button>
     `;
 
@@ -2284,24 +2474,6 @@
       </section>
 
       <section>
-        <p class="section-caption">Conexión directa con Google Sheets (Apps Script)</p>
-        <div class="card-group">
-          <div class="field-stack">
-            <label for="cfg-gas-url">URL de la aplicación web (/exec)</label>
-            <input type="url" id="cfg-gas-url" class="field-input" placeholder="https://script.google.com/…/exec" value="${esc(Store.S.conn.url)}" autocomplete="off" autocapitalize="off" spellcheck="false">
-          </div>
-          <div class="field-stack">
-            <label for="cfg-gas-key">Clave secreta (CLAVE_ACCESO en Code.gs)</label>
-            <input type="password" id="cfg-gas-key" class="field-input" placeholder="Mínimo 12 caracteres" value="${esc(Store.S.conn.clave)}" autocomplete="off">
-            <button type="button" class="btn-block primary-white" style="margin-top:8px" data-action="save-manual-conn">
-              Guardar y probar conexión
-            </button>
-            ${conectado ? `<button type="button" class="btn-block danger" style="margin-top:6px" data-action="disconnect-sheet">Desvincular en este dispositivo</button>` : ''}
-          </div>
-        </div>
-      </section>
-
-      <section>
         <p class="section-caption">Avisos en este iPhone</p>
         <div class="card-group">
           <div class="card-row">
@@ -2319,6 +2491,29 @@
           </div>
         </div>
       </section>
+
+      <details class="form-more" ${attrsPlegable('sync-avanzado', false)}>
+        <summary class="form-more-summary">
+          <span class="form-more-left"><span>Conectar la hoja de Google</span></span>
+          <span class="form-more-meta"><span>${conectado ? 'Conectada' : 'Solo la primera vez'}</span>${ICONOS.chevRight}</span>
+        </summary>
+        <div class="form-more-body">
+        <div class="card-group">
+          <div class="field-stack">
+            <label for="cfg-gas-url">URL de la aplicación web (/exec)</label>
+            <input type="url" id="cfg-gas-url" class="field-input" placeholder="https://script.google.com/…/exec" value="${esc(Store.S.conn.url)}" autocomplete="off" autocapitalize="off" spellcheck="false">
+          </div>
+          <div class="field-stack">
+            <label for="cfg-gas-key">Clave secreta (CLAVE_ACCESO en Code.gs)</label>
+            <input type="password" id="cfg-gas-key" class="field-input" placeholder="Mínimo 12 caracteres" value="${esc(Store.S.conn.clave)}" autocomplete="off">
+            <button type="button" class="btn-block primary-white" style="margin-top:8px" data-action="save-manual-conn">
+              Guardar y probar conexión
+            </button>
+            ${conectado ? `<button type="button" class="btn-block danger" style="margin-top:6px" data-action="disconnect-sheet">Desvincular en este dispositivo</button>` : ''}
+          </div>
+        </div>
+        </div>
+      </details>
 
       ${Store.cambiosVisibles().length ? `
         <section>
@@ -2429,16 +2624,17 @@
       UI.anio === parseInt(hoy.slice(0, 4), 10) &&
       UI.mes === parseInt(hoy.slice(5, 7), 10) - 1;
 
+    const mov = UI.fechaSel === hoy ? '' : (UI.fechaSel < hoy ? 'sig' : 'ant');
     cambiarFechaSeleccionada(hoy);
 
     if (UI.nivel === 'anio' && yaEstabaEnHoy) {
       UI.nivel = 'mes';
-      renderTodo(false);
+      renderTodo(false, 'entrar');
     } else if (UI.nivel === 'mes' && yaEstabaEnHoy) {
       UI.nivel = 'dia';
-      renderTodo(true);
+      renderTodo(true, 'entrar');
     } else {
-      renderTodo(UI.nivel === 'dia');
+      renderTodo(UI.nivel === 'dia', mov);
       if (UI.nivel === 'mes' && Store.P.modoMes === 'lista') {
         const ancla = document.getElementById('list-today-anchor');
         if (ancla) ancla.scrollIntoView({ behavior: 'smooth', block: 'center' });
@@ -2456,7 +2652,21 @@
     } else {
       UI.fechaSel = `${UI.anio}-${D.pad2(UI.mes + 1)}-01`;
     }
-    renderTodo(false);
+    renderTodo(false, delta > 0 ? 'sig' : 'ant');
+  }
+
+  /** Avanza o retrocede un periodo (flechas de la barra, teclado y gesto comparten esto). */
+  function desplazarse(delta) {
+    const mov = delta > 0 ? 'sig' : 'ant';
+    if (UI.nivel === 'anio') {
+      UI.anio += delta;
+      renderTodo(false, mov);
+    } else if (UI.nivel === 'mes') {
+      desplazarseMes(delta);
+    } else {
+      cambiarFechaSeleccionada(D.sumarDias(UI.fechaSel, UI.nivel === 'semana' ? 7 * delta : delta));
+      renderTodo(false, mov);
+    }
   }
 
   /**
@@ -2495,7 +2705,7 @@
 
       case 'zoom-to-year':
         UI.nivel = 'anio';
-        renderTodo(false);
+        renderTodo(false, 'salir');
         break;
 
       case 'select-month-from-year': {
@@ -2508,40 +2718,33 @@
           UI.fechaSel = `${UI.anio}-${D.pad2(m + 1)}-01`;
         }
         UI.nivel = 'mes';
-        renderTodo(false);
+        renderTodo(false, 'entrar');
         break;
       }
 
       case 'zoom-to-month':
         UI.nivel = 'mes';
-        renderTodo(false);
+        renderTodo(false, 'salir');
         break;
 
       case 'zoom-to-day':
         if (el.dataset.date) cambiarFechaSeleccionada(el.dataset.date);
         UI.nivel = 'dia';
-        renderTodo(true);
+        renderTodo(true, 'entrar');
         break;
 
       case 'step-year':
-        UI.anio += parseInt(el.dataset.delta, 10) || 0;
-        renderTodo(false);
-        break;
-
       case 'step-month':
-        desplazarseMes(parseInt(el.dataset.delta, 10) || 0);
-        break;
-
-      case 'toggle-month-modes':
-        UI.mostrarModosMes = !UI.mostrarModosMes;
-        renderTodo(false);
+      case 'step-week':
+      case 'step-day':
+        desplazarse(parseInt(el.dataset.delta, 10) || 0);
         break;
 
       case 'set-month-mode':
         Store.P.modoMes = el.dataset.mode || 'detallada';
         UI.mostrarModosMes = false;
         Store.guardarPrefs();
-        renderTodo(false);
+        renderTodo(false, 'entrar');
         break;
 
       case 'tap-month-cell': {
@@ -2550,18 +2753,21 @@
         if (UI.fechaSel === fecha) {
           cambiarFechaSeleccionada(fecha);
           UI.nivel = 'dia';
-          renderTodo(true);
+          renderTodo(true, 'entrar');
         } else {
           cambiarFechaSeleccionada(fecha);
           renderTodo(false);
+          animar(document.getElementById('day-summary'), [{ opacity: 0.2 }, { opacity: 1 }], 180);
+          acercarResumenDia();
         }
         break;
       }
 
       case 'select-day-in-strip':
         if (el.dataset.date) {
+          const mov = el.dataset.date === UI.fechaSel ? '' : (el.dataset.date > UI.fechaSel ? 'sig' : 'ant');
           cambiarFechaSeleccionada(el.dataset.date);
-          renderTodo(false);
+          renderTodo(false, mov);
         }
         break;
 
@@ -2590,12 +2796,22 @@
         break;
       }
 
-      case 'delete-event':
-        Store.eliminarEvento(el.dataset.eventId, el.dataset.mode, el.dataset.occ || el.dataset.date);
+      case 'delete-event': {
+        const id = el.dataset.eventId;
+        const modo = el.dataset.mode;
+        const occ = el.dataset.occ || el.dataset.date;
+        // Se cierra antes: con la hoja abierta, borrar intentaría redibujar un detalle que ya no existe
         cerrarSheet();
-        renderTodo(false);
-        mostrarToast('Eliminado de la agenda');
+        if (!Store.eliminarEvento(id, modo, occ)) break;
+        mostrarToast('Eliminado de la agenda', {
+          texto: 'Deshacer',
+          fn: () => {
+            Store.restaurarEvento(id, modo, occ);
+            mostrarToast('De vuelta en la agenda');
+          }
+        });
         break;
+      }
 
       case 'open-calendars':
         abrirSheet({ tipo: 'calendarios' });
@@ -2938,20 +3154,25 @@
       case 'set-level': {
         const nivel = el.dataset.level;
         if (['anio', 'mes', 'semana', 'dia'].indexOf(nivel) < 0) return;
+        if (nivel === UI.nivel) {
+          // «Mes ⌄»: el segundo toque abre o cierra las formas de ver el mes
+          if (nivel === 'mes' && !esAncho()) {
+            UI.mostrarModosMes = !UI.mostrarModosMes;
+            renderTopbar();
+          }
+          return;
+        }
+        const orden = ['anio', 'mes', 'semana', 'dia'];
+        const mov = orden.indexOf(nivel) > orden.indexOf(UI.nivel) ? 'entrar' : 'salir';
         if (nivel === 'anio') UI.anio = D.parseYmd(UI.fechaSel).getFullYear();
         else cambiarFechaSeleccionada(UI.fechaSel);
         UI.nivel = nivel;
-        renderTodo(nivel === 'dia');
+        renderTodo(nivel === 'dia', mov);
         break;
       }
 
       case 'set-foco':
         Store.fijarFoco(el.dataset.foco || 'todos');
-        break;
-
-      case 'step-week':
-        cambiarFechaSeleccionada(D.sumarDias(UI.fechaSel, 7 * (parseInt(el.dataset.delta, 10) || 0)));
-        renderTodo(false);
         break;
 
       case 'propose-on': {
@@ -3072,7 +3293,7 @@
         break;
 
       case 'close-sheet':
-        cerrarSheet();
+        descartarSheet();
         break;
     }
   }
@@ -3084,8 +3305,31 @@
     document.addEventListener('click', ev => {
       const btn = ev.target.closest('[data-action]');
       if (!btn) return;
+      const esMarca = btn.matches('.ios-switch, .check-circle, [role="checkbox"]');
+      const sel = esMarca ? selectorEstable(btn) : '';
+      const antes = esMarca ? btn.outerHTML : '';
       manejarAccion(btn.dataset.action, btn, ev);
+      if (sel) animarMarca(sel, antes);
     });
+
+    // Interruptores y palomitas se redibujan al tocarlos: aquí se anima el cambio de estado
+    function animarMarca(sel, antes) {
+      const el = document.querySelector(`#sheet-body ${sel}, #view-stage ${sel}`) && Array.from(document.querySelectorAll(sel)).find(x => x.matches('.ios-switch, .check-circle, [role="checkbox"]'));
+      if (!el || el.outerHTML === antes) return;
+      if (el.matches('.ios-switch')) {
+        const on = el.classList.contains('on');
+        animar(el.firstElementChild, [{ transform: on ? 'none' : 'translateX(20px)' }, { transform: on ? 'translateX(20px)' : 'none' }], 200);
+        return;
+      }
+      const circulo = el.matches('.check-circle') ? el : el.querySelector('.check-circle');
+      animar(circulo, [{ transform: 'scale(0.7)' }, { transform: 'scale(1)' }], 200);
+    }
+
+    // Recuerda qué secciones plegables abrió la persona (toggle no burbujea: se captura)
+    document.addEventListener('toggle', ev => {
+      const id = ev.target && ev.target.dataset && ev.target.dataset.plegable;
+      if (id && ev.target.isConnected) UI.abiertos[id] = ev.target.open;
+    }, true);
 
     document.addEventListener('change', ev => {
       const t = ev.target;
@@ -3130,47 +3374,128 @@
     });
 
     document.addEventListener('keydown', ev => {
-      if (ev.key === 'Escape' && UI.sheet) cerrarSheet();
+      if (ev.key === 'Escape' && UI.sheet) descartarSheet();
       if (ev.key === 'Enter' && ev.target && ev.target.id === 'note-input') {
         ev.preventDefault();
         const btn = document.querySelector('[data-action="send-comment"]');
         if (btn) manejarAccion('send-comment', btn, ev);
       }
+      if (ev.key === 'Enter' && ev.target && ev.target.id === 'form-titulo-input') ev.target.blur();
+      atajosTeclado(ev);
     });
 
-    // Gestos táctiles horizontales (Swipe para cambiar de año, mes o día)
-    let touchX0 = null;
-    let touchY0 = 0;
-    const stage = document.getElementById('view-stage');
-    if (stage) {
-      stage.addEventListener('touchstart', e => {
-        if (e.touches.length !== 1) return;
-        touchX0 = e.touches[0].clientX;
-        touchY0 = e.touches[0].clientY;
-      }, { passive: true });
+    registrarGestoPeriodo();
+    registrarArrastreSheet();
+  }
 
-      stage.addEventListener('touchend', e => {
-        if (touchX0 === null || UI.sheet) return;
-        const dx = e.changedTouches[0].clientX - touchX0;
-        const dy = e.changedTouches[0].clientY - touchY0;
-        touchX0 = null;
-        if (Math.abs(dx) < 62 || Math.abs(dx) < Math.abs(dy) * 1.5) return;
-
-        const dir = dx < 0 ? 1 : -1;
-        if (UI.nivel === 'anio') {
-          UI.anio += dir;
-          renderTodo(false);
-        } else if (UI.nivel === 'mes') {
-          desplazarseMes(dir);
-        } else if (UI.nivel === 'semana') {
-          cambiarFechaSeleccionada(D.sumarDias(UI.fechaSel, 7 * dir));
-          renderTodo(false);
-        } else if (UI.nivel === 'dia') {
-          cambiarFechaSeleccionada(D.sumarDias(UI.fechaSel, dir));
-          renderTodo(false);
-        }
-      }, { passive: true });
+  /** Teclado en computadora: Enter abre, flechas cambian de periodo (o de día en el mes), H = hoy, N = nuevo. */
+  function atajosTeclado(ev) {
+    const t = ev.target;
+    if (ev.defaultPrevented || ev.metaKey || ev.ctrlKey || ev.altKey) return;
+    if ((ev.key === 'Enter' || ev.key === ' ') && t.matches && t.matches('[role="button"][data-action]')) {
+      ev.preventDefault();
+      t.click();
+      return;
     }
+    if (UI.sheet || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName)) return;
+    const flecha = { ArrowLeft: -1, ArrowRight: 1, ArrowUp: -7, ArrowDown: 7 }[ev.key];
+    const celda = t.closest && t.closest('.m-cell');
+    if (flecha && celda) {
+      ev.preventDefault();
+      cambiarFechaSeleccionada(D.sumarDias(celda.dataset.date, flecha));
+      renderTodo(false);
+      enfocar(`.m-cell[data-date="${UI.fechaSel}"]`);
+    } else if (ev.key === 'ArrowLeft' || ev.key === 'ArrowRight') {
+      ev.preventDefault();
+      desplazarse(flecha);
+    } else if (ev.key.toLowerCase() === 'h') {
+      irAHoy();
+    } else if (ev.key.toLowerCase() === 'n') {
+      ev.preventDefault();
+      iniciarFormularioNuevo({ fecha: UI.fechaSel });
+    }
+  }
+
+  /** Deslizar a los lados cambia de periodo: el contenido sigue al dedo y, si se suelta antes, regresa. */
+  function registrarGestoPeriodo() {
+    const stage = document.getElementById('view-stage');
+    if (!stage) return;
+    const UMBRAL = 62;
+    let g = null; // { x, y, dx, partes, activo }
+
+    const soltar = confirmar => {
+      if (!g) return;
+      const { dx, partes, activo } = g;
+      g = null;
+      if (!activo) return;
+      const desde = partes[0] ? partes[0].style.transform : '';
+      partes.forEach(el => { el.style.transform = ''; el.style.opacity = ''; });
+      if (confirmar && Math.abs(dx) >= UMBRAL) desplazarse(dx < 0 ? 1 : -1);
+      else partes.forEach(el => animar(el, [{ transform: desde }, { transform: 'none' }], 200));
+    };
+
+    stage.addEventListener('touchstart', e => {
+      soltar(false);
+      if (e.touches.length !== 1 || UI.sheet) return;
+      const x = e.touches[0].clientX;
+      // El borde izquierdo es de iOS (regresar) y la fila de filtros tiene su propio desplazamiento
+      if (x < 22 || e.target.closest('.foco-wrap')) return;
+      g = { x, y: e.touches[0].clientY, dx: 0, partes: partesMoviles(), activo: false };
+    }, { passive: true });
+
+    stage.addEventListener('touchmove', e => {
+      if (!g) return;
+      if (e.touches.length !== 1) { soltar(false); return; }
+      const dx = e.touches[0].clientX - g.x;
+      const dy = e.touches[0].clientY - g.y;
+      if (!g.activo) {
+        if (Math.abs(dy) > 10 && Math.abs(dy) > Math.abs(dx)) { g = null; return; }
+        if (Math.abs(dx) < 10 || Math.abs(dx) < Math.abs(dy) * 1.5) return;
+        g.activo = true;
+      }
+      g.dx = dx;
+      g.partes.forEach(el => {
+        el.style.transform = `translateX(${(dx * 0.4).toFixed(1)}px)`;
+        el.style.opacity = String(Math.max(0.45, 1 - Math.abs(dx) / 420));
+      });
+    }, { passive: true });
+
+    stage.addEventListener('touchend', () => soltar(true), { passive: true });
+    stage.addEventListener('touchcancel', () => soltar(false), { passive: true });
+  }
+
+  /** Bajar la hoja desde su encabezado la cierra; si se suelta antes, vuelve a su lugar. */
+  function registrarArrastreSheet() {
+    const asa = document.getElementById('sheet-top');
+    const panel = document.getElementById('sheet-panel');
+    if (!asa || !panel) return;
+    let y0 = null;
+    let dy = 0;
+    let t0 = 0;
+    asa.addEventListener('pointerdown', e => {
+      if (esAncho() || !e.isPrimary || e.target.closest('button')) return;
+      y0 = e.clientY;
+      dy = 0;
+      t0 = e.timeStamp;
+      asa.setPointerCapture(e.pointerId);
+      panel.classList.add('arrastra');
+    });
+    asa.addEventListener('pointermove', e => {
+      if (y0 === null) return;
+      dy = Math.max(0, e.clientY - y0);
+      panel.style.transform = `translateY(${dy}px)`;
+    });
+    const fin = e => {
+      if (y0 === null) return;
+      y0 = null;
+      panel.classList.remove('arrastra');
+      void panel.offsetHeight; // para que la transición arranque desde donde quedó el dedo
+      panel.style.transform = '';
+      const rapido = dy > 30 && dy / Math.max(1, e.timeStamp - t0) > 0.6;
+      if (e.type === 'pointerup' && (dy > panel.offsetHeight * 0.3 || rapido)) descartarSheet();
+    };
+    asa.addEventListener('pointerup', fin);
+    asa.addEventListener('pointercancel', fin);
   }
 
   /* =========================================================================
@@ -3207,7 +3532,12 @@
 
   function iniciar() {
     registrarEventosDOM();
+    ubicarDock();
     global.addEventListener('resize', medirTopbar);
+    mqAncho.addEventListener('change', () => {
+      ubicarDock();
+      renderTodo(false);
+    });
 
     // Una sincronización de fondo no debe borrar lo que se está escribiendo (nota, nombre, frase)
     const escribiendoEnSheet = () => {
@@ -3217,7 +3547,7 @@
     Store.suscribir(motivo => {
       if (motivo === 'sync-status') {
         renderTopbar();
-        if (UI.sheet && UI.sheet.tipo === 'sync') pintarSheet();
+        if (UI.sheet && UI.sheet.tipo === 'sync' && !escribiendoEnSheet()) pintarSheet();
       } else {
         renderTodo(false);
         if (UI.sheet && ['calendarios', 'detalle', 'sync', 'bandeja', 'finanzas'].indexOf(UI.sheet.tipo) >= 0 &&
