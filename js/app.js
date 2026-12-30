@@ -202,9 +202,11 @@
   }
 
   /** Mensaje breve. Con `boton` ({ texto, alTocar }) se queda más tiempo y se puede tocar. */
+  let toastDeArrastre = false;         // el mensaje a la vista es el de «Mantén presionado…»
   function mostrarToast(msg, boton) {
     const el = document.getElementById('app-toast');
     if (!el) return;
+    toastDeArrastre = false;
     el.textContent = '';
     const txt = document.createElement('span');
     txt.className = 'toast-txt';
@@ -916,6 +918,11 @@
     }
     const conTransicion = Boolean(transicion && transicion !== 'none');
     const porHoras = UI.nivel === 'dia' || UI.nivel === 'varios';
+    // La ayuda para mover eventos no se queda tapando otra vista
+    if (toastDeArrastre && !porHoras) {
+      toastDeArrastre = false;
+      document.getElementById('app-toast').classList.remove('show');
+    }
 
     // Limpiar lo que haya dejado un gesto o una animación a medias antes de pintar
     quitarAnimacion();
@@ -1123,8 +1130,12 @@
     const htmlTabs = (mqAncha.matches ? NIVELES_ORDEN : ['anio', 'mes', 'semana', 'dia'].concat(UI.nivel === 'varios' ? 'varios' : [])).map(n => `
       <button type="button" class="level-tab ${UI.nivel === n ? 'active' : ''}" data-action="set-level" data-level="${n}" ${UI.nivel === n ? 'aria-current="page"' : ''}>${NOMBRES_NIVEL[n]}</button>`).join('');
     if (tabs && tabs.dataset.html !== htmlTabs) {
+      const conFoco = mqRaton.matches && tabs.contains(document.activeElement) && document.activeElement.dataset.level;
       tabs.innerHTML = htmlTabs;
       tabs.dataset.html = htmlTabs;
+      // Con teclado, seguir en la misma pestaña en lugar de volver al inicio de la página
+      const misma = conFoco && tabs.querySelector(`[data-level="${conFoco}"]`);
+      if (misma) misma.focus({ preventScroll: true });
     }
     if (htmlTitulo !== ultimoTituloHTML) {
       // Solo cambia el texto mientras se deslizan los meses: así la voz lee el mes nuevo
@@ -1562,6 +1573,11 @@
       // Lo que termina de madrugada se dibuja solo el día en que empieza
       const sueltos = d.evs.filter(it => !esDeVariosDias(it) && it.fecha === it.fechaOcurrencia);
       const tapadas = deEsteDia.length - usados.size;
+      // Si no caben todos, los planes se ven antes que los pagos (que tienen su propia pantalla)
+      if (tapadas || sueltos.length > libres.length) {
+        const esPago = it => Number(duenoInstancia(it) === 'finanzas');
+        sueltos.sort((x, y) => esPago(x) - esPago(y));
+      }
       const caben = tapadas || sueltos.length > libres.length ? libres.length - 1 : sueltos.length;
       let sobra = libres.length - sueltos.length;
       let n = 0;
@@ -2172,6 +2188,7 @@
     Store.P.sabeArrastrar = true;
     Store.guardarPrefs();
     mostrarToast('Mantén presionado un evento para moverlo', { texto: 'Entendido', alTocar: () => {} });
+    toastDeArrastre = true;
   }
 
   /** Lleva las horas a lo que importa: ahora, el primer evento o las 8 de la mañana. */
@@ -3193,6 +3210,7 @@
     ].filter(Boolean).join(' · '));
   }
 
+  let formPintado = null;              // el formulario que está dibujado en la hoja
   function pintarSheetFormulario(header, body) {
     const f = UI.form;
     ponerAvisoDeCalendario(f);
@@ -3217,6 +3235,11 @@
       String(f.ubicacion || '').trim() ||
       String(f.notas || '').trim()
     );
+
+    // Al tocar algo de «Más opciones» se vuelve a pintar la hoja: la sección se queda como la dejó la persona
+    const masPintado = body.querySelector('.form-more');
+    const masAbierto = masPintado && formPintado === f ? masPintado.open : tieneExtras;
+    formPintado = f;
 
     body.innerHTML = `
       ${f.recuperado ? '<div class="form-seguir"><span>Sigues donde te quedaste.</span><button type="button" data-action="form-de-cero">Empezar de cero</button></div>' : ''}
@@ -3243,7 +3266,7 @@
 
       <div id="form-propuesta">${htmlEnviarPropuesta(f)}</div>
 
-      <details class="form-more" ${tieneExtras ? 'open' : ''}>
+      <details class="form-more" ${masAbierto ? 'open' : ''}>
         <summary class="form-more-summary">
           <span class="form-more-left">
             <span class="cal-dot-inline" id="form-punto-cal" style="background:${colorCal(calSel)}"></span>

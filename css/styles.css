@@ -3785,3 +3785,15 @@ div.agenda-row-main { display: flex; flex-direction: column; justify-content: ce
   .title-row { min-height: 56px; }
   .big-title { font-size: 26px; }
 }
+
+/* Mes en el teléfono: menos margen por dentro para que quepan nombres como «Gimnasio» */
+@media (max-width: 699px) {
+  .m-ev:not(.barra) { padding-left: 4px; border-inline-width: 1px 0; letter-spacing: -0.035em; }
+  .m-ev:not(.barra) small { letter-spacing: -0.02em; }
+  .m-ev:not(.barra) b::after { width: 4px; }
+}
+
+/* Resumen fijo a la derecha: hay lugar para leer el nombre completo en dos renglones */
+@media (min-width: 1240px) {
+  .con-resumen .day-panel .agenda-row-title { white-space: normal; overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-height: 1.3; }
+}
