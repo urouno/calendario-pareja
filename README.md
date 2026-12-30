@@ -18,8 +18,8 @@ Editorial, cálido y tranquilo: 80 % neutros y el color solo para informar.
 ## Características principales
 
 - **Cinco vistas**: Año · Mes · Semana · Día en las pestañas de arriba; Varios días y los modos del mes en el menú de vistas:
-  - **Año**: los 12 meses en miniatura. Cada día se ve más intenso según cuántos eventos tiene; un punto marca los planes juntos.
-  - **Mes**: los meses se deslizan hacia arriba y abajo sin fin. Lo que dura varios días se ve como una sola barra. Tocar un día abre su resumen; tocarlo otra vez entra al día. Se puede ver como **Detallada**, **Compacta**, **Apilada** o **Lista**.
+  - **Año**: los 12 meses en miniatura. Cada día se pinta con el color de quien tiene planes (Arturo, Mariana o juntos), más intenso entre más planes; si son de varios, se reparte en franjas. Un punto verde marca los pagos.
+  - **Mes**: el relleno dice de quién es cada cosa: color lleno lo que falta, claro lo que ya pasó o se hizo, contorno lo que está por aceptarse. Los meses se deslizan hacia arriba y abajo sin fin. Lo que dura varios días se ve como una sola barra. Tocar un día abre su resumen; tocarlo otra vez entra al día. Se puede ver como **Detallada**, **Compacta**, **Apilada** o **Lista**.
   - **Semana**: una fila por día y un renglón por evento, con la inicial de quién es.
   - **Varios días**: tres días lado a lado con sus horas.
   - **Día**: dos columnas (Arturo | Mariana), una línea de color por persona, todo el día aparte y una línea de tinta con la hora actual. Deslizar cambia de día; deslizar la tira de arriba cambia de semana.

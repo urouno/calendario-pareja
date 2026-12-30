@@ -1484,6 +1484,22 @@
   /* =========================================================================
      Nivel 1: Vista Año (12 meses en miniatura)
      ========================================================================= */
+  // Mismo orden que las columnas de Día: Arturo a la izquierda, Mariana a la derecha
+  const DUENOS_COLOR = ['Arturo', 'ambos', 'Mariana'];
+  // % de color según haya 1, 2 o 3 planes o más. De noche sube menos para que el número se lea
+  const TONOS_CALOR = { claro: [0, 34, 50, 66], oscuro: [0, 28, 40, 52] };
+  const colorDueno = d => (d === 'ambos' ? colorJuntos() : colorPersona(d));
+  const nombreDueno = d => (d === 'ambos' ? 'Juntos' : obtenerCalendario(calIdDePersona(d)).nombre);
+  const tonoDueno = (d, n) => `color-mix(in srgb, ${colorDueno(d)} ${TONOS_CALOR[AG.tema.esOscuro() ? 'oscuro' : 'claro'][Math.min(3, n)]}%, var(--paper))`;
+
+  /** Color de un día en Año: se reparte en partes iguales entre quienes tienen algo. */
+  function franjasDia(cuenta) {
+    const con = cuenta ? DUENOS_COLOR.filter(d => cuenta[d]) : [];
+    if (!con.length) return '';
+    const parte = 100 / con.length;
+    return `linear-gradient(to right, ${con.map((d, i) => `${tonoDueno(d, cuenta[d])} ${(i * parte).toFixed(1)}% ${((i + 1) * parte).toFixed(1)}%`).join(', ')})`;
+  }
+
   function htmlVistaAnio() {
     const hoy = D.hoyYmd();
     const anioHoy = parseInt(hoy.slice(0, 4), 10);
@@ -1498,16 +1514,14 @@
       `${UI.anio}-12-31`
     );
 
-    // Mapa de calor: cuántos eventos tiene cada día (sin contar festivos automáticos)
-    const cuentaPorFecha = new Map();
-    const juntosPorFecha = new Set();
-    for (let i = 0; i < instanciasAnio.length; i++) {
-      const it = instanciasAnio[i];
-      if (it.esFestivoAuto || estadoPropuesta(it) === 'rechazada') continue;
-      cuentaPorFecha.set(it.fecha, (cuentaPorFecha.get(it.fecha) || 0) + 1);
-      if (duenoInstancia(it) === 'ambos') juntosPorFecha.add(it.fecha);
-    }
-    const nivelCalor = n => (n <= 0 ? 0 : n === 1 ? 1 : n === 2 ? 2 : 3);
+    // Mapa de calor por persona: cuántos planes tiene cada quien cada día (sin festivos)
+    const porFecha = new Map();
+    instanciasAnio.forEach(it => {
+      if (it.esFestivoAuto || estadoPropuesta(it) === 'rechazada') return;
+      const d = porFecha.get(it.fecha) || { Arturo: 0, ambos: 0, Mariana: 0, finanzas: 0 };
+      d[duenoInstancia(it)]++;
+      porFecha.set(it.fecha, d);
+    });
 
     const cabDias = D.DIAS_LETRA.map((l, idx) =>
       `<span class="${idx >= 5 ? 'wknd' : ''}">${l[0]}</span>`
@@ -1528,13 +1542,13 @@
         const wknd = dow >= 5;
         const esHoy = esMesActual && d === diaHoy;
         const fechaStr = `${UI.anio}-${D.pad2(m + 1)}-${D.pad2(d)}`;
-        const calor = nivelCalor(cuentaPorFecha.get(fechaStr) || 0);
-        const juntos = !esHoy && juntosPorFecha.has(fechaStr);
+        const cuenta = porFecha.get(fechaStr);
+        const franjas = franjasDia(cuenta);
 
         celdas += `
-          <div class="mini-day tabular heat-${calor} ${wknd ? 'wknd' : ''} ${esHoy ? 'is-today' : ''}">
+          <div class="mini-day tabular ${franjas ? 'con-planes' : ''} ${wknd ? 'wknd' : ''} ${esHoy ? 'is-today' : ''}" ${franjas ? `style="--franjas:${franjas}"` : ''}>
             <span>${d}</span>
-            ${juntos ? `<i class="mini-day-dot" style="background:${colorJuntos()}"></i>` : ''}
+            ${cuenta && cuenta.finanzas && !esHoy ? '<i class="mini-day-dot"></i>' : ''}
           </div>
         `;
       }
@@ -1551,8 +1565,9 @@
     return `
       <section class="year-grid" id="year-grid">${htmlMeses}</section>
       <div class="heat-legend" aria-hidden="true">
-        <span>Menos</span><i class="heat-1"></i><i class="heat-2"></i><i class="heat-3"></i><span>Más eventos</span>
-        <span class="heat-legend-sep"></span><i class="heat-juntos" style="background:${colorJuntos()}"></i><span>Juntos</span>
+        ${DUENOS_COLOR.map(d => `<i style="background:${tonoDueno(d, 2)}"></i><span>${esc(nombreDueno(d))}</span>`).join('')}
+        <i class="heat-pago"></i><span>Pagos</span>
+        <span class="heat-legend-sep"></span><i class="heat-1"></i><i class="heat-2"></i><i class="heat-3"></i><span>Más</span>
       </div>
     `;
   }
@@ -1827,13 +1842,18 @@
 
   /** Compacta: un punto por calendario (no por evento), para ver de un vistazo quién tiene algo. */
   function htmlPuntosDia(evs) {
-    const cals = Array.from(new Set(evs.map(e => e.calendarioId))).slice(0, 5);
-    return `<span class="m-puntos">${cals.map(id => `<i style="background:${obtenerCalendario(id).color}"></i>`).join('')}</span>`;
+    const colores = Array.from(new Set(evs.map(colorEnMes))).slice(0, 5);
+    return `<span class="m-puntos">${colores.map(c => `<i style="background:${c}"></i>`).join('')}</span>`;
   }
 
-  /** Apilada: una raya por evento, con el color de su calendario. */
+  /** Apilada: una raya por evento, con el color de quien es. */
   function htmlRayasDia(evs) {
-    return `<span class="m-rayas">${evs.slice(0, 3).map(e => `<i class="${e.tipo === 'recordatorio' ? 'reminder' : ''}" style="background:${obtenerCalendario(e.calendarioId).color}"></i>`).join('')}${evs.length > 3 ? `<b>+${evs.length - 3}</b>` : ''}</span>`;
+    return `<span class="m-rayas">${evs.slice(0, 3).map(e => `<i class="${e.tipo === 'recordatorio' ? 'reminder' : ''}" style="background:${colorEnMes(e)}"></i>`).join('')}${evs.length > 3 ? `<b>+${evs.length - 3}</b>` : ''}</span>`;
+  }
+
+  /** En Mes el color dice de quién es. Pagos y festivos conservan el de su calendario. */
+  function colorEnMes(it) {
+    return cuentaComoPlan(it) ? colorDueno(duenoInstancia(it)) : obtenerCalendario(it.calendarioId).color;
   }
 
   /** ¿Se dibuja como barra? Lo que dura días completos; una salida que termina de madrugada no. */
@@ -1883,13 +1903,16 @@
    * para un evento del día o para «+N más».
    */
   function htmlEventosSemana(dias) {
+    const clases = it => `${clasesEvento(it)} ${cuentaComoPlan(it) ? 'de-persona' : ''}`;
+    // La orilla conserva el color del calendario cuando no es el de la persona (p. ej. «Trabajo»)
+    const colores = it => `--cal:${colorEnMes(it)};--orilla:${obtenerCalendario(it.calendarioId).color};`;
     const RENGLONES = (flujo && flujo.renglones) || 3;
     const pos = (col, cuantos, renglon) => `left:calc(${col} * 100% / 7);width:calc(${cuantos} * 100% / 7);--r:${renglon};`;
     const barras = repartirBarras(dias);
     let html = barras.filter(b => b.renglon < RENGLONES - 1).map(b => {
       const viene = dias[b.a].fecha > b.it.fechaOcurrencia;
       const sigue = dias[b.b].fecha < b.it.finFecha;
-      return `<span class="m-ev barra ${viene ? 'viene' : ''} ${sigue ? 'sigue' : ''} ${clasesEvento(b.it)}" style="${varsColorCalendario(b.it.calendarioId)}${pos(dias[b.a].col, b.b - b.a + 1, b.renglon)}"><b>${esc(b.it.titulo)}</b></span>`;
+      return `<span class="m-ev barra ${viene ? 'viene' : ''} ${sigue ? 'sigue' : ''} ${clases(b.it)}" style="${colores(b.it)}${pos(dias[b.a].col, b.b - b.a + 1, b.renglon)}"><b>${esc(b.it.titulo)}</b></span>`;
     }).join('');
 
     dias.forEach((d, i) => {
@@ -1911,7 +1934,7 @@
         const r = libres[n++];
         const doble = sobra > 0 && !it.todoElDia && libres[n] === r + 1;
         if (doble) { n++; sobra--; }
-        html += `<span class="m-ev ${doble ? 'doble' : ''} ${clasesEvento(it)}" style="${varsColorCalendario(it.calendarioId)}${pos(d.col, 1, r)}"><b>${esc(it.titulo)}</b>${doble ? `<small>${D.textoHora(it.iniMinDia)}</small>` : ''}</span>`;
+        html += `<span class="m-ev ${doble ? 'doble' : ''} ${clases(it)}" style="${colores(it)}${pos(d.col, 1, r)}"><b>${esc(it.titulo)}</b>${doble ? `<small>${D.textoHora(it.iniMinDia)}</small>` : ''}</span>`;
       });
       const faltan = sueltos.length - caben + tapadas;
       if (faltan > 0) html += `<span class="m-mas" style="${pos(d.col, 1, libres[libres.length - 1])}">+${faltan} más</span>`;
