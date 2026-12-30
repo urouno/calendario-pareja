@@ -106,6 +106,7 @@
     busquedaQ: '',
     nuevoCalAbierto: false,
     nuevoCalNombre: '',
+    nuevoCalSolo: false,
     nuevoCalColor: '#F472B6',
     calEdit: null,                     // { id, nombre, color } calendario en edición
     codigoPegado: '',
@@ -165,8 +166,8 @@
   }
 
   function subtituloCompartido(cal) {
-    if (Store.esPrivadoMio(cal.id)) return Store.estaBloqueado(cal.id) ? 'Privado · bloqueado en este teléfono' : 'Privado · solo tú lo ves';
-    // Todo calendario que no es privado lo ven los dos: la etiqueta sale de eso, no de la hoja
+    if (Store.esPrivadoMio(cal.id)) return 'Solo tú lo ves';
+    // Todos los demás los ven los dos: la etiqueta sale de eso, no de la hoja
     if (cal.id === 'festivos_mx') return 'Automático · lo ven los dos';
     if (cal.id === 'novios') return 'De los dos';
     const pareja = Store.P.perfil === 'Mariana' ? 'Arturo' : 'Mariana';
@@ -261,7 +262,7 @@
   async function elegirPerfil(texto) {
     const r = await pedirConfirmacion({
       titulo: '¿Quién usa este teléfono?',
-      texto: texto || 'Lo que hagas aquí quedará a tu nombre en el historial, y solo aquí verás tus calendarios privados.',
+      texto: texto || 'Lo que hagas aquí quedará a tu nombre en el historial, y solo aquí verás los calendarios que dejes solo para ti.',
       boton: 'Arturo', otra: 'Mariana', peligro: false
     });
     return r === 'ok' ? 'Arturo' : r === 'otra' ? 'Mariana' : '';
@@ -2891,7 +2892,7 @@
       String(c.entidad_id) === ev.id && c.autor === pareja && String(c.fecha_hora) > String(f.cursor || ''));
     const quien = esPareja ? pareja : 'El otro teléfono';
     if (Store.esPrivadoDeOtro(ev.calendario_id)) {
-      mostrarToast(`${quien} lo hizo privado: tus cambios no se pueden guardar`, { texto: 'Entendido', alTocar: () => {} });
+      mostrarToast(`${quien} ya no lo comparte: tus cambios no se pueden guardar`, { texto: 'Entendido', alTocar: () => {} });
       return null;
     }
     const alAbrir = JSON.parse(f.original);
@@ -3634,7 +3635,7 @@
               <div class="row-select-wrap">
                 <span class="cal-dot-inline" style="background:${colorCal(calSel)}"></span>
                 <select id="form-calendario" aria-label="Calendario">
-                  ${cals.map(c => `<option value="${esc(c.id)}" ${f.calendario_id === c.id ? 'selected' : ''}>${esc(c.nombre)}${Store.esPrivadoMio(c.id) ? ' (Privado)' : ''}</option>`).join('')}
+                  ${cals.map(c => `<option value="${esc(c.id)}" ${f.calendario_id === c.id ? 'selected' : ''}>${esc(c.nombre)}${Store.esPrivadoMio(c.id) ? ' (solo tú)' : ''}</option>`).join('')}
                 </select>
                 ${ICONOS.chevRight}
               </div>
@@ -3863,7 +3864,7 @@
         <h3 class="detail-title">${esc(inst.titulo)}</h3>
         <p class="detail-meta tabular">${esc(D.formatearFechaLarga(inst.fecha))} · ${esc(horarioStr)}</p>
         ${inst.esSerie ? `<p class="cal-filter-sub">Se repite: ${esc(D.textoRepeticion(inst.repeticion))}</p>` : ''}
-        ${esPrivado ? `<p class="private-note">${ICONOS.lock}<span>${bloqueado ? 'Bloqueado: escribe tu frase en Ajustes para leerlo.' : `Privado: ${esc(perfilPareja())} no lo ve y en la hoja va cifrado.`}</span></p>` : ''}
+        ${esPrivado ? `<p class="private-note">${ICONOS.lock}<span>${bloqueado ? 'Todavía usa frase: escríbela en Ajustes para leerlo.' : `Solo tú lo ves: a ${esc(perfilPareja())} no le aparece.`}</span></p>` : ''}
         ${!esAuto && duenoInstancia(inst) === 'ambos' ? `
           <div class="who-row">
             ${PERSONAS.map(p => `<span class="who-chip">${htmlAvatar(p, 26)}<span><b>${esc(p)}</b><small>${esc(estadoPersonaEnEvento(inst, p))}</small></span></span>`).join('')}
@@ -4030,42 +4031,26 @@
       </section>`;
   }
 
-  /** Sección «Privado (solo yo)» dentro de la edición de un calendario. */
-  function htmlPrivacidadCal(c, edit) {
+  /** Sección «Solo yo lo veo» dentro de la edición de un calendario. */
+  function htmlPrivacidadCal(c) {
     const pareja = perfilPareja();
     if (!Store.puedeSerPrivado(c.id)) {
       const motivo = c.id === 'festivos_mx' ? 'Se llena solo y lo ven los dos.'
         : c.id === 'novios' ? 'Es el calendario de los dos: siempre compartido.'
-        : 'Es el calendario personal que se comparte para coordinarse: siempre lo ven los dos. Para algo que solo veas tú, crea otro calendario y hazlo privado.';
+        : 'Es el calendario personal que se comparte para coordinarse: siempre lo ven los dos. Para algo que solo veas tú, crea otro calendario.';
       return `<p class="priv-sub" style="margin:8px 0 0">${esc(motivo)}</p>`;
     }
+    // Con frase todavía: primero se quita desde la tarjeta de arriba
+    if (Store.esCifradoMio(c.id)) return '';
     if (Store.esPrivadoMio(c.id)) {
-      if (Store.estaBloqueado(c.id)) return '';
       return `
         <div class="priv-box is-on">
-          <p class="priv-title">${ICONOS.lock}<span>Privado · solo tú lo ves</span></p>
-          <p class="priv-sub">${esc(pareja)} no ve este calendario. En la hoja de Google sus títulos, lugares y notas van cifrados con tu frase.</p>
-          <button type="button" class="btn-block" data-action="cal-make-shared" data-cal-id="${esc(c.id)}">Volver a compartir con ${esc(pareja)}</button>
+          <p class="priv-title">${ICONOS.lock}<span>Solo tú lo ves</span></p>
+          <p class="priv-sub">A ${esc(pareja)} no le aparecen este calendario ni sus eventos.</p>
+          <button type="button" class="btn-block" data-action="cal-make-shared" data-cal-id="${esc(c.id)}">Mostrar a ${esc(pareja)}</button>
         </div>`;
     }
-    if (!Store.cifradoDisponible()) return '';
-    if (!edit.privAbierto) {
-      return `<button type="button" class="btn-block" data-action="cal-priv-open">${ICONOS.lock}<span>Hacer privado (solo yo)</span></button>`;
-    }
-    return `
-      <div class="priv-box">
-        <p class="priv-title">${ICONOS.lock}<span>Hacer privado</span></p>
-        <p class="priv-sub">${esc(pareja)} dejará de ver este calendario y sus eventos. Elige una frase: con ella se cifran en tu teléfono antes de subir a la hoja. Si cambias de teléfono te la pediremos.</p>
-        <label class="visually-hidden" for="priv-pass">Frase</label>
-        <input type="password" id="priv-pass" class="field-input" autocomplete="new-password" placeholder="Frase (mínimo 8 caracteres)">
-        <label class="visually-hidden" for="priv-pass2">Repite la frase</label>
-        <input type="password" id="priv-pass2" class="field-input" autocomplete="new-password" placeholder="Repite la frase">
-        <p class="priv-warn">Guárdala en tu gestor de contraseñas: si la olvidas, nadie puede leer estos eventos desde la hoja.</p>
-        <div class="btn-row-2">
-          <button type="button" class="btn-block" data-action="cal-priv-close">Cancelar</button>
-          <button type="button" class="btn-block primary-white" data-action="cal-make-private" data-cal-id="${esc(c.id)}">Hacer privado</button>
-        </div>
-      </div>`;
+    return `<button type="button" class="btn-block" style="margin-top:6px" data-action="cal-make-private" data-cal-id="${esc(c.id)}">${ICONOS.lock}<span>Ocultar a ${esc(pareja)}</span></button>`;
   }
 
   /** Entrada a «Pareja y sincronización», con el estado a la vista. */
@@ -4164,7 +4149,7 @@
               <button type="button" class="btn-block" data-action="cancel-edit-cal">Cancelar</button>
               <button type="button" class="btn-block primary-white" data-action="save-edit-cal">Guardar</button>
             </div>
-            ${htmlPrivacidadCal(c, edit)}
+            ${htmlPrivacidadCal(c)}
             ${!esBase ? `<button type="button" class="btn-block danger" style="margin-top:6px" data-action="delete-cal" data-cal-id="${esc(c.id)}">${ICONOS.trash}<span>Eliminar calendario</span></button>` : ''}
           </div>
         `;
@@ -4207,38 +4192,26 @@
         ${plegados ? '' : raros.map(renderFilaCal).join('')}`;
     };
 
-    const bloqueados = cals.filter(c => Store.estaBloqueado(c.id));
-    const bannerBloqueo = bloqueados.map(c => `
+    // Los que quedaron de cuando se usaba frase: su dueño la quita con un toque
+    const conFrase = cals.filter(c => Store.esCifradoMio(c.id));
+    const bannerFrase = conFrase.map(c => `
       <div class="unlock-card" style="--cal:${colorCal(c)}">
-        <p class="unlock-title">${ICONOS.lock}<span>«${esc(c.nombre)}» es privado y está bloqueado aquí</span></p>
-        <p class="unlock-sub">Escribe la frase que usaste al hacerlo privado. Se pide otra vez al reinstalar la app o cambiar de teléfono, porque solo se guarda en tu teléfono.</p>
+        <p class="unlock-title">${ICONOS.lock}<span>«${esc(c.nombre)}» todavía usa frase</span></p>
+        <p class="unlock-sub">Ya no hace falta. Al quitarla, a ${esc(perfilPareja())} sigue sin aparecerle en la app, pero sus eventos se podrán leer en la hoja de Google.</p>
         <div class="unlock-row">
-          <label class="visually-hidden" for="unlock-pass-${esc(c.id)}">Frase de ${esc(c.nombre)}</label>
-          <input type="password" id="unlock-pass-${esc(c.id)}" class="field-input" autocomplete="current-password" placeholder="Tu frase">
-          <button type="button" class="btn-block primary-white" data-action="cal-unlock" data-cal-id="${esc(c.id)}">Abrir</button>
+          ${Store.estaBloqueado(c.id) ? `<label class="visually-hidden" for="unlock-pass-${esc(c.id)}">Frase de ${esc(c.nombre)}</label>
+          <input type="password" id="unlock-pass-${esc(c.id)}" class="field-input" autocomplete="current-password" placeholder="Tu frase">` : ''}
+          <button type="button" class="btn-block primary-white" data-action="cal-quitar-frase" data-cal-id="${esc(c.id)}">Quitar la frase</button>
         </div>
       </div>`).join('');
-
-    const ajenos = Store.S.calendarios.filter(c => !c.borrado && Store.esPrivadoDeOtro(c.id)).length;
-    const bannerAjenos = ajenos ? `
-      <div class="unlock-card">
-        <p class="unlock-title">${ICONOS.lock}<span>${ajenos === 1 ? `Hay 1 calendario privado de ${esc(perfilPareja())}` : `Hay ${ajenos} calendarios privados de ${esc(perfilPareja())}`}</span></p>
-        <p class="unlock-sub">No los ves porque son de ${esc(perfilPareja())}. Si alguno lo hiciste privado tú (por ejemplo, cuando este teléfono tenía el nombre equivocado), escribe tu frase y vuelve a ser tuyo.</p>
-        <div class="unlock-row">
-          <label class="visually-hidden" for="recover-pass">Tu frase</label>
-          <input type="password" id="recover-pass" class="field-input" autocomplete="current-password" placeholder="Tu frase">
-          <button type="button" class="btn-block primary-white" data-action="recover-private">Es mío</button>
-        </div>
-      </div>` : '';
 
     body.innerHTML = `
       ${bannerRed}
       ${htmlFilaSync()}
       ${htmlFilaWidget()}
       ${htmlApariencia()}
-      ${bannerBloqueo}
-      ${bannerAjenos}
-      <p class="priv-sub" style="margin:4px 0 0">Todos los calendarios los ven los dos. Solo los que hagas privados los ves tú nada más: toca el lápiz de uno → «Hacer privado».</p>
+      ${bannerFrase}
+      <p class="priv-sub" style="margin:4px 0 0">Los calendarios los ven los dos. Para que uno lo veas solo tú, toca su lápiz → «Ocultar a ${esc(perfilPareja())}».</p>
       ${grupos.map(g => `
         <section>
           <p class="section-caption cal-group-caption">${g.icono}<span>${esc(g.titulo)}</span></p>
@@ -4259,12 +4232,16 @@
       ${UI.nuevoCalAbierto ? `
         <div class="card-group">
           <div class="field-stack">
-            <label for="new-cal-name">Nuevo calendario compartido</label>
+            <label for="new-cal-name">Nuevo calendario</label>
             <input type="text" id="new-cal-name" class="field-input" placeholder="Ej. Viajes, Boda, Hogar…" value="${esc(UI.nuevoCalNombre)}" maxlength="40">
             <div class="color-swatches">
               ${PALETA_CALENDARIOS.map(col => `
                 <button type="button" class="color-swatch ${UI.nuevoCalColor === col ? 'active' : ''}" style="background:${colorEditorial('', col)}" data-action="pick-cal-color" data-color="${col}" aria-label="Color ${col}"></button>
               `).join('')}
+            </div>
+            <div class="cal-aviso-row">
+              <span><b>Solo yo lo veo</b><small>A ${esc(perfilPareja())} no le aparece</small></span>
+              <button type="button" class="ios-switch ${UI.nuevoCalSolo ? 'on' : ''}" role="switch" aria-checked="${UI.nuevoCalSolo}" aria-label="Solo yo lo veo" data-action="new-cal-solo"><span class="ios-switch-knob"></span></button>
             </div>
             <div class="btn-row-2" style="margin-top:6px">
               <button type="button" class="btn-block" data-action="cancel-new-cal">Cancelar</button>
@@ -4474,7 +4451,7 @@
             </span></div>`).join('')}
         </div>
       </section>
-      <p class="ics-sub">${privado ? `Solo tú los verás: «${esc(cal.nombre)}» es privado.` : 'Se agregan en los dos teléfonos. Es una copia: si luego cambias el original, aquí no cambia.'}</p>` : ''}
+      <p class="ics-sub">${privado ? `Solo tú los verás: «${esc(cal.nombre)}» no le aparece a ${esc(perfilPareja())}.` : 'Se agregan en los dos teléfonos. Es una copia: si luego cambias el original, aquí no cambia.'}</p>` : ''}
     `;
   }
 
@@ -4533,7 +4510,7 @@
           </button>`;
         }).join('')}
       </div>
-      ${privados.length ? `<p class="avail-empalme">${esc(privados.map(c => `«${c.nombre}»`).join(' y '))} ${privados.length === 1 ? 'es privado' : 'son privados'}. En el archivo se puede leer todo: guárdalo en un lugar seguro.</p>` : ''}
+      ${privados.length ? `<p class="avail-empalme">${esc(privados.map(c => `«${c.nombre}»`).join(' y '))} ${privados.length === 1 ? 'es' : 'son'} solo para ti. Quien tenga el archivo podrá leerlo.</p>` : ''}
     ` : '<div class="empty-day-box">Todavía no hay eventos que exportar.</div>';
   }
 
@@ -4809,7 +4786,7 @@
           </div>` : `<div class="empty-day-box">No hay un hueco así. Prueba con menos tiempo, otro horario u otros días.</div>`}
       </section>
       ${hayPlanesCapturados() ? '' : '<p class="ics-sub">La agenda está vacía. Agreguen sus planes para que esto sea confiable.</p>'}
-      <p class="ics-sub">Los calendarios privados de ${esc(perfilPareja())} no se toman en cuenta.</p>
+      <p class="ics-sub">Los calendarios que cada quien deja solo para sí no se toman en cuenta.</p>
       <button type="button" class="btn-block primary-white" data-action="hueco-proponer" ${n ? '' : 'disabled'}>${n > 1 ? `Proponer ${n} horarios` : n ? `Proponer a ${esc(perfilPareja())}` : 'Elige un horario'}</button>
     `;
   }
@@ -5005,7 +4982,7 @@
           <div class="card-group" style="border-color:rgba(255,59,48,0.45);margin-bottom:10px">
             <div class="field-stack">
               <label style="color:var(--alerta)">Los dos teléfonos están como ${esc(perfilActual)}</label>
-              <p style="margin:0;font-size:13px;color:var(--text-soft);line-height:1.45">Así el historial confunde quién hizo qué y los privados se cruzan. Si este teléfono no es de ${esc(perfilActual)}, toca ${esc(perfilPareja)} abajo.</p>
+              <p style="margin:0;font-size:13px;color:var(--text-soft);line-height:1.45">Así el historial confunde quién hizo qué y cada quien ve lo que el otro ocultó. Si este teléfono no es de ${esc(perfilActual)}, toca ${esc(perfilPareja)} abajo.</p>
             </div>
           </div>` : ''}
         <p class="section-caption">Este teléfono es de</p>
@@ -5622,6 +5599,7 @@
 
       case 'open-new-cal':
         UI.nuevoCalAbierto = true;
+        UI.nuevoCalSolo = false;
         UI.calEdit = null;
         pintarSheet();
         break;
@@ -5654,56 +5632,30 @@
         pintarSheet();
         break;
 
-      case 'cal-priv-open':
-      case 'cal-priv-close': {
-        if (!UI.calEdit) return;
-        const n = document.getElementById('edit-cal-name');
-        if (n) UI.calEdit.nombre = n.value;
-        UI.calEdit.privAbierto = accion === 'cal-priv-open';
-        pintarSheet();
-        break;
-      }
-
-      case 'cal-make-private': {
-        const calId = el.dataset.calId;
-        const f1 = (document.getElementById('priv-pass') || {}).value || '';
-        const f2 = (document.getElementById('priv-pass2') || {}).value || '';
-        if (f1.length < 8) { mostrarToast('La frase debe tener al menos 8 caracteres'); return; }
-        if (f1 !== f2) { mostrarToast('Las frases no coinciden'); return; }
-        el.disabled = true;
-        Store.hacerPrivado(calId, f1).then(r => {
-          if (!r.ok) { el.disabled = false; mostrarToast(r.error); return; }
-          UI.calEdit = null;
-          pintarSheet();
-          mostrarToast(`Listo: solo tú ves «${obtenerCalendario(calId).nombre}»`);
-        });
-        break;
-      }
-
+      case 'cal-make-private':
       case 'cal-make-shared': {
         const calId = el.dataset.calId;
-        const nombre = obtenerCalendario(calId).nombre;
-        if (!global.confirm(`¿Volver a compartir «${nombre}» con ${perfilPareja()}? Sus eventos se subirán sin cifrar.`)) return;
-        const r = Store.quitarPrivado(calId);
+        const ocultar = accion === 'cal-make-private';
+        const n = document.getElementById('edit-cal-name');
+        if (n && UI.calEdit) UI.calEdit.nombre = n.value;
+        const r = ocultar ? Store.hacerPrivado(calId) : Store.quitarPrivado(calId);
         if (!r.ok) { mostrarToast(r.error); return; }
-        UI.calEdit = null;
         pintarSheet();
-        mostrarToast(`«${nombre}» vuelve a ser compartido`);
+        const nombre = obtenerCalendario(calId).nombre;
+        mostrarToast(ocultar ? `Listo: solo tú ves «${nombre}»` : `${perfilPareja()} ya puede ver «${nombre}»`);
         break;
       }
 
-      case 'cal-unlock': {
+      case 'cal-quitar-frase': {
         const calId = el.dataset.calId;
         const inp = document.getElementById(`unlock-pass-${calId}`);
-        const frase = inp ? inp.value : '';
-        if (!frase) { mostrarToast('Escribe tu frase'); return; }
+        if (inp && !inp.value) { mostrarToast('Escribe tu frase'); return; }
         el.disabled = true;
-        Store.desbloquearPrivado(calId, frase).then(r => {
-          el.disabled = false;
-          if (!r.ok) { mostrarToast(r.error); return; }
-          pintarSheet();
-          mostrarToast('Calendario abierto en este teléfono');
-        });
+        const r = await Store.quitarFrase(calId, inp ? inp.value : '');
+        el.disabled = false;
+        if (!r.ok) { mostrarToast(r.error); return; }
+        pintarSheet();
+        mostrarToast(`«${obtenerCalendario(calId).nombre}» ya no usa frase`);
         break;
       }
 
@@ -5730,7 +5682,7 @@
         if (!cal) return;
         const n = Store.contarEventosCalendario(calId);
         const msg = n
-          ? `¿Eliminar «${cal.nombre}»? Sus ${n} ${n === 1 ? 'evento pasará' : 'eventos pasarán'} al calendario Novios.`
+          ? `¿Eliminar «${cal.nombre}»? Sus ${n} ${n === 1 ? 'evento pasará' : 'eventos pasarán'} al calendario Novios${Store.esPrivadoMio(calId) ? ` y ${perfilPareja()} ${n === 1 ? 'lo' : 'los'} verá` : ''}.`
           : `¿Eliminar «${cal.nombre}»?`;
         if (!global.confirm(msg)) return;
         Store.eliminarCalendario(calId);
@@ -5753,6 +5705,15 @@
         break;
       }
 
+      case 'new-cal-solo': {
+        const n = document.getElementById('new-cal-name');
+        if (n) UI.nuevoCalNombre = n.value;
+        if (!UI.nuevoCalSolo && Store.motivoSinOcultar()) { mostrarToast(Store.motivoSinOcultar()); return; }
+        UI.nuevoCalSolo = !UI.nuevoCalSolo;
+        pintarSheet();
+        break;
+      }
+
       case 'create-new-cal': {
         const inp = document.getElementById('new-cal-name');
         const nombre = inp ? inp.value.trim() : '';
@@ -5764,7 +5725,8 @@
           nombre,
           color: UI.nuevoCalColor,
           grupo: 'compartidos',
-          compartido: 'Compartido'
+          compartido: 'Compartido',
+          privado_de: UI.nuevoCalSolo ? perfilYo() : ''
         });
         UI.nuevoCalAbierto = false;
         UI.nuevoCalNombre = '';
@@ -5802,7 +5764,7 @@
         if (nuevo !== Store.P.perfil) {
           const r = await pedirConfirmacion({
             titulo: `¿Este teléfono es de ${nuevo}?`,
-            texto: `Desde ahora lo que hagas aquí quedará a nombre de ${nuevo} y verás los calendarios privados de ${nuevo} (con su frase). Cámbialo solo si el teléfono es de ${nuevo}.`,
+            texto: `Desde ahora lo que hagas aquí quedará a nombre de ${nuevo} y verás los calendarios que ${nuevo} dejó solo para sí. Cámbialo solo si el teléfono es de ${nuevo}.`,
             boton: `Sí, soy ${nuevo}`, peligro: false
           });
           if (r !== 'ok') break;
@@ -5811,19 +5773,6 @@
         pintarSheet();
         renderTopbar();
         mostrarToast(`Este teléfono es de ${nuevo}`);
-        break;
-      }
-
-      case 'recover-private': {
-        const inp = document.getElementById('recover-pass');
-        const frase = inp ? inp.value : '';
-        if (!frase) { mostrarToast('Escribe tu frase'); return; }
-        el.disabled = true;
-        const r = await Store.recuperarPrivados(frase);
-        el.disabled = false;
-        if (!r.ok) { mostrarToast(r.error); return; }
-        pintarSheet();
-        mostrarToast(r.n === 1 ? 'Calendario recuperado: es tuyo otra vez' : `${r.n} calendarios recuperados`);
         break;
       }
 
@@ -6729,7 +6678,7 @@
     if (Store.S.conn.url && Store.S.conn.clave) {
       if (!Store.P.perfilConfirmado && !(global.location.hash || '').includes('vincular=')) {
         setTimeout(async () => {
-          const quien = await elegirPerfil('Confirma quién usa este teléfono. Lo que hagas aquí quedará a ese nombre en el historial, y solo aquí verás sus calendarios privados.');
+          const quien = await elegirPerfil('Confirma quién usa este teléfono. Lo que hagas aquí quedará a ese nombre en el historial, y solo aquí verás los calendarios que dejes solo para ti.');
           if (quien) {
             Store.fijarPerfil(quien);
             renderTodo(false);

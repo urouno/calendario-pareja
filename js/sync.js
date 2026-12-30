@@ -62,10 +62,12 @@
       .sort((a, b) => (a.en < b.en ? -1 : a.en > b.en ? 1 : 0));
   }
 
-  /* ================= Calendarios privados (cifrados en el teléfono) =================
-   * Un calendario privado sube sus eventos cifrados con AES-GCM. La llave se deriva de una
-   * frase que solo conoce su dueño (PBKDF2), así que ni la hoja ni la pareja leen el contenido.
-   * Fechas y horas siguen en claro para poder sincronizar; título, lugar, invitados y notas no.
+  /* ================= Calendarios que solo ve su dueño =================
+   * `privado_de` dice quién lo ve: en el teléfono de la otra persona no aparecen ni el calendario
+   * ni sus eventos. Es un filtro de la app: en la hoja se guarda todo en claro.
+   *
+   * Antes, además, se cifraban con una frase (AES-GCM). Ya no se crean así, pero los que quedaron
+   * (los que tienen `verificador`) siguen cifrados hasta que su dueño toca «Quitar la frase».
    */
   const TITULO_PRIVADO = '🔒 Privado';
   const CAMPOS_CIFRADOS = ['titulo', 'ubicacion', 'invitados', 'notas', 'monto'];
@@ -151,9 +153,14 @@
     return !!d && d === (P.perfil || '');
   }
 
-  /** Privado mío pero este teléfono aún no tiene la frase para leerlo. */
+  /** Mío y de los de antes: sus eventos siguen cifrados con frase. */
+  function esCifradoMio(calId) {
+    return esPrivadoMio(calId) && !!calendarioPorId(calId).verificador;
+  }
+
+  /** Cifrado mío pero este teléfono aún no tiene la frase para leerlo. */
   function estaBloqueado(calId) {
-    return esPrivadoMio(calId) && !fraseDe(calId);
+    return esCifradoMio(calId) && !fraseDe(calId);
   }
 
   /**
@@ -161,7 +168,7 @@
    * hoja cuyo Apps Script aún no guarda la columna `cifrado` (se perderían los datos).
    */
   function motivoBloqueoOp(o) {
-    if (!o || o.hoja !== 'Eventos' || !o.fila || !esPrivadoMio(o.fila.calendario_id)) return '';
+    if (!o || o.hoja !== 'Eventos' || !o.fila || !esCifradoMio(o.fila.calendario_id)) return '';
     if (!cifradoDisponible()) return 'sin-cripto';
     if (!fraseDe(o.fila.calendario_id)) return 'sin-frase';
     if (S.conn.url && S.servidorV5 === false) return 'script-viejo';
@@ -171,15 +178,16 @@
   async function prepararFilaParaEnvio(o) {
     const fila = Object.assign({}, o.fila);
     if (o.hoja !== 'Eventos') return fila;
-    if (!esPrivadoMio(fila.calendario_id)) {
-      fila.cifrado = '';
+    // Un evento que este teléfono no pudo abrir conserva su contenido cifrado tal cual
+    const loc = S.eventos.find(e => e.id === fila.id);
+    const sinAbrir = fila.titulo === TITULO_PRIVADO && loc && loc.cifrado;
+    if (!esCifradoMio(fila.calendario_id)) {
+      fila.cifrado = sinAbrir ? loc.cifrado : '';
       return fila;
     }
     fila.comentarios = '';
     fila.llegada = '';
-    // Un evento que este teléfono no pudo abrir conserva su contenido cifrado tal cual
-    const loc = S.eventos.find(e => e.id === fila.id);
-    if (fila.titulo === TITULO_PRIVADO && loc && loc.cifrado) {
+    if (sinAbrir) {
       fila.cifrado = loc.cifrado;
       return fila;
     }
@@ -644,40 +652,6 @@
     programarSync(300);
   }
 
-  /**
-   * Calendarios marcados como privados de la otra persona que en realidad son tuyos
-   * (se hicieron privados cuando este teléfono tenía el perfil equivocado). La frase lo prueba:
-   * solo quien lo hizo privado la conoce. Regresa cuántos se recuperaron.
-   */
-  async function recuperarPrivados(frase) {
-    const f = String(frase || '');
-    if (!cifradoDisponible()) return { ok: false, error: 'Este navegador no permite descifrar.' };
-    const candidatos = S.calendarios.filter(c => !c.borrado && c.privado_de && c.privado_de !== P.perfil);
-    let n = 0;
-    for (const cal of candidatos) {
-      const llave = await llaveConFrase(cal.id, f);
-      let coincide = false;
-      try {
-        if (cal.verificador) coincide = await descifrarTexto(llave, cal.verificador) === MARCA_VERIFICADOR;
-        else {
-          const muestra = S.eventos.find(e => e.calendario_id === cal.id && e.cifrado);
-          if (muestra) { await descifrarTexto(llave, muestra.cifrado); coincide = true; }
-        }
-      } catch (_) { coincide = false; }
-      if (!coincide) continue;
-      P.frasesPrivadas = Object.assign({}, P.frasesPrivadas, { [cal.id]: f });
-      agregarOEditarCalendario({ id: cal.id, privado_de: P.perfil });
-      await descifrarEventos(S.eventos.filter(e => e.calendario_id === cal.id));
-      n++;
-    }
-    if (!n) return { ok: false, error: 'Esa frase no abre ningún calendario.' };
-    guardarPrefs();
-    guardarLocal();
-    notificar('datos');
-    programarSync(300);
-    return { ok: true, n };
-  }
-
   async function sincronizar(manual, alSalir) {
     if (!S.conn.url || !S.conn.clave) {
       estadoRed = 'off';
@@ -717,7 +691,7 @@
       for (let i = 0; i < lote.length; i++) {
         const o = lote[i];
         const fila = await prepararFilaParaEnvio(o);
-        const porPartes = S.servidorV6 && o.base && o.tipoCambio !== 'importar' && !esPrivadoMio(o.fila.calendario_id);
+        const porPartes = S.servidorV6 && o.base && o.tipoCambio !== 'importar' && !esCifradoMio(o.fila.calendario_id);
         // Sin nada que aplicar, la hoja solo la crea si alguien quitó esa fila: una parte sola dejaría un evento incompleto
         if (porPartes) ops.push({ hoja: o.hoja, fila, tipoCambio: o.tipoCambio, completa: false, deltas: [] });
         ops.push({
@@ -725,9 +699,9 @@
           fila: porPartes ? soloCampos(fila, Object.keys(o.base)) : fila,
           tipoCambio: o.tipoCambio,
           completa: o.completa !== false,
-          // Las notas de un evento privado no se suben (en claro irían a la hoja)
+          // Las notas de un evento cifrado no se suben (en claro irían a la hoja)
           deltas: o.completa === false
-            ? (o.hoja === 'Eventos' && esPrivadoMio(o.fila.calendario_id) ? o.deltas.filter(d => d.campo !== 'comentarios') : o.deltas)
+            ? (o.hoja === 'Eventos' && esCifradoMio(o.fila.calendario_id) ? o.deltas.filter(d => d.campo !== 'comentarios') : o.deltas)
             : undefined
         });
       }
@@ -802,7 +776,7 @@
       S.servidorV6 = Number(json.esquema) >= 6;
       // La hoja acaba de aprender a guardar montos: suben los que se escribieron antes
       const porSubir = S.servidorV6 && eraV6 === false
-        ? S.eventos.filter(e => !e.borrado && (e.monto || e.horarios) && !esPrivadoMio(e.calendario_id) &&
+        ? S.eventos.filter(e => !e.borrado && (e.monto || e.horarios) && !esCifradoMio(e.calendario_id) &&
             !(json.eventos || []).some(r => r && r.id === e.id && (r.monto || r.horarios))).map(e => ({ id: e.id, monto: e.monto || '', horarios: e.horarios || '' }))
         : [];
       const editados = lote.filter(o => o.base).map(o => S.eventos.find(e => e.id === o.fila.id)).filter(e => e && !e.borrado);
@@ -956,7 +930,7 @@
       S.eventos.push(existente);
     } else {
       const antes = serializarEventoFila(existente);
-      const entera = esNuevo || esPrivadoMio(existente.calendario_id);
+      const entera = esNuevo || esCifradoMio(existente.calendario_id);
       const reglaAntes = {
         repeticion: existente.repeticion || 'nunca',
         inicio_fecha: existente.inicio_fecha
@@ -1308,11 +1282,12 @@
         nombre: String(datosCal.nombre || 'Nuevo calendario').trim(),
         color: colorSeguro(datosCal.color),
         grupo: datosCal.grupo || 'mis',
-        compartido: datosCal.compartido || 'Compartido',
+        compartido: datosCal.privado_de ? '' : datosCal.compartido || 'Compartido',
         orden: ordenMax + 1,
         actualizado_en: ahora,
         borrado: false
       };
+      if (datosCal.privado_de) cal.privado_de = datosCal.privado_de;
       S.calendarios.push(cal);
     } else {
       Object.assign(cal, datosCal, { id: cal.id, actualizado_en: ahora });
@@ -1320,7 +1295,10 @@
       cal.nombre = String(cal.nombre || '').trim() || 'Calendario';
     }
     S.calendarios.sort((a, b) => (a.orden || 99) - (b.orden || 99));
-    encolarOperacion('Calendarios', {
+    // Quién lo ve solo se manda si cambió aquí: así, renombrarlo no muestra lo que la pareja acaba de ocultar
+    const tocaPrivado = 'privado_de' in datosCal || 'verificador' in datosCal ||
+      S.cola.some(o => o.hoja === 'Calendarios' && o.fila.id === cal.id && 'privado_de' in o.fila);
+    encolarOperacion('Calendarios', Object.assign({
       id: cal.id,
       nombre: cal.nombre,
       color: cal.color,
@@ -1328,10 +1306,8 @@
       compartido: cal.compartido,
       orden: cal.orden,
       actualizado_en: cal.actualizado_en,
-      borrado: cal.borrado ? 'sí' : '',
-      privado_de: cal.privado_de || '',
-      verificador: cal.verificador || ''
-    }, 'calendario');
+      borrado: cal.borrado ? 'sí' : ''
+    }, tocaPrivado ? { privado_de: cal.privado_de || '', verificador: cal.verificador || '' } : null), 'calendario');
     notificar('datos');
     return cal;
   }
@@ -1360,79 +1336,64 @@
     return true;
   }
 
-  /** Vuelve a subir todos los eventos del calendario (cifrados o en claro, según quede). */
+  /** Vuelve a subir todos los eventos del calendario, ya sin cifrar. */
   function resubirEventosDe(calId) {
     const ahora = ahoraIso();
     S.eventos.forEach(ev => {
       if (ev.calendario_id !== calId) return;
-      ev.actualizado_en = ahora;
+      ev.actualizado_en = ahora > String(ev.actualizado_en) ? ahora : ev.actualizado_en;
       encolarOperacion('Eventos', serializarEventoFila(ev), ev.borrado ? 'eliminar' : 'editar');
     });
   }
 
-  /** Calendarios que pueden volverse privados (los de la pareja y los festivos no). */
+  /** Calendarios que puede ver solo uno (los de la pareja y los festivos no). */
   function puedeSerPrivado(calId) {
     return ['novios', 'arturo', 'mariana', 'festivos_mx'].indexOf(calId) < 0;
   }
 
-  /**
-   * Hace privado un calendario: solo quien lo hace lo verá. Sus eventos se cifran en este
-   * teléfono antes de subir y la pareja deja de verlo.
-   */
-  async function hacerPrivado(calId, frase) {
-    const f = String(frase || '');
+  /** Por qué ahora no se puede ocultar un calendario, o ''. */
+  function motivoSinOcultar() {
+    return S.conn.url && S.servidorV5 === false ? 'Primero actualiza el Apps Script de la hoja (versión 5) y sincroniza.' : '';
+  }
+
+  /** Lo deja solo para mí: en el teléfono de la pareja no aparecen ni el calendario ni sus eventos. */
+  function hacerPrivado(calId) {
     const cal = calendarioPorId(calId);
-    if (!cal || cal.borrado || !puedeSerPrivado(calId)) return { ok: false, error: 'Este calendario no puede ser privado.' };
-    if (!cifradoDisponible()) return { ok: false, error: 'Este navegador no permite cifrar. Ábrelo desde Safari actualizado.' };
-    if (f.length < 8) return { ok: false, error: 'La frase debe tener al menos 8 caracteres.' };
-    if (S.conn.url && S.servidorV5 === false) {
-      return { ok: false, error: 'Primero actualiza el Apps Script de la hoja (versión 5) y sincroniza.' };
-    }
-    if (cal.privado_de && cal.privado_de !== P.perfil) return { ok: false, error: 'Este calendario es privado de tu pareja.' };
-    const llave = await llaveConFrase(calId, f);
-    const verificador = await cifrarTexto(llave, MARCA_VERIFICADOR);
-    P.frasesPrivadas = Object.assign({}, P.frasesPrivadas, { [calId]: f });
-    guardarPrefs();
-    agregarOEditarCalendario({ id: calId, privado_de: P.perfil, verificador, compartido: '' });
-    resubirEventosDe(calId);
-    notificar('datos');
+    if (!cal || cal.borrado || !puedeSerPrivado(calId) || cal.privado_de) return { ok: false, error: 'Este calendario no se puede ocultar.' };
+    if (motivoSinOcultar()) return { ok: false, error: motivoSinOcultar() };
+    agregarOEditarCalendario({ id: calId, privado_de: P.perfil, verificador: '', compartido: '' });
     return { ok: true };
   }
 
-  /** Lo vuelve a compartir: sus eventos se suben otra vez en claro. */
+  /** La pareja lo vuelve a ver. */
   function quitarPrivado(calId) {
-    const cal = calendarioPorId(calId);
-    if (!cal || !esPrivadoMio(calId)) return { ok: false, error: 'Este calendario no es privado tuyo.' };
-    if (!fraseDe(calId)) return { ok: false, error: 'Primero desbloquéalo con tu frase.' };
+    if (!esPrivadoMio(calId)) return { ok: false, error: 'Este calendario no es solo tuyo.' };
+    if (esCifradoMio(calId)) return { ok: false, error: 'Primero quítale la frase.' };
     agregarOEditarCalendario({ id: calId, privado_de: '', verificador: '', compartido: 'Compartido' });
-    resubirEventosDe(calId);
-    notificar('datos');
     return { ok: true };
   }
 
-  /** En un teléfono nuevo: guarda la frase si coincide y abre los eventos ya descargados. */
-  async function desbloquearPrivado(calId, frase) {
-    const f = String(frase || '');
+  /**
+   * Un calendario de los de antes deja de usar frase: sus eventos suben otra vez, sin cifrar.
+   * Sigue siendo solo de su dueño. `frase` hace falta si este teléfono no la tiene guardada.
+   */
+  async function quitarFrase(calId, frase) {
     const cal = calendarioPorId(calId);
-    if (!cal || !esPrivadoMio(calId)) return { ok: false, error: 'Este calendario no es privado tuyo.' };
+    if (!cal || !esCifradoMio(calId)) return { ok: false, error: 'Este calendario ya no usa frase.' };
     if (!cifradoDisponible()) return { ok: false, error: 'Este navegador no permite descifrar.' };
-    const llave = await llaveConFrase(calId, f);
+    const f = fraseDe(calId) || String(frase || '');
     try {
-      if (cal.verificador) {
-        if (await descifrarTexto(llave, cal.verificador) !== MARCA_VERIFICADOR) throw new Error('x');
-      } else {
-        const muestra = S.eventos.find(e => e.calendario_id === calId && e.cifrado);
-        if (muestra) await descifrarTexto(llave, muestra.cifrado);
-      }
+      if (await descifrarTexto(await llaveConFrase(calId, f), cal.verificador) !== MARCA_VERIFICADOR) throw new Error('x');
     } catch (_) {
       return { ok: false, error: 'La frase no coincide.' };
     }
     P.frasesPrivadas = Object.assign({}, P.frasesPrivadas, { [calId]: f });
     guardarPrefs();
-    await descifrarEventos(S.eventos.filter(e => e.calendario_id === calId));
-    guardarLocal();
+    // Solo se abre lo que este teléfono aún no había podido leer: lo demás puede tener cambios más nuevos
+    await descifrarEventos(S.eventos.filter(e => e.calendario_id === calId && e.titulo === TITULO_PRIVADO));
+    agregarOEditarCalendario({ id: calId, verificador: '' });
+    resubirEventosDe(calId);
     notificar('datos');
-    programarSync(300);
     return { ok: true };
   }
 
@@ -1575,11 +1536,11 @@
     if (bloqueadas.length && bloqueadas.length === pend) {
       return {
         codigo: 'pend',
-        titulo: `${pend} ${pend === 1 ? 'cambio privado' : 'cambios privados'} en espera`,
+        titulo: `${pend} ${pend === 1 ? 'cambio' : 'cambios'} en espera`,
         detalle: bloqueadas.indexOf('script-viejo') >= 0
           ? 'Actualiza el Apps Script de la hoja (versión 5) para subirlos cifrados.'
           : bloqueadas.indexOf('sin-frase') >= 0
-            ? 'Desbloquea tu calendario privado con tu frase en Ajustes.'
+            ? 'Un calendario tuyo todavía usa frase: escríbela en Ajustes.'
             : 'Este navegador no permite cifrar.'
       };
     }
@@ -1660,27 +1621,37 @@
     analizarVinculo,
     configurarConexion,
     fijarPerfil,
-    recuperarPrivados,
     desconectarHoja,
     obtenerInfoEstado,
-    // Lo privado de la pareja no existe para este teléfono
+    // Lo que la pareja dejó solo para sí no existe para este teléfono
     calendariosActivos: () => S.calendarios.filter(c => !c.borrado && !esPrivadoDeOtro(c.id)),
     calendariosVisiblesSet: () => {
       const ocultos = new Set(P.ocultos || []);
       return new Set(S.calendarios.filter(c => !c.borrado && !ocultos.has(c.id) && !esPrivadoDeOtro(c.id)).map(c => c.id));
     },
     eventosVisibles: () => S.eventos.filter(e => !esPrivadoDeOtro(e.calendario_id)),
-    cambiosVisibles: () => (S.cambiosRecientes || []).filter(ch => !esPrivadoDeOtro(String(ch.calendario_id || ''))),
+    /** Historial sin lo oculto, también si el evento pasó después a un calendario oculto. */
+    cambiosVisibles: () => {
+      const porId = new Map(S.eventos.map(e => [e.id, e]));
+      return (S.cambiosRecientes || []).filter(ch => {
+        const ev = porId.get(String(ch.entidad_id));
+        return !esPrivadoDeOtro(String(ch.calendario_id || '')) && !(ev && esPrivadoDeOtro(ev.calendario_id));
+      }).map(ch => {
+        // La hoja tapa estos títulos para los dos: su dueño los toma de su propia copia
+        const ev = ch.titulo === TITULO_PRIVADO && porId.get(String(ch.entidad_id));
+        return ev ? Object.assign({}, ch, { titulo: ev.titulo }) : ch;
+      });
+    },
     TITULO_PRIVADO,
-    cifradoDisponible,
     puedeSerPrivado,
     esPrivadoMio,
     esPrivadoDeOtro,
+    esCifradoMio,
     estaBloqueado,
-    duenoPrivado,
+    motivoSinOcultar,
     hacerPrivado,
     quitarPrivado,
-    desbloquearPrivado,
+    quitarFrase,
     fijarPlegados: v => {
       P.calsPlegados = !!v;
       guardarPrefs();
@@ -1691,7 +1662,7 @@
      */
     filtroVisibilidad: () => {
       const ocultos = new Set(P.ocultos || []);
-      const foco = FOCOS[P.foco] || null;
+      const foco = FOCOS[P.foco] && !FOCOS[P.foco].every(esPrivadoDeOtro) ? FOCOS[P.foco] : null;
       return calId => !ocultos.has(calId) && !esPrivadoDeOtro(calId) && (!foco || foco.indexOf(calId) >= 0);
     },
     /** Para los avisos: el filtro rápido es para mirar, no debe callar a los demás calendarios. */

@@ -38,7 +38,7 @@ Editorial, cálido y tranquilo: 80 % neutros y el color solo para informar.
   - *Novios*, *Arturo*, *Mariana*, *Finanzas y pagos*, *Cumpleaños*, *Días festivos de México* (precargados automáticamente) y *Recordatorios programados*.
   - Cada persona puede mostrar u ocultar calendarios con una palomita en su teléfono sin borrar nada.
   - Los calendarios que no tienen eventos en el mes se pliegan en una sola fila («2 sin eventos en dic») para no estorbar.
-  - **Calendarios privados**: al editar un calendario (por ejemplo *Finanzas y pagos*) puedes elegir **Hacer privado (solo yo)** con una frase. Tu pareja deja de verlo, y su título, lugar, invitados y notas se cifran en tu teléfono (AES-GCM) antes de subir a la hoja: ahí solo se lee «🔒 Privado». Las fechas y horas siguen en claro para poder sincronizar. En otro teléfono tuyo la app te pide la frase para abrirlos.
+  - **Calendarios que solo ves tú**: al crear uno, activa **Solo yo lo veo**; en uno que ya existe, toca el lápiz → **Ocultar a (tu pareja)**. En su teléfono no aparecen ni el calendario ni sus eventos. No hay frase ni cifrado: es un filtro de la app, y quien abra la hoja de Google sí puede leerlos. *Novios*, *Arturo*, *Mariana* y los festivos siempre los ven los dos.
 - **Crear y mover rápido**:
   - **En una línea**: escribe «Cena viernes 8 pm» y la fecha y la hora se llenan solas. También entiende «mañana», «el 20», «del 26 al 29 de diciembre», «de 4 a 6», «por 2 horas», «todos los martes» o «cada mes». Debajo del título se ve lo que entendió, con una ✕ para dejar el texto tal cual. La lectura está en `js/rapido.js` y funciona sin internet. También entiende repeticiones: «lunes y miércoles», «primer lunes de cada mes», «cada 3 días», «10 veces», «hasta el 30 de enero».
   - **Sugerencias**: al escribir un título que ya usaron, un toque copia su calendario, lugar, duración y aviso.
@@ -53,16 +53,15 @@ Editorial, cálido y tranquilo: 80 % neutros y el color solo para informar.
   - Título, inicio y fin, todo el día, repetición, ubicación o videollamada, invitados, calendario, avisos y notas.
 - **Repetición a la medida**: cada N días, semanas, meses o años; varios días de la semana; «el segundo martes», «el último viernes» o «el último día del mes». Termina nunca, en una fecha o tras varias veces.
   - Al editar o borrar se elige **Solo esta fecha**, **Esta y las siguientes** o **Toda la serie**.
-- **Dos avisos por evento** y, al editar un calendario, el aviso que llevan sus eventos nuevos (se elige en cada teléfono). En una notificación, lo privado solo dice «Privado».
-- **Importar y exportar `.ics`** (Ajustes, hasta abajo): trae eventos de Calendario de iPhone, Google u Outlook, o guarda una copia. Importar el mismo archivo dos veces no duplica. Lo privado queda fuera de la copia salvo que lo elijas, porque en el archivo va sin cifrar.
+- **Dos avisos por evento** y, al editar un calendario, el aviso que llevan sus eventos nuevos (se elige en cada teléfono). En una notificación, lo que solo ves tú dice nada más «Privado», por si la pantalla está a la vista.
+- **Importar y exportar `.ics`** (Ajustes, hasta abajo): trae eventos de Calendario de iPhone, Google u Outlook, o guarda una copia. Importar el mismo archivo dos veces no duplica. Lo que solo ves tú queda fuera de la copia salvo que lo elijas.
 - **Base de datos privada fuera del repositorio público**:
   - Este repositorio no contiene IDs ni URLs de la base de datos. Todo se guarda primero en el dispositivo (*offline-first*) y se sincroniza con tu propia hoja de Google Sheets registrando además el historial de cambios en la pestaña `Cambios`.
 - **Vinculación en pareja con Código o QR**:
   - Sin claves que inventar: pega la URL `/exec` en cualquier iPhone y queda vinculado (la hoja genera su clave sola). Para tu pareja, el iPhone vinculado muestra un **QR** y un código `AG-...`.
-  - Los calendarios privados no dependen de esta clave: se cifran con una frase aparte que eliges solo si haces privado un calendario.
 - **Widget y avisos con la app cerrada**: con Scriptable (gratis). Lo próximo, hoy de los dos o el mes, y avisos en cada iPhone. Se instala desde Ajustes › Widget y avisos. Guía y límites en [widgets/README.md](widgets/README.md).
 - **Para coordinarse**:
-  - **Buscar hueco**: duración, días y horario; propone hasta 6 ratos en que los dos están libres. No toma en cuenta los calendarios privados de la otra persona.
+  - **Buscar hueco**: duración, días y horario; propone hasta 6 ratos en que los dos están libres. No toma en cuenta los calendarios que la otra persona dejó solo para sí.
   - **Propuestas con hasta 3 horarios**: la otra persona elige uno y ve con qué se le empalma.
   - **Propuestas › Cambios**: qué cambió la otra persona, qué decía antes y cuándo. Un punto en Propuestas avisa si hay cambios nuevos.
   - **Resumen de la semana**: planes juntos, pagos y huecos para los dos.
@@ -89,13 +88,12 @@ Cuando cambie `Code.gs`, pégalo de nuevo y entra a **Implementar → Administra
 
 Esta versión agrega las columnas `propuesta`, `propuesta_para`, `llegada` y `comentarios` a la pestaña `Eventos`. Pega el nuevo `Code.gs` y publica una **Nueva versión** como se indica arriba: la primera sincronización las crea solas. Mientras no actualices el Apps Script, la app funciona igual, pero las propuestas, la llegada y las notas no se guardan en la hoja y se borran en la siguiente sincronización.
 
-### Calendarios privados (esquema 5)
+### Calendarios que solo ve uno (esquema 5)
 
-Esta versión agrega la columna `cifrado` a `Eventos` y `privado_de` y `verificador` a `Calendarios`. **Actualiza el Apps Script antes de hacer privado un calendario**: si la hoja aún tiene la versión anterior, la app no te deja hacerlo (se perdería el contenido cifrado).
+Usa la columna `privado_de` de `Calendarios` (`Arturo`, `Mariana` o vacía). Si la hoja aún tiene un Apps Script anterior, la app pide actualizarlo antes de ocultar.
 
-- **Guarda tu frase** en tu gestor de contraseñas. Nadie puede recuperarla: sin ella, los eventos privados quedan ilegibles en la hoja.
-- La pestaña `Cambios` conserva el historial anterior con los títulos en claro. La app ya no se los manda a tu pareja, pero si quieres limpiarlo borra esas filas a mano en la hoja.
-- Las notas entre los dos y «¿Llegamos juntos?» no aparecen en eventos privados.
+- Hasta la v36 estos calendarios se cifraban con una frase (columnas `cifrado` y `verificador`). Los que quedaron así siguen funcionando; en **Ajustes** su dueño toca **Quitar la frase** y sus eventos suben otra vez sin cifrar.
+- Las notas entre los dos y «¿Llegamos juntos?» no aparecen en estos eventos.
 
 ### Repetición a la medida y dos avisos (sin cambio de hoja)
 
@@ -132,9 +130,8 @@ Teclas: `N` nuevo · `H` hoy · `←` `→` anterior y siguiente · `/` buscar �
 ## Notas importantes
 
 - **La URL `/exec`, el código `AG-…`, el QR y el enlace `#vincular=` dan acceso a la agenda**: compártelos solo con tu pareja. Si se filtran, haz una implementación nueva (cambia la URL), borra la propiedad `CLAVE_ACCESO` en Apps Script y vuelve a vincular los dos teléfonos.
-- **Quién es quién**: al vincular, la app pregunta quién usa el teléfono (Arturo o Mariana). Eso decide a nombre de quién quedan los cambios y qué calendarios privados ves. Se puede cambiar en **Pareja y sincronización → Este teléfono es de**. Si los dos teléfonos quedan con el mismo nombre, la app lo avisa (cada teléfono se anota en la pestaña `Ajustes`).
+- **Quién es quién**: al vincular, la app pregunta quién usa el teléfono (Arturo o Mariana). Eso decide a nombre de quién quedan los cambios y qué calendarios ocultos ves. Se puede cambiar en **Pareja y sincronización → Este teléfono es de**. Si los dos teléfonos quedan con el mismo nombre, la app lo avisa (cada teléfono se anota en la pestaña `Ajustes`).
 - **Historial**: cada cambio queda a nombre del teléfono que lo envió.
-- **Calendarios privados**: la frase solo se guarda en tu teléfono; al reinstalar la app hay que escribirla otra vez. Si uno quedó a nombre de la otra persona, en **Ajustes** escribe tu frase en «Es mío» y vuelve a ser tuyo.
 - **Puedes volver a vincular cuando quieras** pegando la URL `/exec` (por ejemplo, si borras la app para reinstalarla).
 - **Sincronización**: el estado y el código de vinculación están en **Ajustes → Pareja y sincronización**. Si algo falla, el botón de personas (arriba) muestra un «!» hasta que se logre.
 - **Avisos**: una web instalada en iPhone no puede programar notificaciones con la app cerrada. En cada teléfono se elige quién avisa: nadie, Agenda (solo abierta) o Scriptable (también cerrada). Nunca los dos, para que no suenen dos veces.

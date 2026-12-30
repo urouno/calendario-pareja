@@ -2690,7 +2690,7 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
 
 .cal-fold-row.open .cal-fold-chevron svg { transform: rotate(180deg); }
 
-/* ===== Calendarios privados ===== */
+/* ===== Calendarios que solo ve su dueño ===== */
 .cal-filter-sub.is-private { color: var(--warn-texto); }
 
 .priv-box {
@@ -2737,13 +2737,6 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
   font-size: 13px;
   line-height: 1.4;
   color: var(--text-soft);
-}
-
-.priv-warn {
-  margin: 0;
-  font-size: 12px;
-  line-height: 1.4;
-  color: var(--warn-texto);
 }
 
 .unlock-card {
