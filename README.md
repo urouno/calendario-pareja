@@ -18,6 +18,7 @@ Aplicación web progresiva (PWA) minimalista en modo oscuro (**Agenda Nocturna**
   - **Detalle del evento**: quién va, **«¿Llegamos juntos?»** (quién pasa por quién) y **notas entre los dos** dentro del evento.
   - **Finanzas del mes**: cortes y pagos en una sola lista (atrasados, hoy, próximos 7 días, más adelante, hechos) con barra de avance y marcar pagado en un toque.
   - **Próximo plan juntos** siempre a la vista en la barra inferior.
+- **También en computadora** (desde 1024 px de ancho): panel lateral con mini calendario, próximo plan, bandeja y calendarios; mes a toda la altura con el día elegido al lado; semana en siete columnas. Teclas: `N` nuevo, `H` hoy, `←` `→` mover, `/` buscar, `A` `M` `S` `D` vistas, `Esc` cerrar.
 - **Calendarios por color con visibilidad independiente**:
   - *Novios*, *Arturo*, *Mariana*, *Finanzas y pagos*, *Cumpleaños*, *Días festivos de México* (precargados automáticamente) y *Recordatorios programados*.
   - Cada persona puede mostrar u ocultar calendarios con una palomita en su teléfono sin borrar nada.

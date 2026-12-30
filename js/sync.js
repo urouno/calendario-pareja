@@ -373,9 +373,15 @@
     }
   }
 
+  // Último texto que este teléfono/ventana leyó o escribió: sirve para notar lo que guardó otra ventana
+  let ultimoDatosLS = null;
+  try { ultimoDatosLS = localStorage.getItem(LS_DATOS); } catch (_) {}
+  let falloGuardado = false;
+  let qidsEnVuelo = new Set();
+
   function guardarLocal() {
     try {
-      localStorage.setItem(LS_DATOS, JSON.stringify({
+      const texto = JSON.stringify({
         conn: S.conn,
         calendarios: S.calendarios,
         eventos: S.eventos,
@@ -387,8 +393,45 @@
         ultSyncCompleta: S.ultSyncCompleta,
         desfaseMs: S.desfaseMs,
         servidorV5: S.servidorV5
-      }));
-    } catch (_) {}
+      });
+      localStorage.setItem(LS_DATOS, texto);
+      ultimoDatosLS = texto;
+      falloGuardado = false;
+    } catch (_) {
+      // Sin espacio en el navegador: avisar una vez en lugar de fingir que se guardó
+      if (!falloGuardado) {
+        falloGuardado = true;
+        notificar('error-guardado');
+      }
+    }
+  }
+
+  /**
+   * En computadora es normal tener la agenda abierta en dos pestañas. Cada una guarda el estado
+   * completo, así que sin esto la segunda borraría los cambios sin subir de la primera.
+   */
+  function adoptarDatosDeOtraVentana() {
+    let texto = null;
+    try { texto = localStorage.getItem(LS_DATOS); } catch (_) { return; }
+    if (!texto || texto === ultimoDatosLS) return;
+    ultimoDatosLS = texto;
+    const antes = JSON.stringify([S.eventos, S.calendarios]);
+    Object.assign(S, cargarEstadoInicial().estado);
+    // Lo que esta ventana está enviando ahora mismo sigue en vuelo
+    S.cola.forEach(o => { if (qidsEnVuelo.has(o.qid)) o.enVuelo = true; });
+    if (!syncEnCurso) {
+      estadoRed = !S.conn.url ? 'off' : S.cola.some(o => !motivoBloqueoOp(o)) ? 'pend' : 'ok';
+    }
+    notificar(JSON.stringify([S.eventos, S.calendarios]) !== antes ? 'datos' : 'sync-status');
+  }
+
+  function adoptarPrefsDeOtraVentana() {
+    const nuevas = cargarEstadoInicial().preferencias;
+    // El filtro rápido y el modo del mes son de cada ventana
+    delete nuevas.foco;
+    delete nuevas.modoMes;
+    Object.assign(P, nuevas);
+    notificar('filtros');
   }
 
   function guardarPrefs() {
@@ -528,6 +571,7 @@
 
     const lote = S.cola.filter(o => !motivoBloqueoOp(o)).slice(0, 100);
     lote.forEach(o => { o.enVuelo = true; });
+    qidsEnVuelo = new Set(lote.map(o => o.qid));
     const urlEnvio = S.conn.url;
     const completa = !!manual || !S.cursor || S.urlDatos !== urlEnvio ||
       (Date.now() - (S.ultSyncCompleta || 0)) > INTERVALO_SYNC_COMPLETA_MS;
@@ -605,7 +649,7 @@
         }
       }
 
-      fusionarDesdeServidor(json);
+      const huboCambios = fusionarDesdeServidor(json);
       if (json.cursor) S.cursor = String(json.cursor);
       if (!json.parcial) S.ultSyncCompleta = Date.now();
       S.urlDatos = urlEnvio;
@@ -613,11 +657,12 @@
       estadoRed = S.cola.some(o => !motivoBloqueoOp(o)) ? 'pend' : 'ok';
       mensajeError = '';
       guardarLocal();
-      notificar('datos');
+      // Sin novedades no se redibuja la agenda (antes se redibujaba completa cada 45 s)
+      notificar(huboCambios ? 'datos' : 'sync-status');
 
       return { ok: true };
     } catch (err) {
-      lote.forEach(o => { delete o.enVuelo; });
+      S.cola.forEach(o => { delete o.enVuelo; });
       estadoRed = 'err';
       mensajeError = !navigator.onLine
         ? 'Sin conexión a internet. Tus cambios están seguros aquí y se subirán solos al reconectar.'
@@ -631,6 +676,7 @@
     } finally {
       clearTimeout(timerAbort);
       syncEnCurso = false;
+      qidsEnVuelo = new Set();
       promesaSync = null;
       liberar();
       if (syncPendiente || (estadoRed === 'ok' && S.cola.some(o => !motivoBloqueoOp(o)))) {
@@ -1088,13 +1134,20 @@
 
   document.addEventListener('visibilitychange', () => {
     if (document.visibilityState === 'visible') {
+      adoptarDatosDeOtraVentana();
       if (S.conn.url) sincronizar(false, false);
     } else if (S.cola.length && S.conn.url) {
       sincronizar(false, true);
     }
   });
 
+  global.addEventListener('storage', ev => {
+    if (ev.key === LS_DATOS) adoptarDatosDeOtraVentana();
+    else if (ev.key === LS_PREFS && ev.newValue) adoptarPrefsDeOtraVentana();
+  });
+
   global.addEventListener('pagehide', () => {
+    adoptarDatosDeOtraVentana();
     guardarLocal();
     if (S.cola.length && S.conn.url) sincronizar(false, true);
   });
@@ -1160,6 +1213,11 @@
       const ocultos = new Set(P.ocultos || []);
       const foco = FOCOS[P.foco] || null;
       return calId => !ocultos.has(calId) && !esPrivadoDeOtro(calId) && (!foco || foco.indexOf(calId) >= 0);
+    },
+    /** Solo lo oculto con la palomita, sin el filtro rápido (para avisos). */
+    filtroSinFoco: () => {
+      const ocultos = new Set(P.ocultos || []);
+      return calId => !ocultos.has(calId) && !esPrivadoDeOtro(calId);
     },
     /** Filtro rápido por persona: 'todos' | 'arturo' | 'mariana' | 'juntos' | 'finanzas' */
     fijarFoco: foco => {
