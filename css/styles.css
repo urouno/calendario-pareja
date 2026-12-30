@@ -3822,7 +3822,7 @@ div.agenda-row-main { display: flex; flex-direction: column; justify-content: ce
 
 /* Año: el día se pinta con el color de cada quien. Hoy sigue en tinta, con sus colores abajo */
 .mini-day.con-planes { background: var(--franjas); color: var(--ink); }
-.mini-day.is-today.con-planes { background: var(--franjas) bottom / 100% 3px no-repeat var(--ink); color: var(--paper); }
+.mini-day.is-today.con-planes { background: var(--franjas) bottom / 100% 2px no-repeat var(--ink); color: var(--paper); }
 .mini-day-dot { width: 4px; height: 4px; background: var(--bosque); }
 .heat-legend i.heat-1 { background: rgb(var(--tinta-rgb) / 0.12); }
 .heat-legend i.heat-2 { background: rgb(var(--tinta-rgb) / 0.28); }
