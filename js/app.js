@@ -868,52 +868,363 @@
   }
 
   /* =========================================================================
-     Transiciones: se acerca desde donde se tocó y se aleja hacia el centro
+     Transiciones entre vistas
+     Año, Mes, Semana, Varios días y Día se tratan como un mismo plano visto de más lejos o más
+     cerca. Al cambiar de nivel, una copia de la vista anterior y la vista nueva crecen (o se
+     encogen) juntas alrededor del mismo punto mientras una se funde con la otra.
      ========================================================================= */
-  const CLASES_ANIM_STAGE = ['anim-zoom-in', 'anim-zoom-out', 'anim-slide-left', 'anim-slide-right', 'anim-fade'];
+  const CLASES_ANIM_STAGE = ['anim-slide-left', 'anim-slide-right', 'anim-fade'];
+  const MS_ZOOM = 380;
+  const CURVA_ZOOM = 'cubic-bezier(0.25, 0.75, 0.25, 1)';
+  const mqQuieto = global.matchMedia('(prefers-reduced-motion: reduce)');
   let stageAnimTimer = null;
   let animados = [];
-  let ultimoToque = null;              // { x, y, t } del último toque, para saber desde dónde acercarse
+  let animacionesZoom = [];
+  let fantasmaZoom = null;             // copia de la vista anterior mientras se desvanece
+  let nivelPintado = null;             // nivel que está dibujado ahora
+  let pinza = null;                    // gesto de dos dedos en curso
+  let anclaHora = null;                // { min, y }: hora que debe quedar a esa altura de la pantalla
   let ultimoTopbarHTML = '';
   let ultimoTituloHTML = '';
   let ultimoDockCentroHTML = null;
 
   function quitarAnimacion() {
     clearTimeout(stageAnimTimer);
+    animacionesZoom.forEach(a => a.cancel());
+    animacionesZoom = [];
+    if (fantasmaZoom) fantasmaZoom.remove();
+    fantasmaZoom = null;
     animados.forEach(el => {
-      el.classList.remove(...CLASES_ANIM_STAGE);
+      el.classList.remove(...CLASES_ANIM_STAGE, 'volviendo');
       el.style.transformOrigin = '';
+      el.style.transform = '';
     });
     animados = [];
   }
 
-  function animarStage(stage, transicion) {
+  function terminarAnimacion() {
     quitarAnimacion();
-    const clase = `anim-${transicion}`;
-    if (!stage || CLASES_ANIM_STAGE.indexOf(clase) < 0) return;
-    // En Mes solo se animan los meses a la vista: mover los 37 a la vez sería pesado para el teléfono
-    animados = esMesContinuo() ? mesesALaVista() : [stage];
-    const reciente = ultimoToque && performance.now() - ultimoToque.t < 600;
-    const x = transicion === 'zoom-in' && reciente ? ultimoToque.x : global.innerWidth / 2;
-    const y = transicion === 'zoom-in' && reciente ? ultimoToque.y : global.innerHeight / 2;
-    const cajas = animados.map(el => el.getBoundingClientRect());
-    animados.forEach((el, i) => {
-      el.style.transformOrigin = `${Math.round(x - cajas[i].left)}px ${Math.round(y - cajas[i].top)}px`;
-      el.classList.add(clase);
+    // Los meses no se miden mientras están escalados: se revisan al terminar
+    alDesplazar();
+  }
+
+  /** Lo que hay que mover. En Mes, solo los meses cercanos: los 37 a la vez serían pesados. */
+  function piezasVista(stage) {
+    if (!stage.querySelector('#month-flow')) return [stage];
+    const margen = global.innerHeight / 2;
+    return Array.from(stage.querySelectorAll('#month-flow > .lleno')).filter(s => {
+      const r = s.getBoundingClientRect();
+      return r.bottom > -margen && r.top < global.innerHeight + margen;
     });
-    stageAnimTimer = setTimeout(quitarAnimacion, 340);
-    AG.mov.libres(animados);
+  }
+
+  function fijarOrigen(piezas, x, y) {
+    const cajas = piezas.map(el => el.getBoundingClientRect());
+    piezas.forEach((el, i) => { el.style.transformOrigin = `${x - cajas[i].left}px ${y - cajas[i].top}px`; });
+  }
+
+  /** Parte visible del calendario, entre el encabezado y la barra de abajo. */
+  function areaVisible() {
+    const r = document.getElementById('view-stage').getBoundingClientRect();
+    const arriba = altoEncabezado();
+    const abajo = global.innerHeight - altoDock();
+    return { x: r.left + r.width / 2, y: (arriba + abajo) / 2, ancho: r.width, alto: abajo - arriba, arriba, abajo };
+  }
+
+  /** En la vista más lejana de las dos: el pedazo que ocupa toda la pantalla en la más cercana. */
+  function cajaDelDetalle(lejos, cerca) {
+    const stage = document.getElementById('view-stage');
+    if (lejos === 'anio') {
+      const el = stage.querySelector(`.mini-month[data-month="${UI.mes}"]`);
+      return el && el.getBoundingClientRect();
+    }
+    const dia = stage.querySelector(`.m-dia[data-date="${UI.fechaSel}"], .week-row-date[data-date="${UI.fechaSel}"], .w-day-btn[data-date="${UI.fechaSel}"], .list-day-label[data-date="${UI.fechaSel}"]`);
+    if (!dia) return null;
+    const fila = dia.closest('.week-row') || (cerca === 'semana' && dia.closest('.m-semana')) || dia;
+    const r = fila.getBoundingClientRect();
+    if (lejos !== 'varios') return r;
+    const a = areaVisible(); // una columna completa
+    return { left: r.left, width: r.width, top: a.arriba, height: a.alto };
+  }
+
+  /** Cuánto se acerca (escala) y alrededor de qué punto, para que ese pedazo llegue al centro. */
+  function calcularZoom(lejos, cerca) {
+    const a = areaVisible();
+    const c = cajaDelDetalle(lejos, cerca);
+    if (!c || !c.width || !c.height || c.top > a.abajo || c.top + c.height < a.arriba) return { escala: 1.6, x: a.x, y: a.y };
+    const escala = Math.max(1.4, Math.min(2.6, Math.sqrt((a.ancho / c.width) * (a.alto / c.height))));
+    const punto = (centro, medio) => (escala * centro - medio) / (escala - 1);
+    return { escala, x: punto(c.left + c.width / 2, a.x), y: punto(c.top + c.height / 2, a.y) };
+  }
+
+  /** Copia lo que se ve de la vista actual y la deja fija encima, en el mismo lugar. */
+  function copiarVista(stage) {
+    const capa = document.createElement('div');
+    capa.className = 'fantasma-zoom';
+    capa.setAttribute('aria-hidden', 'true');
+    capa.inert = true;
+    const flujoMes = stage.querySelector('#month-flow');
+    const piezas = piezasVista(stage).map(el => {
+      const r = el.getBoundingClientRect();
+      const copia = el.cloneNode(true);
+      copia.querySelectorAll('[id]').forEach(x => x.removeAttribute('id'));
+      copia.removeAttribute('id');
+      const marco = document.createElement('div');
+      marco.className = `fantasma-pieza ${flujoMes ? flujoMes.className : ''}`;
+      if (flujoMes) marco.style.cssText = flujoMes.style.cssText;
+      Object.assign(marco.style, { left: `${r.left}px`, top: `${r.top}px`, width: `${r.width}px`, height: `${r.height}px` });
+      marco.appendChild(copia);
+      capa.appendChild(marco);
+      return marco;
+    });
+    return { capa, piezas };
+  }
+
+  /** `vivo`: cómo iba la vista anterior bajo los dedos al decidirse el cambio. */
+  function animarZoom(stage, copia, acercar, zoom, vivo) {
+    const v = vivo || { f: 1, x: zoom.x, y: zoom.y, dx: 0, dy: 0 };
+    const fin = acercar ? zoom.escala : 1 / zoom.escala;
+    // La copia sigue justo donde la dejaron los dedos y de ahí se va al punto de encuentro
+    const dx = (1 - v.f) * (v.x - zoom.x) + v.dx;
+    const dy = (1 - v.f) * (v.y - zoom.y) + v.dy;
+    const desde = `translate(${dx}px, ${dy}px)`;
+    fantasmaZoom = copia.capa;
+    document.getElementById('app-shell').appendChild(copia.capa);
+    animados = piezasVista(stage);
+    fijarOrigen(copia.piezas, zoom.x, zoom.y);
+    fijarOrigen(animados, zoom.x, zoom.y);
+    const opciones = { duration: MS_ZOOM, easing: CURVA_ZOOM, fill: 'both' };
+    copia.piezas.forEach(el => animacionesZoom.push(
+      el.animate([{ transform: `${desde} scale(${v.f})` }, { transform: `translate(0px, 0px) scale(${fin})` }], opciones),
+      el.animate([{ opacity: 1 }, { opacity: 0 }], { duration: MS_ZOOM * 0.6, easing: 'ease-out', fill: 'both' })
+    ));
+    animados.forEach(el => animacionesZoom.push(
+      el.animate([{ transform: `${desde} scale(${v.f / fin})` }, { transform: 'translate(0px, 0px) scale(1)' }], opciones),
+      el.animate([{ opacity: 0 }, { opacity: 1 }], { duration: MS_ZOOM * 0.5, easing: 'ease-out', fill: 'both' })
+    ));
+    stageAnimTimer = setTimeout(terminarAnimacion, MS_ZOOM + 20);
+  }
+
+  function animarStage(stage, transicion) {
+    const clase = `anim-${transicion}`;
+    if (CLASES_ANIM_STAGE.indexOf(clase) < 0) return;
+    animados = piezasVista(stage);
+    fijarOrigen(animados, global.innerWidth / 2, global.innerHeight / 2);
+    animados.forEach(el => el.classList.add(clase));
+    stageAnimTimer = setTimeout(terminarAnimacion, 340);
+  }
+
+  /* ---------- Dos dedos: acercar y alejar entre vistas ---------- */
+  const PINZA_CAMBIA = 1.5;            // con los dedos así de separados cambia sin tener que soltar
+  const PINZA_AL_SOLTAR = 1.18;        // al soltar basta con esto
+
+  /** Si la página ya estaba ampliada (por ejemplo, desde una ventana), se deja poder regresarla. */
+  const paginaAmpliada = () => Boolean(global.visualViewport && global.visualViewport.scale > 1.02);
+
+  function masCercano(selector, x, y) {
+    let mejor = null;
+    let menor = Infinity;
+    document.querySelectorAll(`#view-stage ${selector}`).forEach(el => {
+      const r = el.getBoundingClientRect();
+      const d = Math.hypot(Math.max(r.left - x, 0, x - r.right), Math.max(r.top - y, 0, y - r.bottom));
+      if (d < menor) { menor = d; mejor = el; }
+    });
+    return mejor;
+  }
+
+  function empezarPinza(x, y) {
+    const stage = document.getElementById('view-stage');
+    if (pinza || UI.sheet || UI.menu || paginaAmpliada() || (arrastre && arrastre.activo)) return false;
+    terminarArrastre();
+    gestoTomado = true;                // esos dedos ya no deslizan de lado
+    quitarAnimacion();
+    stage.classList.remove('is-dragging', 'is-snapping');
+    stage.style.transform = '';
+    stage.style.opacity = '';
+
+    // Qué hay entre los dedos: ahí se entra al acercarse
+    const foco = {};
+    if (UI.nivel === 'anio') {
+      const m = masCercano('.mini-month', x, y);
+      if (m) foco.mes = Number(m.dataset.month);
+    } else if (UI.nivel !== 'dia') {
+      const d = UI.nivel === 'varios' ? masCercano('.varios-head .w-day-btn', x, 0)
+        : UI.nivel === 'semana' ? masCercano('.week-row', x, y)
+        : masCercano(esMesContinuo() ? '.lleno .m-dia' : '.list-day-label', x, y);
+      const conFecha = d && (d.dataset.date ? d : d.querySelector('[data-date]'));
+      if (conFecha) foco.fecha = conFecha.dataset.date;
+    }
+    const linea = document.getElementById('timeline-scroll');
+    if (linea) foco.hora = { min: ((y - linea.getBoundingClientRect().top) / ALTO_HORA) * 60, y };
+
+    animados = piezasVista(stage);
+    fijarOrigen(animados, x, y);
+    pinza = { x, y, foco, f: 1, dx: 0, dy: 0, r: 1 };
+    return true;
+  }
+
+  function nivelVecino(acercar) {
+    return NIVELES_ORDEN[NIVELES_ORDEN.indexOf(UI.nivel) + (acercar ? 1 : -1)];
+  }
+
+  /** `r`: separación de los dedos respecto al inicio. Devuelve true si ya cambió de vista. */
+  function moverPinza(r, x, y) {
+    if (!pinza) return false;
+    pinza.r = r;
+    const hay = nivelVecino(r > 1);
+    // En la primera y la última vista solo cede un poco, para que se sienta el tope
+    pinza.f = hay ? Math.max(0.6, Math.min(1.7, r)) : 1 + Math.max(-0.5, Math.min(1, r - 1)) * 0.12;
+    pinza.dx = hay ? x - pinza.x : 0;
+    pinza.dy = hay ? y - pinza.y : 0;
+    if (hay && (r >= PINZA_CAMBIA || r <= 1 / PINZA_CAMBIA)) {
+      cambiarPorPinza();
+      return true;
+    }
+    if (!mqQuieto.matches) {
+      animados.forEach(el => { el.style.transform = `translate(${pinza.dx}px, ${pinza.dy}px) scale(${pinza.f})`; });
+    }
+    return false;
+  }
+
+  function cambiarPorPinza() {
+    const p = pinza;
+    const acercar = p.r > 1;
+    pinza = null;
+    const previo = UI.nivel;
+    const nuevo = nivelVecino(acercar);
+    if (acercar && p.foco.mes !== undefined) {
+      UI.mes = p.foco.mes;
+      UI.fechaSel = fechaParaMes(UI.anio, UI.mes);
+    } else if (acercar && p.foco.fecha) {
+      cambiarFechaSeleccionada(p.foco.fecha);
+    } else if (nuevo !== 'anio') {
+      cambiarFechaSeleccionada(UI.fechaSel);
+    }
+    UI.nivel = nuevo;
+    // Entre Día y Varios días se conserva la hora que se estaba viendo
+    if ((previo === 'dia' || previo === 'varios') && (nuevo === 'dia' || nuevo === 'varios')) anclaHora = p.foco.hora;
+    renderTodo('instant', acercar ? 'zoom-in' : 'zoom-out', p);
+  }
+
+  function soltarPinza(cancelar) {
+    const p = pinza;
+    if (!p) return;
+    if (!cancelar && nivelVecino(p.r > 1) && (p.r >= PINZA_AL_SOLTAR || p.r <= 1 / PINZA_AL_SOLTAR)) {
+      cambiarPorPinza();
+      return;
+    }
+    pinza = null;
+    if (p.repintar) {
+      renderTodo(false);
+      return;
+    }
+    animados.forEach(el => {
+      el.classList.add('volviendo');
+      el.style.transform = 'translate(0px, 0px) scale(1)';
+    });
+    stageAnimTimer = setTimeout(terminarAnimacion, 260);
+  }
+
+  function registrarPinza() {
+    const shell = document.getElementById('app-shell');
+    const enCalendario = t => Boolean(t && t.closest && t.closest('#view-stage'));
+    const medir = ts => ({
+      d: Math.max(1, Math.hypot(ts[0].clientX - ts[1].clientX, ts[0].clientY - ts[1].clientY)),
+      x: (ts[0].clientX + ts[1].clientX) / 2,
+      y: (ts[0].clientY + ts[1].clientY) / 2
+    });
+
+    // Va en `document` para que corra después de los demás gestos del calendario
+    document.addEventListener('touchstart', e => {
+      if (pinza) { soltarPinza(true); return; } // un tercer dedo cancela
+      if (e.touches.length !== 2 || !enCalendario(e.touches[0].target) || !enCalendario(e.touches[1].target)) return;
+      const ini = medir(e.touches);
+      if (!empezarPinza(ini.x, ini.y)) return;
+      const propia = pinza;
+      // Al cambiar de vista se borra lo que estaba bajo los dedos: se escucha ahí mismo, no en la página
+      const blancos = Array.from(new Set([e.touches[0].target, e.touches[1].target]));
+      const mover = ev => {
+        if (ev.cancelable) ev.preventDefault();
+        if (pinza !== propia || ev.touches.length !== 2) return;
+        const m = medir(ev.touches);
+        moverPinza(m.d / ini.d, m.x, m.y);
+      };
+      const soltar = ev => {
+        if (ev.cancelable) ev.preventDefault(); // levantar los dedos no cuenta como un toque
+        if (pinza === propia) soltarPinza(ev.type === 'touchcancel');
+        if (ev.touches.length) return;
+        blancos.forEach(b => {
+          b.removeEventListener('touchmove', mover);
+          b.removeEventListener('touchend', soltar);
+          b.removeEventListener('touchcancel', soltar);
+        });
+      };
+      blancos.forEach(b => {
+        b.addEventListener('touchmove', mover, { passive: false });
+        b.addEventListener('touchend', soltar, { passive: false });
+        b.addEventListener('touchcancel', soltar);
+      });
+    }, { passive: true });
+
+    // Computadora: pellizcar el panel táctil llega como rueda con Ctrl
+    let rueda = null;
+    let timerRueda = null;
+    shell.addEventListener('wheel', e => {
+      if (!e.ctrlKey || paginaAmpliada()) return;
+      e.preventDefault();
+      if (!enCalendario(e.target) && !rueda) return;
+      clearTimeout(timerRueda);
+      timerRueda = setTimeout(() => {
+        if (rueda && rueda.pinza === pinza) soltarPinza();
+        rueda = null;
+      }, 180);
+      if (!rueda) {
+        if (!empezarPinza(e.clientX, e.clientY)) return;
+        rueda = { r: 1, pinza };
+      }
+      if (rueda.pinza !== pinza) return; // ya cambió: un nivel por gesto
+      rueda.r *= Math.exp(-Math.max(-25, Math.min(25, e.deltaY)) * 0.01);
+      moverPinza(rueda.r, pinza.x, pinza.y);
+    }, { passive: false });
+
+    // Safari no respeta siempre `touch-action`: aquí se apaga su zoom. En la Mac, además, es el gesto
+    const tactil = 'ontouchstart' in global;
+    let gesto = null;
+    shell.addEventListener('gesturestart', e => {
+      if (paginaAmpliada()) return;
+      e.preventDefault();
+      gesto = !tactil && enCalendario(e.target) && empezarPinza(e.clientX, e.clientY) ? pinza : null;
+    }, { passive: false });
+    shell.addEventListener('gesturechange', e => {
+      if (paginaAmpliada()) return;
+      e.preventDefault();
+      if (gesto && gesto === pinza) moverPinza(e.scale, pinza.x, pinza.y);
+    }, { passive: false });
+    shell.addEventListener('gestureend', () => {
+      if (gesto && gesto === pinza) soltarPinza();
+      gesto = null;
+    });
+
+    if (global.visualViewport) {
+      const revisar = () => document.documentElement.classList.toggle('pagina-ampliada', paginaAmpliada());
+      global.visualViewport.addEventListener('resize', revisar);
+      revisar();
+    }
   }
 
   /* =========================================================================
      Renderizado Principal (Encabezado + Vista Activa)
      ========================================================================= */
-  function renderTodo(scrollDiaHora, transicion) {
+  function renderTodo(scrollDiaHora, transicion, vivo) {
     const stage = document.getElementById('view-stage');
     if (!stage) return;
     // Mientras se arrastra un evento no se redibuja: se perdería el dedo
     if (arrastre && arrastre.activo) {
       arrastre.repintar = true;
+      return;
+    }
+    if (pinza) {
+      pinza.repintar = true;
       return;
     }
     const conTransicion = Boolean(transicion && transicion !== 'none');
@@ -930,6 +1241,13 @@
     stage.style.transform = '';
     stage.style.opacity = '';
     if (UI.nivel !== 'mes') UI.panelDia = false;
+
+    // Al cambiar de nivel, la vista anterior se copia antes de borrarla para fundirla con la nueva
+    const acercar = transicion === 'zoom-in';
+    const conZoom = (acercar || transicion === 'zoom-out') && nivelPintado && nivelPintado !== UI.nivel &&
+      Boolean(stage.animate) && !mqQuieto.matches;
+    const copia = conZoom ? copiarVista(stage) : null;
+    let zoom = conZoom && acercar ? calcularZoom(nivelPintado, UI.nivel) : null;
 
     renderTopbar();
     medirTopbar();
@@ -950,9 +1268,22 @@
       }
       if (porHoras) prepararArrastre();
       if (porHoras) despejarHoraActual();
-      if (porHoras && scrollDiaHora) centrarScrollDia(scrollDiaHora === 'smooth');
+      if (porHoras && anclaHora) {
+        const linea = document.getElementById('timeline-scroll');
+        global.scrollBy(0, linea.getBoundingClientRect().top + (anclaHora.min / 60) * ALTO_HORA - anclaHora.y);
+      } else if (porHoras && scrollDiaHora) {
+        centrarScrollDia(scrollDiaHora === 'smooth');
+      }
     }
-    if (conTransicion) animarStage(stage, transicion);
+    anclaHora = null;
+    if (conZoom) {
+      if (!zoom) zoom = calcularZoom(UI.nivel, nivelPintado);
+      animarZoom(stage, copia, acercar, zoom, vivo);
+    } else if (conTransicion) {
+      animarStage(stage, transicion);
+    }
+    if (conTransicion) AG.mov.libres(piezasVista(stage));
+    nivelPintado = UI.nivel;
     if (conTransicion && porHoras) avisarArrastre();
 
     pintarPanelDia();
@@ -1371,13 +1702,6 @@
     return altoDock() + (panel && !resumenAlLado() && panel.classList.contains('open') ? panel.offsetHeight + 8 : 0);
   }
 
-  function mesesALaVista() {
-    return Array.from(document.querySelectorAll('#month-flow > .lleno')).filter(s => {
-      const r = s.getBoundingClientRect();
-      return r.bottom > 0 && r.top < global.innerHeight;
-    });
-  }
-
   function llenarMesesCercanos() {
     const alto = global.innerHeight;
     document.querySelectorAll('#month-flow > .mes:not(.lleno)').forEach(s => {
@@ -1423,6 +1747,8 @@
   /** Mientras se deslizan los meses: llena los que llegan y cambia el título. */
   function alDesplazar() {
     scrollPendiente = false;
+    // Con los meses escalados las medidas no sirven: se revisa al terminar
+    if (pinza || fantasmaZoom) return;
     if (!esMesContinuo() || UI.sheet || !flujo) return;
     llenarMesesCercanos();
     const limite = altoEncabezado() + 150;
@@ -1447,7 +1773,7 @@
 
   /** Al acercarse a una orilla, agrega más meses sin mover lo que se está viendo. */
   function recentrarFlujo() {
-    if (!esMesContinuo() || !flujo || UI.sheet) return;
+    if (!esMesContinuo() || !flujo || UI.sheet || pinza || fantasmaZoom) return;
     const idx = indiceMes(UI.anio, UI.mes);
     const s = seccionMes(idx);
     if (!s || Math.abs(idx - flujo.centro) <= MESES_ALREDEDOR - 4) return;
@@ -5622,7 +5948,6 @@
         if (nivel === 'anio') UI.anio = D.parseYmd(UI.fechaSel).getFullYear();
         else cambiarFechaSeleccionada(UI.fechaSel);
         UI.nivel = nivel;
-        ultimoToque = null; // se eligió en el menú: se acerca desde el centro
         renderTodo('instant', idxNuevo > idxPrev ? 'zoom-in' : 'zoom-out');
         break;
       }
@@ -5843,11 +6168,6 @@
         if (chip && chip.showPicker) try { chip.showPicker(); } catch (_) {}
         return;
       }
-      // Con teclado o VoiceOver no hay punto de toque: se usa el centro del botón
-      const r = btn.getBoundingClientRect();
-      ultimoToque = ev.clientX || ev.clientY
-        ? { x: ev.clientX, y: ev.clientY, t: performance.now() }
-        : { x: r.left + r.width / 2, y: r.top + r.height / 2, t: performance.now() };
       const menu = UI.menu;
       manejarAccion(btn.dataset.action, btn, ev);
       // Al elegir algo del menú, el foco vuelve a su botón para no perder el lugar con VoiceOver
@@ -6316,6 +6636,7 @@
     D.usarFormato24(Store.P.hora24);
     AG.tema.alCambiarSistema(redibujarColores);
     registrarEventosDOM();
+    registrarPinza();
     try { global.history.scrollRestoration = 'manual'; } catch (_) {}
     global.addEventListener('resize', alCambiarTamano);
     global.addEventListener('scroll', () => {

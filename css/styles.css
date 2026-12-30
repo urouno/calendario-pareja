@@ -623,14 +623,21 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
 
 .view-stage.is-snapping { transition: transform 0.24s var(--ease), opacity 0.22s ease; }
 
-.anim-zoom-in { animation: zoomIn 0.28s var(--ease); }
-.anim-zoom-out { animation: zoomOut 0.28s var(--ease); }
+/* Dos dedos cambian de vista en vez de ampliar la página (ver «Dos dedos» en js/app.js).
+   En las ventanas de detalle el zoom normal sigue funcionando. */
+.app-shell { touch-action: pan-x pan-y; }
+.pagina-ampliada .app-shell { touch-action: auto; }
+.volviendo { transition: transform 0.24s var(--ease); }
+
+/* Copia de la vista anterior que se funde con la nueva: debajo del encabezado y la barra */
+.fantasma-zoom { position: fixed; inset: 0; z-index: 20; overflow: hidden; pointer-events: none; }
+.fantasma-pieza { position: absolute; }
+.fantasma-pieza > .view-stage { min-height: 100%; }
+
 .anim-slide-left { animation: slideLeft 0.24s var(--ease); }
 .anim-slide-right { animation: slideRight 0.24s var(--ease); }
 .anim-fade { animation: fadeIn 0.18s var(--ease); }
 
-@keyframes zoomIn { from { opacity: 0; transform: scale(0.9); } }
-@keyframes zoomOut { from { opacity: 0; transform: scale(1.08); } }
 @keyframes slideLeft { from { opacity: 0.2; transform: translate3d(30px, 0, 0); } }
 @keyframes slideRight { from { opacity: 0.2; transform: translate3d(-30px, 0, 0); } }
 @keyframes fadeIn { from { opacity: 0.3; } }

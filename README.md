@@ -23,6 +23,7 @@ Editorial, cálido y tranquilo: 80 % neutros y el color solo para informar.
   - **Semana**: una fila por día y un renglón por evento, con la inicial de quién es.
   - **Varios días**: tres días lado a lado con sus horas.
   - **Día**: dos columnas (Arturo | Mariana), una línea de color por persona, todo el día aparte y una línea de tinta con la hora actual. Deslizar cambia de día; deslizar la tira de arriba cambia de semana.
+- **Acercar y alejar con dos dedos**: abrir los dedos pasa de Año a Mes, Semana, Varios días y Día, entrando a lo que está entre los dedos; cerrarlos regresa. Es un nivel por gesto y si se suelta antes, vuelve a su lugar. En computadora funciona al pellizcar el panel táctil (o Ctrl + rueda). El zoom de página queda apagado en el calendario y sigue disponible en las ventanas de detalle.
 - **Horas como «5 pm»** o, desde el menú de vista, en formato de 24 horas. Se elige en cada teléfono.
 - **Pensada para dos**:
   - **Filtro por persona** (Todos, Arturo, Mariana, Juntos, Finanzas) en el botón de personas. Mientras hay un filtro, el botón muestra su inicial.
