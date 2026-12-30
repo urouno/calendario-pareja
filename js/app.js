@@ -745,6 +745,19 @@
   const DIAS_VARIOS = 3;               // columnas de la vista «Varios días»
   const ALTO_HORA = 48;                // px por hora en Día y Varios días (igual que --hora en los estilos)
 
+  /* Computadora: la parte de abajo pasa a ser un panel a la izquierda y, si hay lugar, el resumen
+     del día se queda a la derecha del mes. Los mismos anchos están en css/styles.css. */
+  const mqPC = global.matchMedia('(min-width: 1024px)');
+  const mqAncha = global.matchMedia('(min-width: 1240px)');
+  const mqRaton = global.matchMedia('(hover: hover) and (pointer: fine)');
+  const resumenAlLado = () => mqAncha.matches && esMesContinuo();
+
+  /** Cuánto tapa la barra de abajo. En computadora está a un lado y no tapa nada. */
+  function altoDock() {
+    const dock = document.querySelector('.floating-dock');
+    return dock && !mqPC.matches ? dock.offsetHeight : 0;
+  }
+
   function modoMes() {
     return MODOS_MES_ORDEN.indexOf(Store.P.modoMes) >= 0 ? Store.P.modoMes : 'detallada';
   }
@@ -937,6 +950,7 @@
 
     pintarPanelDia();
     renderDock();
+    renderLado();
     revisarAvisosLocales();
   }
 
@@ -977,13 +991,66 @@
     }
   }
 
+  /* ---------- Panel izquierdo (solo en computadora) ---------- */
+  let ladoMes = null;                  // mes del mini calendario; sigue al que se está viendo
+  let ladoVisto = null;
+  let ultimoLadoHTML = '';
+
+  function renderLado() {
+    const lado = document.getElementById('lado');
+    if (!lado || !mqPC.matches) return;
+    const visto = `${UI.anio}-${UI.mes}-${UI.fechaSel}`;
+    if (visto !== ladoVisto) {
+      ladoVisto = visto;
+      ladoMes = indiceMes(UI.anio, UI.mes);
+    }
+    const anio = Math.floor(ladoMes / 12);
+    const mes = ladoMes % 12;
+    const hoy = D.hoyYmd();
+    const primero = D.formatYmd(new Date(anio, mes, 1));
+    const ultimo = D.formatYmd(new Date(anio, mes, D.diasEnMes(anio, mes)));
+    const conPlan = new Set(expandirVista(Store.filtroVisibilidad(), primero, ultimo).filter(cuentaComoPlan).map(it => it.fecha));
+    const lunes = D.inicioSemanaLunes(UI.fechaSel);
+    const enVista = f => (UI.nivel === 'semana' ? f >= lunes && f <= D.sumarDias(lunes, 6)
+      : UI.nivel === 'varios' ? f >= UI.fechaSel && f < D.sumarDias(UI.fechaSel, DIAS_VARIOS)
+      : (UI.nivel === 'dia' || resumenAlLado() || UI.panelDia) && f === UI.fechaSel);
+    let dias = '';
+    for (let f = primero; f <= ultimo; f = D.sumarDias(f, 1)) {
+      dias += `<button type="button" class="lado-dia ${f === hoy ? 'hoy' : ''} ${enVista(f) ? 'en-vista' : ''} ${conPlan.has(f) ? 'con-plan' : ''}" ${f === primero ? `style="grid-column:${D.indiceLunes(f) + 1}"` : ''} data-action="lado-dia" data-date="${f}" aria-label="${esc(D.formatearFechaLarga(f))}${f === hoy ? ', hoy' : ''}">${D.parseYmd(f).getDate()}</button>`;
+    }
+    const foco = focoActual().id;
+    const html = `
+      <button type="button" class="brand lado-marca" data-action="go-today" aria-label="Agenda: ir a hoy">${svgMarca()}<span class="brand-word">Agenda</span></button>
+      <section class="lado-cal" aria-label="Mini calendario">
+        <div class="lado-cal-cab">
+          <b>${D.MESES[mes]} <span class="tabular">${anio}</span></b>
+          <button type="button" class="nav-step-btn" data-action="lado-mes" data-delta="-1" aria-label="Mes anterior en el mini calendario">${ICONOS.chevLeft}</button>
+          <button type="button" class="nav-step-btn" data-action="lado-mes" data-delta="1" aria-label="Mes siguiente en el mini calendario">${ICONOS.chevRight}</button>
+        </div>
+        <div class="lado-dias tabular">${D.DIAS_LETRA.map(l => `<span aria-hidden="true">${l}</span>`).join('')}${dias}</div>
+      </section>
+      <div class="lado-foco" role="group" aria-label="Mostrar">
+        ${opcionesFoco().map(o => `<button type="button" class="lado-chip" data-action="set-foco" data-foco="${o.id}" aria-pressed="${o.id === foco}">${o.color ? `<i class="menu-dot" style="background:${o.color}"></i>` : ''}${esc(o.nombre)}</button>`).join('')}
+      </div>
+      <button type="button" class="nav-item lado-extra" data-action="open-resumen">${ICONOS.vistas}<span>Resumen de la semana</span></button>
+      <button type="button" class="nav-item lado-extra" data-action="open-hueco">${ICONOS.search}<span>Buscar hueco</span></button>`;
+    if (html === ultimoLadoHTML) return;
+    const ae = document.activeElement;
+    const enFoco = ae && lado.contains(ae) ? ae.dataset : null;
+    lado.innerHTML = html;
+    ultimoLadoHTML = html;
+    if (!enFoco) return;
+    const igual = Array.from(lado.querySelectorAll('button'))
+      .find(b => ['action', 'date', 'delta', 'foco'].every(k => b.dataset[k] === enFoco[k]));
+    if (igual) igual.focus({ preventScroll: true });
+  }
+
   /** Alto real del encabezado: lo que se queda fijo en Día y Varios días se pega justo debajo. */
   function medirTopbar() {
     const tb = document.getElementById('topbar');
     if (tb) document.documentElement.style.setProperty('--topbar-h', `${tb.offsetHeight}px`);
     // Alto de la parte inferior fija (próximo plan + navegación), sin la zona segura
-    const dock = document.querySelector('.floating-dock');
-    if (dock) document.documentElement.style.setProperty('--dock-h', `${dock.offsetHeight}px`);
+    document.documentElement.style.setProperty('--dock-h', `${altoDock()}px`);
   }
 
   /** Qué dice el encabezado en cada vista. */
@@ -996,7 +1063,7 @@
       return {
         atras: String(UI.anio), accion: 'zoom-to-year', voz: `Ver el año ${UI.anio}`,
         titulo: D.MESES[UI.mes], meta: String(UI.anio),
-        pasos: modoMes() === 'lista' ? ['Mes anterior', 'Mes siguiente'] : null
+        pasos: modoMes() === 'lista' || mqPC.matches ? ['Mes anterior', 'Mes siguiente'] : null
       };
     }
     const mes = mesDe(d.getFullYear(), d.getMonth());
@@ -1007,7 +1074,7 @@
     if (UI.nivel === 'varios') {
       return Object.assign(base, { titulo: textoRangoDias(UI.fechaSel, DIAS_VARIOS), pasos: ['Días anteriores', 'Días siguientes'] });
     }
-    return Object.assign(base, { titulo: `${D.DIAS_LARGOS[D.indiceLunes(d)]} ${d.getDate()}` });
+    return Object.assign(base, { titulo: `${D.DIAS_LARGOS[D.indiceLunes(d)]} ${d.getDate()}`, meta: mqPC.matches ? mes : '', pasos: mqPC.matches ? ['Día anterior', 'Día siguiente'] : null });
   }
 
   function renderTopbar() {
@@ -1043,6 +1110,7 @@
         <div class="title-steps">
           <button type="button" class="nav-step-btn" data-action="step" data-delta="-1" aria-label="${e.pasos[0]}">${ICONOS.chevLeft}</button>
           <button type="button" class="nav-step-btn" data-action="step" data-delta="1" aria-label="${e.pasos[1]}">${ICONOS.chevRight}</button>
+          ${mqPC.matches ? '<button type="button" class="pill-btn hoy-btn" data-action="go-today" title="Ir a hoy (H)">Hoy</button>' : ''}
         </div>` : filtrado ? `
         <button type="button" class="foco-tag" data-action="set-foco" data-foco="todos" aria-label="Quitar filtro: ${esc(foco.nombre)}">${esc(foco.nombre)}${ICONOS.close}</button>` : ''}`;
 
@@ -1052,7 +1120,7 @@
     }
     const tabs = document.getElementById('level-tabs');
     // «Varios días» se elige en el menú; su pestaña sale al final solo mientras se usa, para no mover las otras
-    const htmlTabs = ['anio', 'mes', 'semana', 'dia'].concat(UI.nivel === 'varios' ? 'varios' : []).map(n => `
+    const htmlTabs = (mqAncha.matches ? NIVELES_ORDEN : ['anio', 'mes', 'semana', 'dia'].concat(UI.nivel === 'varios' ? 'varios' : [])).map(n => `
       <button type="button" class="level-tab ${UI.nivel === n ? 'active' : ''}" data-action="set-level" data-level="${n}" ${UI.nivel === n ? 'aria-current="page"' : ''}>${NOMBRES_NIVEL[n]}</button>`).join('');
     if (tabs && tabs.dataset.html !== htmlTabs) {
       tabs.innerHTML = htmlTabs;
@@ -1253,16 +1321,16 @@
   const SOBRE_RENGLONES = 33;          // igual que --sobre: donde empieza el primer renglón
   const ALTO_RENGLON = 20;             // igual que --renglon
   function medidasMes(modo) {
-    const dock = document.querySelector('.floating-dock');
     const plan = document.getElementById('dock-center');
+    const pc = mqPC.matches;
     const pantalla = document.documentElement.clientHeight || global.innerHeight;
-    const libre = pantalla - altoEncabezado() - (dock ? dock.offsetHeight - (plan ? plan.offsetHeight : 0) : 84) - ALTO_NOMBRE_MES - 4;
+    const libre = pantalla - altoEncabezado() - (pc ? 0 : altoDock() - (plan ? plan.offsetHeight : 0)) - ALTO_NOMBRE_MES - 4;
     const ajuste = Math.floor(libre / 6);
     const entre = (min, max) => Math.max(min, Math.min(max, ajuste));
-    if (modo === 'compacta') return { fila: entre(46, 58), renglones: 0 };
-    if (modo === 'apilada') return { fila: entre(54, 70), renglones: 0 };
-    const fila = entre(SOBRE_RENGLONES + 2 * ALTO_RENGLON - 1, 102);
-    const renglones = Math.max(2, Math.min(3, Math.floor((fila - SOBRE_RENGLONES + 1) / ALTO_RENGLON)));
+    if (modo === 'compacta') return { fila: entre(46, pc ? 120 : 58), renglones: 0 };
+    if (modo === 'apilada') return { fila: entre(54, pc ? 120 : 70), renglones: 0 };
+    const fila = entre(SOBRE_RENGLONES + 2 * ALTO_RENGLON - 1, pc ? 190 : 102);
+    const renglones = Math.max(2, Math.min(pc ? 7 : 3, Math.floor((fila - SOBRE_RENGLONES + 1) / ALTO_RENGLON)));
     return { fila, renglones };
   }
 
@@ -1288,9 +1356,8 @@
 
   /** Alto de lo que tapa la parte de abajo: la barra y, si está abierto, el resumen del día. */
   function altoInferior() {
-    const dock = document.querySelector('.floating-dock');
     const panel = document.getElementById('day-panel');
-    return (dock ? dock.offsetHeight : 0) + (panel && panel.classList.contains('open') ? panel.offsetHeight + 8 : 0);
+    return altoDock() + (panel && !resumenAlLado() && panel.classList.contains('open') ? panel.offsetHeight + 8 : 0);
   }
 
   function mesesALaVista() {
@@ -1360,6 +1427,8 @@
       // Con el resumen cerrado, «+» y las otras vistas usan el mes que se está viendo
       if (!UI.panelDia) UI.fechaSel = fechaParaMes(UI.anio, UI.mes);
       renderTopbar();
+      renderLado();
+      if (resumenAlLado() && !UI.panelDia) pintarPanelDia();
     }
     clearTimeout(timerRecentrar);
     timerRecentrar = setTimeout(recentrarFlujo, 240);
@@ -1514,22 +1583,24 @@
     if (!panel) return;
     const enMes = esMesContinuo();
     const invitar = enMes && !hayPlanesCapturados();
-    const abierto = enMes && (UI.panelDia || invitar);
-    if (abierto) panel.innerHTML = UI.panelDia ? htmlPanelDia(UI.fechaSel) : htmlInvitaPrimerEvento();
+    const alLado = resumenAlLado();
+    const abierto = enMes && (UI.panelDia || invitar || alLado);
+    document.documentElement.classList.toggle('con-resumen', alLado);
+    if (abierto) panel.innerHTML = UI.panelDia || alLado ? htmlPanelDia(UI.fechaSel) : htmlInvitaPrimerEvento();
     panel.classList.toggle('open', abierto);
     panel.setAttribute('aria-hidden', String(!abierto));
     panel.inert = !abierto;
     // Deja lugar para ver la última semana aunque el resumen esté abierto
-    document.documentElement.style.setProperty('--alto-panel', abierto ? `${panel.offsetHeight + 8}px` : '0px');
+    document.documentElement.style.setProperty('--alto-panel', abierto && !alLado ? `${panel.offsetHeight + 8}px` : '0px');
   }
 
   function htmlPanelDia(fecha) {
     const hoy = D.hoyYmd();
     const lista = expandirVista(Store.filtroVisibilidad(), fecha, fecha);
     // En pantallas bajas caben menos renglones: el resumen nunca debe tapar la semana elegida
-    const dock = document.querySelector('.floating-dock');
-    const lugar = global.innerHeight - altoEncabezado() - (dock ? dock.offsetHeight : 0) - ((flujo && flujo.fila) || 102) - 130;
-    const MAX = Math.max(1, Math.min(4, Math.floor(lugar / 58)));
+    const alLado = resumenAlLado();
+    const lugar = global.innerHeight - altoEncabezado() - altoDock() - (alLado ? 0 : (flujo && flujo.fila) || 102) - 130;
+    const MAX = Math.max(1, Math.min(alLado ? 14 : 4, Math.floor(lugar / 58)));
     return `
       <div class="day-panel-head">
         <h2 aria-live="polite">${D.DIAS_LARGOS[D.indiceLunes(fecha)]} ${D.parseYmd(fecha).getDate()}${fecha === hoy ? ' <small>hoy</small>' : ''}</h2>
@@ -1633,7 +1704,7 @@
     const subPartes = [cal.nombre];
     if (esPropuestaPendiente(ev)) {
       const para = ev.origen.propuesta_para;
-      subPartes.unshift(para === perfilYo() ? `Propuesta de ${ev.creadoPor || perfilPareja()}` : `Esperando a ${para}`);
+      subPartes.unshift(para === perfilYo() ? `Propuesta de ${perfilPareja()}` : `Esperando a ${para}`);
     }
     if (ev.ubicacion) subPartes.push(textoLugar(ev.ubicacion));
     else if (ev.invitados) subPartes.push(ev.invitados);
@@ -1870,6 +1941,41 @@
     linea.addEventListener('touchend', soltarArrastre, { passive: false });
     linea.addEventListener('touchcancel', () => terminarArrastre());
     linea.addEventListener('contextmenu', e => e.preventDefault());
+    linea.addEventListener('mousedown', empezarConRaton);
+  }
+
+  /** Con el ratón no hace falta esperar: el evento se toma al empezar a moverlo. */
+  function empezarConRaton(e) {
+    const bloque = e.target.closest('.time-block');
+    if (e.button || !bloque || arrastre || UI.sheet || UI.menu || !mqRaton.matches) return;
+    arrastre = { linea: e.currentTarget, bloque, hueco: null, x0: e.clientX, y0: e.clientY, x: e.clientX, y: e.clientY, activo: false };
+    const propio = arrastre;
+    const mover = ev => {
+      if (arrastre !== propio) return;
+      if (!propio.activo) {
+        if (Math.hypot(ev.clientX - propio.x0, ev.clientY - propio.y0) < 5) return;
+        tomarEvento();
+        if (arrastre !== propio) return;
+        document.documentElement.classList.add('arrastrando');
+      }
+      propio.x = ev.clientX;
+      propio.y = ev.clientY;
+      ubicarFantasma();
+    };
+    const soltar = ev => {
+      global.removeEventListener('mousemove', mover);
+      global.removeEventListener('mouseup', soltar);
+      document.documentElement.classList.remove('arrastrando');
+      if (propio.activo) {
+        // Soltar no cuenta como clic sobre lo que haya debajo
+        const callar = c => { c.stopPropagation(); c.preventDefault(); };
+        global.addEventListener('click', callar, { capture: true, once: true });
+        setTimeout(() => global.removeEventListener('click', callar, true), 0);
+      }
+      if (arrastre === propio) soltarArrastre(ev);
+    };
+    global.addEventListener('mousemove', mover);
+    global.addEventListener('mouseup', soltar);
   }
 
   function empezarPresion(e) {
@@ -1957,9 +2063,8 @@
     const a = arrastre;
     if (!a || !a.activo) return;
     const fijo = document.querySelector('.day-sticky-top');
-    const dock = document.querySelector('.floating-dock');
     const arriba = fijo ? fijo.getBoundingClientRect().bottom + 44 : 120;
-    const abajo = global.innerHeight - (dock ? dock.offsetHeight : 0) - 44;
+    const abajo = global.innerHeight - altoDock() - 44;
     const paso = a.y < arriba ? Math.max(-10, (a.y - arriba) / 5) : a.y > abajo ? Math.min(10, (a.y - abajo) / 5) : 0;
     // Solo después de mover el dedo: tomar un evento pegado a la orilla no debe recorrer nada
     if (paso && Math.abs(a.y - a.y0) > 12) {
@@ -2093,10 +2198,12 @@
      ========================================================================= */
   let sheetHistoryId = 0;
   let ignorarProximoPop = false;
+  let focoPrevio = null;               // a dónde regresa el teclado al cerrar una ventana
 
   function abrirSheet(config) {
     if (config.tipo !== 'form') guardarPendiente(); // otra ventana encima del formulario tampoco borra lo escrito
     const yaAbierta = Boolean(UI.sheet);
+    if (!yaAbierta) focoPrevio = document.activeElement;
     UI.sheet = config;
     const backdrop = document.getElementById('sheet-backdrop');
     const panel = document.getElementById('sheet-panel');
@@ -2111,6 +2218,8 @@
       panel.classList.remove('is-dragging');
       panel.style.transform = '';
       panel.classList.add('open');
+      panel.inert = false;
+      document.getElementById('app-shell').inert = true;
     }
     if (body) body.scrollTop = 0;
     if (!yaAbierta && !(global.location.hash || '').includes('vincular=')) {
@@ -2119,6 +2228,7 @@
       } catch (_) {}
     }
     pintarSheet();
+    if (panel && mqRaton.matches && !panel.contains(document.activeElement)) panel.focus({ preventScroll: true });
   }
 
   /* Lo que se escribió y se cerró sin guardar vuelve al abrir el mismo formulario. «Cancelar» sí lo descarta.
@@ -2153,6 +2263,10 @@
     if (panel) {
       panel.classList.remove('is-dragging', 'open');
       panel.style.transform = '';
+      panel.inert = true;
+      document.getElementById('app-shell').inert = false;
+      if (estabaAbierta && mqRaton.matches && focoPrevio && focoPrevio.isConnected) focoPrevio.focus({ preventScroll: true });
+      focoPrevio = null;
     }
     if (estabaAbierta && !desdePopstate && global.history.state && global.history.state.agSheet === sheetHistoryId) {
       try {
@@ -2349,7 +2463,7 @@
       avisos: f.avisos,
       notas: f.notas.trim(),
       monto: Store.normalizarMonto(f.monto),
-      ...(f.enviarPropuesta && (f.para === 'pareja' || f.para === 'juntos')
+      ...(f.enviarPropuesta && f.tipo !== 'recordatorio' && (f.para === 'pareja' || f.para === 'juntos')
         ? { propuesta: 'pendiente', propuesta_para: perfilPareja(), horarios: textoHorarios(f) }
         : (f.esNuevo ? { propuesta: '', propuesta_para: '', horarios: '' } : {}))
     };
@@ -2708,6 +2822,28 @@
       });
   }
 
+  /**
+   * Cambió una fecha u hora: se actualiza el texto sin volver a crear los campos. Al escribirlas con
+   * el teclado de la computadora cada tecla avisa un cambio, y recrearlos cortaba a la mitad.
+   */
+  function actualizarCuando() {
+    const f = UI.form;
+    const caja = document.getElementById('form-cuando');
+    if (caja) {
+      const nueva = document.createElement('div');
+      nueva.innerHTML = htmlCuando(f);
+      nueva.querySelectorAll('.dt-chip input').forEach(n => {
+        const actual = document.getElementById(n.id);
+        if (!actual) return;
+        actual.previousElementSibling.textContent = n.previousElementSibling.textContent;
+        if (actual.value !== n.value) actual.value = n.value;
+        if (actual.min !== n.min) actual.min = n.min; // volver a ponerlo reinicia lo que se está tecleando
+      });
+      caja.agHtml = htmlCuando(f);
+    }
+    repintarPartesForm();
+  }
+
   /** Tarjeta de disponibilidad de los dos para el día elegido en el formulario. */
   function htmlDisponibilidadFormulario(f) {
     // Sin eventos capturados o en un día que ya pasó no hay nada útil que comparar
@@ -2738,7 +2874,7 @@
     const desdeSug = f.inicio_fecha === hoy ? Math.max(8 * 60, Math.ceil(D.ahoraMinutos() / 60) * 60) : 8 * 60;
     const sugerencias = [];
     huecosLibres(f.inicio_fecha, desdeSug, 23 * 60, dur, f.id).forEach(([a, b]) => {
-      for (let m = Math.ceil(a / 60) * 60; m + dur <= b && sugerencias.length < 8; m += 60) sugerencias.push(m);
+      for (let m = Math.ceil(a / 60) * 60; m + dur <= b; m += 60) sugerencias.push(m);
     });
     // Prioriza la tarde-noche, que es cuando más coinciden, hasta 8 sugerencias en tira horizontal
     const orden = sugerencias.filter(m => m >= 18 * 60).concat(sugerencias.filter(m => m < 18 * 60)).slice(0, 8).sort((a, b) => a - b);
@@ -3436,7 +3572,8 @@
     const prop = estadoPropuesta(inst);
     if (!prop) return '';
     const para = inst.origen.propuesta_para;
-    const autor = inst.creadoPor || (para === perfilYo() ? perfilPareja() : perfilYo());
+    // Quien propone es siempre el otro: el evento pudo crearlo quien ahora recibe la contrapropuesta
+    const autor = para === perfilYo() ? perfilPareja() : perfilYo();
     if (prop === 'pendiente' && para === perfilYo()) {
       return `
         <div class="proposal-card" style="--cal:${colorJuntos()}">
@@ -4148,7 +4285,7 @@
 
     const horario = e => e.todo_el_dia ? 'Todo el día' : `${D.textoHora(e.inicio_hora)}${e.fin_hora ? ' – ' + D.textoHora(e.fin_hora) : ''}`;
     const tarjeta = (e, conAcciones) => {
-      const autor = e.creado_por || (e.propuesta_para === yo ? pareja : yo);
+      const autor = e.propuesta_para === yo ? pareja : yo;
       const inst = expandirVista(null, e.inicio_fecha, e.inicio_fecha).find(x => x.eventoId === e.id);
       const estado = e.propuesta === 'aceptada' ? 'Aceptada' : e.propuesta === 'rechazada' ? 'Rechazada' : '';
       return `
@@ -4604,7 +4741,7 @@
     const desdeMs = Math.max(Number(estado.ultimaRevision) || ahoraMs - 60000, ahoraMs - 15 * 60000);
     const hoy = D.hoyYmd();
     // Hasta 8 días adelante para los avisos de «1 semana antes»
-    const evs = expandirVista(Store.filtroVisibilidad(), D.sumarDias(hoy, -1), D.sumarDias(hoy, 8));
+    const evs = expandirVista(Store.filtroAvisos(), D.sumarDias(hoy, -1), D.sumarDias(hoy, 8));
 
     evs.forEach(ev => {
       if (ev.completado || ev.avisos === 'sin' || ev.esFestivoAuto) return;
@@ -4638,6 +4775,8 @@
   function tickReloj() {
     const hoy = D.hoyYmd();
     if (hoy !== ultimoHoy) {
+      // La agenda se quedó abierta en «hoy»: que siga en hoy y «+» no cree eventos ayer
+      if (UI.fechaSel === ultimoHoy && !UI.sheet && !(arrastre && arrastre.activo)) cambiarFechaSeleccionada(hoy);
       ultimoHoy = hoy;
       // Cambió el día (medianoche o la app volvió de una suspensión): redibujar el resaltado de «hoy»
       renderTodo(false);
@@ -4713,7 +4852,7 @@
       }
       renderTodo(false);
       const y = destinoMes(indiceMes(anioHoy, mesHoy), hoy);
-      if (!lejos && !conResumen && Math.abs(global.scrollY - y) < 60) {
+      if (!mqPC.matches && !lejos && !conResumen && Math.abs(global.scrollY - y) < 60) {
         // Ya estaba en hoy: el segundo toque entra al día
         UI.nivel = 'dia';
         renderTodo('instant', 'zoom-in');
@@ -4725,7 +4864,7 @@
 
     const yaEstaba = UI.fechaSel === hoy && UI.anio === anioHoy && UI.mes === mesHoy;
     cambiarFechaSeleccionada(hoy);
-    if (yaEstaba && UI.nivel === 'anio') {
+    if (yaEstaba && UI.nivel === 'anio' && !mqPC.matches) {
       UI.nivel = 'mes';
       renderTodo(false, 'zoom-in');
     } else if (yaEstaba && (UI.nivel === 'dia' || UI.nivel === 'varios')) {
@@ -4933,6 +5072,26 @@
       case 'step':
         pasoTemporal(parseInt(el.dataset.delta, 10) || 0);
         break;
+
+      case 'lado-mes':
+        ladoMes += parseInt(el.dataset.delta, 10) || 0;
+        renderLado();
+        break;
+
+      case 'lado-dia': {
+        const fecha = el.dataset.date;
+        cambiarFechaSeleccionada(fecha);
+        if (UI.nivel === 'anio') UI.nivel = 'mes';
+        if (!esMesContinuo()) {
+          renderTodo('instant', 'fade');
+          break;
+        }
+        UI.panelDia = true;
+        renderTodo(false);
+        const y = destinoMes(indiceMes(UI.anio, UI.mes), fecha);
+        if (y !== null) global.scrollTo({ top: y, behavior: 'smooth' });
+        break;
+      }
 
       case 'close-day-panel':
         cerrarPanelDia();
@@ -5655,7 +5814,12 @@
   function registrarEventosDOM() {
     document.addEventListener('click', ev => {
       const btn = ev.target.closest('[data-action]');
-      if (!btn) return;
+      if (!btn) {
+        // En computadora el campo de fecha u hora solo abría su selector al atinarle al icono
+        const chip = mqRaton.matches && ev.target.closest('.dt-chip input');
+        if (chip && chip.showPicker) try { chip.showPicker(); } catch (_) {}
+        return;
+      }
       // Con teclado o VoiceOver no hay punto de toque: se usa el centro del botón
       const r = btn.getBoundingClientRect();
       ultimoToque = ev.clientX || ev.clientY
@@ -5694,17 +5858,17 @@
         const antes = UI.form.inicio_fecha;
         moverInicioForm(t.value, UI.form.inicio_hora);
         ajustarReglaAFecha(UI.form, antes);
-        pintarSheet();
+        actualizarCuando();
       } else if (t.id === 'form-fin-fecha' && t.value) {
         UI.form.fin_fecha = t.value;
-        pintarSheet();
+        actualizarCuando();
       } else if (t.id === 'form-inicio-hora' && t.value) {
         UI.form.horaElegida = true;
         moverInicioForm(UI.form.inicio_fecha, t.value);
-        pintarSheet();
+        actualizarCuando();
       } else if (t.id === 'form-fin-hora' && t.value) {
         UI.form.fin_hora = t.value;
-        pintarSheet();
+        actualizarCuando();
       } else if (t.id === 'form-calendario') {
         UI.form.calendario_id = t.value;
         UI.form.para = paraDesdeCalendario(t.value);
@@ -5749,6 +5913,10 @@
       const dlg = document.getElementById('confirm-dialog');
       if (dlg && dlg.open) return; // el cuadro de confirmación maneja sus propias teclas
       if (ev.key === 'Escape') {
+        if (arrastre) {
+          terminarArrastre();
+          return;
+        }
         if (UI.menu) {
           cerrarMenu(true);
           return;
@@ -5806,9 +5974,17 @@
       } else if (ev.key === 'ArrowRight') {
         ev.preventDefault();
         pasoTemporal(1);
-      } else if (ev.key === 't' || ev.key === 'T') {
+      } else if (/^[th]$/i.test(ev.key)) {
         ev.preventDefault();
         irAHoy();
+      } else if (/^n$/i.test(ev.key)) {
+        ev.preventDefault();
+        iniciarFormularioNuevo({ fecha: UI.fechaSel });
+      } else if (ev.key === '/' || /^[amsvd]$/i.test(ev.key)) {
+        const k = ev.key.toLowerCase();
+        const nivel = { a: 'anio', m: 'mes', s: 'semana', v: 'varios', d: 'dia' }[k];
+        ev.preventDefault();
+        manejarAccion(k === '/' ? 'open-search' : 'set-level', { dataset: { level: nivel } }, ev);
       }
     });
 
@@ -6094,12 +6270,31 @@
     }).catch(() => {});
   }
 
+  /** En computadora la ventana cambia de tamaño: el mes se vuelve a medir para llenarla. */
+  let timerTamano = null;
+  let anchoPrevio = global.innerWidth;
+  function alCambiarTamano() {
+    medirTopbar();
+    clearTimeout(timerTamano);
+    timerTamano = setTimeout(() => {
+      const ancho = anchoPrevio !== global.innerWidth;
+      anchoPrevio = global.innerWidth;
+      // En el teléfono la barra de Safari cambia el alto a cada rato: ahí solo cuenta el ancho
+      if (!ancho && !mqPC.matches) return;
+      renderTopbar();
+      medirTopbar();
+      if (esMesContinuo() && flujo && medidasMes(flujo.modo).fila !== flujo.fila) flujo = null;
+      renderTodo(false);
+      medirTopbar();
+    }, 120);
+  }
+
   function iniciar() {
     D.usarFormato24(Store.P.hora24);
     AG.tema.alCambiarSistema(redibujarColores);
     registrarEventosDOM();
     try { global.history.scrollRestoration = 'manual'; } catch (_) {}
-    global.addEventListener('resize', medirTopbar);
+    global.addEventListener('resize', alCambiarTamano);
     global.addEventListener('scroll', () => {
       if (scrollPendiente || UI.nivel !== 'mes') return;
       scrollPendiente = true;

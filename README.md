@@ -122,6 +122,12 @@ Funciona con la app anterior, así que el script se actualiza **antes** de publi
 
 La versión nueva se descarga completa antes de usarse: si se corta la señal a la mitad, sigue funcionando la anterior.
 
+## En computadora
+
+Abre la misma dirección en el navegador. Desde 1024 px de ancho la barra de abajo pasa a un panel a la izquierda (mini calendario, filtro por persona, propuestas, finanzas y ajustes); desde 1240 px el resumen del día queda a la derecha del mes y la semana se ve en siete columnas. Los eventos se mueven arrastrándolos con el ratón en Día y Varios días.
+
+Teclas: `N` nuevo · `H` hoy · `←` `→` anterior y siguiente · `/` buscar · `A` `M` `S` `V` `D` año, mes, semana, varios días y día · `Esc` cerrar.
+
 ## Notas importantes
 
 - **La URL `/exec`, el código `AG-…`, el QR y el enlace `#vincular=` dan acceso a la agenda**: compártelos solo con tu pareja. Si se filtran, haz una implementación nueva (cambia la URL), borra la propiedad `CLAVE_ACCESO` en Apps Script y vuelve a vincular los dos teléfonos.

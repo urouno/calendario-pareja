@@ -433,6 +433,11 @@
   let estadoRed = S.conn.url ? 'ok' : 'off'; // 'off' | 'run' | 'ok' | 'pend' | 'err'
   let mensajeError = '';
 
+  // Texto de la última copia guardada o leída aquí: si cambia, la escribió otra ventana de la agenda
+  let ultimosDatos = null;
+  try { ultimosDatos = localStorage.getItem(LS_DATOS); } catch (_) {}
+  let qidsEnVuelo = new Set();
+
   function notificar(motivo) {
     for (let i = 0; i < oyentes.length; i++) {
       try { oyentes[i](motivo); } catch (_) {}
@@ -442,7 +447,7 @@
   /** `deLaPersona`: alguien acaba de guardar algo; si no cabe, se avisa siempre. */
   function guardarLocal(deLaPersona) {
     try {
-      localStorage.setItem(LS_DATOS, JSON.stringify({
+      const texto = JSON.stringify({
         conn: S.conn,
         calendarios: S.calendarios,
         eventos: S.eventos,
@@ -455,7 +460,9 @@
         desfaseMs: S.desfaseMs,
         servidorV5: S.servidorV5,
         servidorV6: S.servidorV6
-      }));
+      });
+      localStorage.setItem(LS_DATOS, texto);
+      ultimosDatos = texto;
     } catch (_) { avisarMemoria(deLaPersona === true); }
   }
   // La memoria del teléfono se llenó: se avisa en cada cambio de la persona y, si es de fondo, una vez por minuto
@@ -464,6 +471,38 @@
     if (!siempre && Date.now() - avisoMemoria < 60000) return;
     avisoMemoria = Date.now();
     setTimeout(() => notificar('memoria'), 0);
+  }
+
+  /**
+   * La agenda abierta en dos ventanas comparte la misma copia guardada. Antes de volver a escribirla,
+   * esta ventana toma lo que guardó la otra; si no, le borraría los cambios que aún no suben.
+   */
+  function tomarDatosDeOtraVentana() {
+    let texto = null;
+    try { texto = localStorage.getItem(LS_DATOS); } catch (_) { return; }
+    if (!texto || texto === ultimosDatos) return;
+    ultimosDatos = texto;
+    const visto = () => JSON.stringify([S.eventos, S.calendarios, S.cambiosRecientes]);
+    const antes = visto();
+    const nuevo = cargarEstadoInicial().estado;
+    // Los eventos ya conocidos siguen siendo los mismos objetos: puede haber una ventana abierta con uno
+    const conocidos = new Map(S.eventos.map(e => [e.id, e]));
+    nuevo.eventos = nuevo.eventos.map(e => (conocidos.has(e.id) ? Object.assign(conocidos.get(e.id), e) : e));
+    Object.assign(S, nuevo);
+    S.cola.forEach(o => { if (qidsEnVuelo.has(o.qid)) o.enVuelo = true; });
+    if (!syncEnCurso) estadoRed = !S.conn.url ? 'off' : S.cola.some(o => !motivoBloqueoOp(o)) ? 'pend' : 'ok';
+    notificar(visto() !== antes ? 'datos' : 'sync-status');
+  }
+
+  function tomarPrefsDeOtraVentana() {
+    const nuevas = cargarEstadoInicial().preferencias;
+    // El filtro rápido y cómo se ve el mes son de cada ventana
+    delete nuevas.foco;
+    delete nuevas.modoMes;
+    Object.assign(P, nuevas);
+    if (AG.tema) AG.tema.aplicar(P.tema);
+    AG.dates.usarFormato24(P.hora24);
+    notificar('filtros');
   }
 
   function guardarPrefs() {
@@ -663,6 +702,7 @@
 
     const lote = S.cola.filter(o => !motivoBloqueoOp(o)).slice(0, 100);
     lote.forEach(o => { o.enVuelo = true; });
+    qidsEnVuelo = new Set(lote.map(o => o.qid));
     const urlEnvio = S.conn.url;
     const completa = !!manual || !S.cursor || S.urlDatos !== urlEnvio ||
       (Date.now() - (S.ultSyncCompleta || 0)) > INTERVALO_SYNC_COMPLETA_MS;
@@ -766,7 +806,9 @@
             !(json.eventos || []).some(r => r && r.id === e.id && (r.monto || r.horarios))).map(e => ({ id: e.id, monto: e.monto || '', horarios: e.horarios || '' }))
         : [];
       const editados = lote.filter(o => o.base).map(o => S.eventos.find(e => e.id === o.fila.id)).filter(e => e && !e.borrado);
-      fusionarDesdeServidor(json);
+      const cambiosAntes = JSON.stringify([S.cambiosRecientes, S.servidorV5]);
+      const huboCambios = fusionarDesdeServidor(json) || eraV6 !== S.servidorV6 ||
+        JSON.stringify([S.cambiosRecientes, S.servidorV5]) !== cambiosAntes;
       const borrado = editados.find(e => e.borrado);
       const rechazo = S.servidorV6 && eraV6 ? reponerRechazados(lote, reintentos, json) : {};
       S.avisoPareja = borrado ? { id: borrado.id, borrado: true } : rechazo.gano ? { id: rechazo.gano }
@@ -784,11 +826,12 @@
       estadoRed = S.cola.some(o => !motivoBloqueoOp(o)) ? 'pend' : 'ok';
       mensajeError = '';
       guardarLocal();
-      notificar('datos');
+      // Sin novedades no se redibuja la agenda: solo el estado de la sincronización
+      notificar(huboCambios ? 'datos' : 'sync-status');
 
       return { ok: true };
     } catch (err) {
-      lote.forEach(o => { delete o.enVuelo; });
+      lote.concat(S.cola).forEach(o => { delete o.enVuelo; });
       estadoRed = 'err';
       mensajeError = !navigator.onLine
         ? 'Sin conexión a internet. Tus cambios están seguros aquí y se subirán solos al reconectar.'
@@ -802,6 +845,7 @@
     } finally {
       clearTimeout(timerAbort);
       syncEnCurso = false;
+      qidsEnVuelo = new Set();
       promesaSync = null;
       liberar();
       if (syncPendiente || (estadoRed === 'ok' && S.cola.some(o => !motivoBloqueoOp(o)))) {
@@ -1560,13 +1604,20 @@
 
   document.addEventListener('visibilitychange', () => {
     if (document.visibilityState === 'visible') {
+      tomarDatosDeOtraVentana();
       if (S.conn.url) sincronizar(false, false);
     } else if (S.cola.length && S.conn.url) {
       sincronizar(false, true);
     }
   });
 
+  global.addEventListener('storage', ev => {
+    if (ev.key === LS_DATOS) tomarDatosDeOtraVentana();
+    else if (ev.key === LS_PREFS && ev.newValue) tomarPrefsDeOtraVentana();
+  });
+
   global.addEventListener('pagehide', () => {
+    tomarDatosDeOtraVentana();
     guardarLocal();
     if (S.cola.length && S.conn.url) sincronizar(false, true);
   });
@@ -1642,6 +1693,11 @@
       const ocultos = new Set(P.ocultos || []);
       const foco = FOCOS[P.foco] || null;
       return calId => !ocultos.has(calId) && !esPrivadoDeOtro(calId) && (!foco || foco.indexOf(calId) >= 0);
+    },
+    /** Para los avisos: el filtro rápido es para mirar, no debe callar a los demás calendarios. */
+    filtroAvisos: () => {
+      const ocultos = new Set(P.ocultos || []);
+      return calId => !ocultos.has(calId) && !esPrivadoDeOtro(calId);
     },
     /** Filtro rápido por persona: 'todos' | 'arturo' | 'mariana' | 'juntos' | 'finanzas' */
     fijarFoco: foco => {

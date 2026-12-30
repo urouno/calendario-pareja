@@ -43,6 +43,8 @@
 
     <!-- Parte inferior fija: el próximo plan juntos y la navegación. El contenido termina antes -->
     <div class="floating-dock bottom-chrome" aria-label="Próximo plan y navegación">
+      <!-- Solo en computadora: marca, mini calendario y filtro (lo llena js/app.js) -->
+      <div class="lado" id="lado"></div>
       <div class="dock-center next-plan-slot" id="dock-center"></div>
       <nav class="floating-dock-inner bottom-nav" aria-label="Navegación">
         <button type="button" class="nav-item" id="btn-floating-today" data-action="go-today" aria-label="Calendario: ir a hoy">
@@ -56,6 +58,7 @@
         </button>
         <button type="button" class="nav-add" id="btn-floating-add" data-action="open-create" aria-label="Crear evento o recordatorio">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
+          <span class="nav-add-txt">Nuevo evento</span>
         </button>
         <button type="button" class="nav-item" data-action="open-finanzas" aria-label="Finanzas">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 5h16M4 10h16M4 15h10M4 20h7"/><path d="M19 13v8"/></svg>
@@ -75,7 +78,7 @@
 
   <!-- Hoja modal deslizable (Crear/Editar, Detalle, Calendarios, Buscador, Sincronización QR) -->
   <div class="sheet-backdrop" id="sheet-backdrop" data-action="close-sheet"></div>
-  <aside class="sheet-panel" id="sheet-panel" role="dialog" aria-modal="true" aria-labelledby="sheet-title">
+  <aside class="sheet-panel" id="sheet-panel" role="dialog" aria-modal="true" aria-labelledby="sheet-title" tabindex="-1" inert>
     <div class="sheet-grabber" aria-hidden="true"></div>
     <div class="sheet-header" id="sheet-header"></div>
     <div class="sheet-body" id="sheet-body"></div>
