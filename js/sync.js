@@ -68,7 +68,7 @@
    * Fechas y horas siguen en claro para poder sincronizar; título, lugar, invitados y notas no.
    */
   const TITULO_PRIVADO = '🔒 Privado';
-  const CAMPOS_CIFRADOS = ['titulo', 'ubicacion', 'invitados', 'notas'];
+  const CAMPOS_CIFRADOS = ['titulo', 'ubicacion', 'invitados', 'notas', 'monto'];
   const MARCA_VERIFICADOR = 'agenda-pareja:frase-ok';
   const ITERACIONES_PBKDF2 = 150000;
   const PERSONAS_VALIDAS = ['Arturo', 'Mariana'];
@@ -191,9 +191,40 @@
     fila.ubicacion = '';
     fila.invitados = '';
     fila.notas = '';
+    fila.monto = '';
+    fila.horarios = '';
     fila.comentarios = '';
     fila.llegada = '';
     return fila;
+  }
+
+  /* Datos que dependen uno del otro: si cambia uno van todos, para no mezclar dos horarios */
+  const DATOS_JUNTOS = [
+    ['tipo', 'todo_el_dia', 'inicio_fecha', 'inicio_hora', 'fin_fecha', 'fin_hora', 'repeticion', 'propuesta', 'propuesta_para', 'horarios'],
+    ['calendario_id', 'invitados']
+  ];
+  const tomar = (obj, claves) => Object.fromEntries(Array.from(claves, k => [k, obj[k]]));
+
+  /**
+   * Qué cambió entre dos filas y cómo estaba antes: { dato: valor anterior }.
+   * `datos` es lo que se pidió guardar: cuenta aunque sea igual, y una propuesta siempre va completa.
+   */
+  function loQueCambio(antes, despues, datos) {
+    const propio = k => k !== 'id' && !k.startsWith('actualizado_');
+    let cambio = Object.keys(despues).filter(k => antes[k] !== despues[k] && propio(k));
+    if (!cambio.length) cambio = Object.keys(datos).filter(k => k in despues && propio(k));
+    if (datos.propuesta === 'pendiente') cambio.push('propuesta');
+    DATOS_JUNTOS.forEach(grupo => { if (grupo.some(k => cambio.includes(k))) cambio = cambio.concat(grupo); });
+    return tomar(antes, new Set(cambio));
+  }
+
+  /** La fila con solo los datos que cambiaron: la hoja conserva los que no van. */
+  function soloCampos(fila, campos) {
+    // `nombre` no es una columna: es el título que enseña el historial cuando el título no cambió
+    const parte = Object.assign({ nombre: fila.titulo }, tomar(fila, ['id', 'actualizado_por', 'actualizado_en'].concat(campos)));
+    // El historial se tapa por calendario: si este puede volverse privado, tiene que saber cuál es
+    if (puedeSerPrivado(fila.calendario_id)) parte.calendario_id = fila.calendario_id;
+    return parte;
   }
 
   /** Abre con mi frase los eventos cifrados que llegan de la hoja; el resto se queda igual. */
@@ -214,8 +245,23 @@
     }
   }
 
+  /** «1,250.5», «$850» → '1250.5', '850'. Vacío si no es una cantidad. */
+  function normalizarMonto(v) {
+    const n = Number(String(v ?? '').replace(/[$,\s]/g, ''));
+    return n > 0 && n < 1e9 ? String(Math.round(n * 100) / 100) : '';
+  }
+
+  /** Otros horarios de una propuesta: «2026-12-18 19:00|2026-12-19» → [{ fecha, hora }], máximo 2. */
+  function leerHorarios(texto) {
+    return String(texto || '').split('|')
+      .map(x => /^(\d{4}-\d\d-\d\d)(?: (\d\d:\d\d))?$/.exec(x.trim()))
+      .filter(Boolean)
+      .slice(0, 2)
+      .map(m => ({ fecha: m[1], hora: m[2] || '' }));
+  }
+
   function normalizarEventoRemoto(r) {
-    return {
+    const ev = {
       id: String(r.id || ''),
       tipo: r.tipo === 'recordatorio' ? 'recordatorio' : 'evento',
       titulo: String(r.titulo || '').trim(),
@@ -244,6 +290,10 @@
       actualizado_en: String(r.actualizado_en || ''),
       borrado: esVerdadero(r.borrado)
     };
+    // Una hoja con el Apps Script anterior no trae estas columnas: no se borra lo local
+    if (r.monto !== undefined) ev.monto = normalizarMonto(r.monto);
+    if (r.horarios !== undefined) ev.horarios = String(r.horarios || '');
+    return ev;
   }
 
   function serializarEventoFila(ev) {
@@ -267,6 +317,8 @@
       llegada: ev.llegada || '',
       comentarios: ev.comentarios || '',
       cifrado: '',
+      monto: ev.monto || '',
+      horarios: ev.horarios || '',
       completado: ev.completado ? 'sí' : '',
       completados_fechas: Array.isArray(ev.completados_fechas) ? ev.completados_fechas.join(',') : String(ev.completados_fechas || ''),
       excepciones_fechas: Array.isArray(ev.excepciones_fechas) ? ev.excepciones_fechas.join(',') : String(ev.excepciones_fechas || ''),
@@ -322,7 +374,9 @@
       // Diferencia entre el reloj del servidor y el de este teléfono (ms)
       desfaseMs: (guardado && Number(guardado.desfaseMs)) || 0,
       // ¿El Apps Script ya guarda calendarios privados? (undefined hasta la primera sincronización)
-      servidorV5: guardado ? guardado.servidorV5 : undefined
+      servidorV5: guardado ? guardado.servidorV5 : undefined,
+      // ¿Ya guarda montos y varios horarios por propuesta?
+      servidorV6: guardado ? guardado.servidorV6 : undefined
     };
 
     // Migración: quien ya sincronizaba con la versión anterior tiene datos de esa hoja
@@ -343,14 +397,26 @@
 
     const preferencias = Object.assign({
       perfil: 'Arturo',          // 'Arturo' | 'Mariana'
+      perfilConfirmado: false,   // la persona eligió quién es en este teléfono (no es el valor por omisión)
+      dispositivo: '',           // id al azar de este teléfono, para detectar dos teléfonos con el mismo perfil
       modoMes: 'detallada',      // 'compacta' | 'apilada' | 'detallada' | 'lista'
+      avisosCal: {},             // Aviso de los eventos nuevos en cada calendario (solo este teléfono)
       ocultos: [],               // IDs de calendarios ocultos localmente con la palomita
       foco: 'todos',             // filtro rápido por persona
+      tema: 'claro',             // 'claro' | 'oscuro' | 'auto' (la apariencia del iPhone)
+      hora24: false,             // horas como 17:00 en lugar de 5 pm
+      sabeArrastrar: false,      // ya se explicó cómo mover un evento con el dedo
       calsPlegados: true,        // calendarios sin eventos del mes, plegados
       frasesPrivadas: {},        // calId -> frase de los calendarios privados propios (solo este teléfono)
+      cambiosVistos: '',         // hasta cuándo se han visto los cambios de la pareja
+      avisosScriptable: false,   // los avisos los pone el widget de Scriptable, no la app
       avisosLocales: false
     }, prefs || {});
     if (!preferencias.frasesPrivadas || typeof preferencias.frasesPrivadas !== 'object') preferencias.frasesPrivadas = {};
+    if (!preferencias.dispositivo) {
+      preferencias.dispositivo = uid('tel_');
+      try { localStorage.setItem(LS_PREFS, JSON.stringify(preferencias)); } catch (_) {}
+    }
 
     return { estado, preferencias };
   }
@@ -373,65 +439,31 @@
     }
   }
 
-  // Último texto que este teléfono/ventana leyó o escribió: sirve para notar lo que guardó otra ventana
-  let ultimoDatosLS = null;
-  try { ultimoDatosLS = localStorage.getItem(LS_DATOS); } catch (_) {}
-  let falloGuardado = false;
-  let qidsEnVuelo = new Set();
-
-  function guardarLocal() {
+  /** `deLaPersona`: alguien acaba de guardar algo; si no cabe, se avisa siempre. */
+  function guardarLocal(deLaPersona) {
     try {
-      const texto = JSON.stringify({
+      localStorage.setItem(LS_DATOS, JSON.stringify({
         conn: S.conn,
         calendarios: S.calendarios,
         eventos: S.eventos,
-        cambiosRecientes: S.cambiosRecientes.slice(0, 40),
+        cambiosRecientes: S.cambiosRecientes.slice(0, 80),
         cola: S.cola,
         ultSync: S.ultSync,
         urlDatos: S.urlDatos,
         cursor: S.cursor,
         ultSyncCompleta: S.ultSyncCompleta,
         desfaseMs: S.desfaseMs,
-        servidorV5: S.servidorV5
-      });
-      localStorage.setItem(LS_DATOS, texto);
-      ultimoDatosLS = texto;
-      falloGuardado = false;
-    } catch (_) {
-      // Sin espacio en el navegador: avisar una vez en lugar de fingir que se guardó
-      if (!falloGuardado) {
-        falloGuardado = true;
-        notificar('error-guardado');
-      }
-    }
+        servidorV5: S.servidorV5,
+        servidorV6: S.servidorV6
+      }));
+    } catch (_) { avisarMemoria(deLaPersona === true); }
   }
-
-  /**
-   * En computadora es normal tener la agenda abierta en dos pestañas. Cada una guarda el estado
-   * completo, así que sin esto la segunda borraría los cambios sin subir de la primera.
-   */
-  function adoptarDatosDeOtraVentana() {
-    let texto = null;
-    try { texto = localStorage.getItem(LS_DATOS); } catch (_) { return; }
-    if (!texto || texto === ultimoDatosLS) return;
-    ultimoDatosLS = texto;
-    const antes = JSON.stringify([S.eventos, S.calendarios]);
-    Object.assign(S, cargarEstadoInicial().estado);
-    // Lo que esta ventana está enviando ahora mismo sigue en vuelo
-    S.cola.forEach(o => { if (qidsEnVuelo.has(o.qid)) o.enVuelo = true; });
-    if (!syncEnCurso) {
-      estadoRed = !S.conn.url ? 'off' : S.cola.some(o => !motivoBloqueoOp(o)) ? 'pend' : 'ok';
-    }
-    notificar(JSON.stringify([S.eventos, S.calendarios]) !== antes ? 'datos' : 'sync-status');
-  }
-
-  function adoptarPrefsDeOtraVentana() {
-    const nuevas = cargarEstadoInicial().preferencias;
-    // El filtro rápido y el modo del mes son de cada ventana
-    delete nuevas.foco;
-    delete nuevas.modoMes;
-    Object.assign(P, nuevas);
-    notificar('filtros');
+  // La memoria del teléfono se llenó: se avisa en cada cambio de la persona y, si es de fondo, una vez por minuto
+  let avisoMemoria = 0;
+  function avisarMemoria(siempre) {
+    if (!siempre && Date.now() - avisoMemoria < 60000) return;
+    avisoMemoria = Date.now();
+    setTimeout(() => notificar('memoria'), 0);
   }
 
   function guardarPrefs() {
@@ -450,29 +482,30 @@
    * ({ campo, fecha, marcar }) que el servidor aplica sobre su copia actual en vez de
    * sobrescribir el registro completo; así dos personas pueden marcar fechas distintas
    * de una serie sin pisarse.
+   * `base` (opcional) son los datos que cambiaron, con su valor anterior (ver loQueCambio): solo esos
+   * se suben, y la hoja conserva lo que la pareja haya cambiado en los demás.
    */
-  function encolarOperacion(hoja, fila, tipoCambio, delta) {
-    const claveId = fila.id;
-    let completa = !delta;
-    let deltas = [];
-    let tipo = tipoCambio || 'guardar';
-    // Reemplaza operaciones pendientes aún no enviadas sobre el mismo registro, combinándolas
-    S.cola = S.cola.filter(op => {
-      const mismo = op.hoja === hoja && !op.enVuelo && op.fila && op.fila.id === claveId;
-      if (!mismo) return true;
-      if (op.completa === false && Array.isArray(op.deltas)) {
-        deltas = deltas.concat(op.deltas);
-      } else {
-        completa = true;
-        // Un registro creado sin conexión sigue siendo una creación aunque luego se edite
-        if ((op.tipoCambio === 'crear' || op.tipoCambio === 'importar') && tipo !== 'eliminar') tipo = op.tipoCambio;
-      }
-      return false;
-    });
-    const op = { qid: uid('q_'), hoja, fila, tipoCambio: tipo, completa };
-    if (!completa) op.deltas = deltas.concat([delta]);
+  function encolarOperacion(hoja, fila, tipoCambio, delta, base) {
+    const clase = op => (op.completa === false && Array.isArray(op.deltas) ? 'delta' : op.base ? 'partes' : 'entera');
+    // Pendientes aún no enviadas sobre el mismo registro
+    const previas = S.cola.filter(op => op.hoja === hoja && !op.enVuelo && op.fila && op.fila.id === fila.id);
+    const op = { qid: uid('q_'), hoja, fila, tipoCambio: tipoCambio || 'guardar', completa: true };
+    let reemplaza = previas;
+    if ((delta || base) && !previas.some(p => clase(p) === 'entera')) {
+      // Se junta con la última si es de la misma clase; si no, suben una tras otra
+      const ultima = previas[previas.length - 1];
+      const junta = ultima && clase(ultima) === (delta ? 'delta' : 'partes') ? ultima : null;
+      reemplaza = junta ? [junta] : [];
+      if (delta) Object.assign(op, { completa: false, deltas: (junta ? junta.deltas : []).concat([delta]) });
+      else Object.assign(op, junta && { enviada: junta.enviada, otraVez: junta.otraVez }, { base: Object.assign({}, base, junta && junta.base) });
+    } else {
+      // Un registro creado sin conexión sigue siendo una creación aunque luego se edite
+      const alta = previas.filter(p => p.tipoCambio === 'crear' || p.tipoCambio === 'importar').pop();
+      if (alta && op.tipoCambio !== 'eliminar') op.tipoCambio = alta.tipoCambio;
+    }
+    S.cola = S.cola.filter(p => !reemplaza.includes(p));
     S.cola.push(op);
-    guardarLocal();
+    guardarLocal(true);
     programarSync(900);
   }
 
@@ -547,6 +580,65 @@
     return huboCambios;
   }
 
+  /**
+   * ¿Hay otro teléfono usando mi mismo perfil? Solo cuenta si ese otro teléfono se ha
+   * conectado después de que este se registró (un teléfono viejo que se borró no cuenta).
+   */
+  function revisarDispositivos(lista) {
+    const yo = lista.find(d => d && d.id === P.dispositivo);
+    const miAlta = yo ? String(yo.desde || '') : '';
+    const hace7 = new Date(Date.now() - 7 * 86400000).toISOString();
+    const otro = lista.find(d => d && d.id !== P.dispositivo && d.perfil === P.perfil &&
+      String(d.visto || '') > hace7 && (!miAlta || String(d.visto || '') > miAlta));
+    const antes = S.perfilDuplicado || '';
+    S.perfilDuplicado = otro ? P.perfil : '';
+    if (antes !== S.perfilDuplicado) notificar('perfil');
+  }
+
+  /** Cambia quién usa este teléfono. Los cambios de aquí en adelante quedan a su nombre. */
+  function fijarPerfil(perfil) {
+    P.perfil = perfil === 'Mariana' ? 'Mariana' : 'Arturo';
+    P.perfilConfirmado = true;
+    S.perfilDuplicado = '';
+    guardarPrefs();
+    notificar('datos');
+    programarSync(300);
+  }
+
+  /**
+   * Calendarios marcados como privados de la otra persona que en realidad son tuyos
+   * (se hicieron privados cuando este teléfono tenía el perfil equivocado). La frase lo prueba:
+   * solo quien lo hizo privado la conoce. Regresa cuántos se recuperaron.
+   */
+  async function recuperarPrivados(frase) {
+    const f = String(frase || '');
+    if (!cifradoDisponible()) return { ok: false, error: 'Este navegador no permite descifrar.' };
+    const candidatos = S.calendarios.filter(c => !c.borrado && c.privado_de && c.privado_de !== P.perfil);
+    let n = 0;
+    for (const cal of candidatos) {
+      const llave = await llaveConFrase(cal.id, f);
+      let coincide = false;
+      try {
+        if (cal.verificador) coincide = await descifrarTexto(llave, cal.verificador) === MARCA_VERIFICADOR;
+        else {
+          const muestra = S.eventos.find(e => e.calendario_id === cal.id && e.cifrado);
+          if (muestra) { await descifrarTexto(llave, muestra.cifrado); coincide = true; }
+        }
+      } catch (_) { coincide = false; }
+      if (!coincide) continue;
+      P.frasesPrivadas = Object.assign({}, P.frasesPrivadas, { [cal.id]: f });
+      agregarOEditarCalendario({ id: cal.id, privado_de: P.perfil });
+      await descifrarEventos(S.eventos.filter(e => e.calendario_id === cal.id));
+      n++;
+    }
+    if (!n) return { ok: false, error: 'Esa frase no abre ningún calendario.' };
+    guardarPrefs();
+    guardarLocal();
+    notificar('datos');
+    programarSync(300);
+    return { ok: true, n };
+  }
+
   async function sincronizar(manual, alSalir) {
     if (!S.conn.url || !S.conn.clave) {
       estadoRed = 'off';
@@ -571,7 +663,6 @@
 
     const lote = S.cola.filter(o => !motivoBloqueoOp(o)).slice(0, 100);
     lote.forEach(o => { o.enVuelo = true; });
-    qidsEnVuelo = new Set(lote.map(o => o.qid));
     const urlEnvio = S.conn.url;
     const completa = !!manual || !S.cursor || S.urlDatos !== urlEnvio ||
       (Date.now() - (S.ultSyncCompleta || 0)) > INTERVALO_SYNC_COMPLETA_MS;
@@ -585,9 +676,13 @@
       const ops = [];
       for (let i = 0; i < lote.length; i++) {
         const o = lote[i];
+        const fila = await prepararFilaParaEnvio(o);
+        const porPartes = S.servidorV6 && o.base && o.tipoCambio !== 'importar' && !esPrivadoMio(o.fila.calendario_id);
+        // Sin nada que aplicar, la hoja solo la crea si alguien quitó esa fila: una parte sola dejaría un evento incompleto
+        if (porPartes) ops.push({ hoja: o.hoja, fila, tipoCambio: o.tipoCambio, completa: false, deltas: [] });
         ops.push({
           hoja: o.hoja,
-          fila: await prepararFilaParaEnvio(o),
+          fila: porPartes ? soloCampos(fila, Object.keys(o.base)) : fila,
           tipoCambio: o.tipoCambio,
           completa: o.completa !== false,
           // Las notas de un evento privado no se suben (en claro irían a la hoja)
@@ -600,32 +695,46 @@
         clave: S.conn.clave,
         accion: 'sync',
         autor: P.perfil || 'Pareja',
+        dispositivo: P.dispositivo || '',
         desde: completa ? '' : S.cursor,
         ops
       });
 
       // Sin header Content-Type explícito para evitar preflight CORS OPTIONS en Google Apps Script desde Safari iOS
-      const res = await fetch(S.conn.url, {
-        method: 'POST',
-        body: cuerpo,
-        signal: ctrl.signal,
-        keepalive: !!alSalir && cuerpo.length < 60000
-      });
+      const enviar = async () => {
+        const res = await fetch(S.conn.url, {
+          method: 'POST',
+          body: cuerpo,
+          signal: ctrl.signal,
+          keepalive: !!alSalir && cuerpo.length < 60000
+        });
+        if (!res.ok) {
+          throw new Error(`El servidor respondió con código ${res.status}.`);
+        }
+        try {
+          return await res.json();
+        } catch (_) {
+          throw new Error('La URL no devolvió JSON válido. Verifica que termine en /exec y tenga acceso para «Cualquier persona».');
+        }
+      };
 
-      if (!res.ok) {
-        throw new Error(`El servidor respondió con código ${res.status}.`);
+      // Si la respuesta se pierde, al reintentar hay que saber que este envío pudo haber llegado
+      const reintentos = new Set(lote.filter(o => o.enviada));
+      const seRevisa = o => o.base || o.tipoCambio === 'eliminar';
+      if (navigator.onLine !== false && lote.some(o => seRevisa(o) && !o.enviada)) {
+        lote.forEach(o => { if (seRevisa(o)) o.enviada = o.enviada || ahoraIso(); });
+        guardarLocal();
       }
-
-      let json;
-      try {
-        json = await res.json();
-      } catch (_) {
-        throw new Error('La URL no devolvió JSON válido. Verifica que termine en /exec y tenga acceso para «Cualquier persona».');
+      let json = await enviar();
+      // La hoja se quedó sin clave (por ejemplo, al pegar un Code.gs nuevo): se le devuelve la nuestra
+      if (json && !json.ok && json.sinClave) {
+        const r = await reclamarHoja(S.conn.url, S.conn.clave);
+        if (r.ok && r.clave === S.conn.clave) json = await enviar();
       }
 
       if (!json.ok) {
         throw new Error(json.error === 'Clave incorrecta'
-          ? 'La clave no coincide con CLAVE_ACCESO de tu Apps Script.'
+          ? 'Este teléfono ya no está autorizado. Vuelve a vincularlo con el código de pareja.'
           : (json.error || 'Error en el servidor de Google Sheets.'));
       }
 
@@ -649,7 +758,25 @@
         }
       }
 
-      const huboCambios = fusionarDesdeServidor(json);
+      const eraV6 = S.servidorV6;
+      S.servidorV6 = Number(json.esquema) >= 6;
+      // La hoja acaba de aprender a guardar montos: suben los que se escribieron antes
+      const porSubir = S.servidorV6 && eraV6 === false
+        ? S.eventos.filter(e => !e.borrado && (e.monto || e.horarios) && !esPrivadoMio(e.calendario_id) &&
+            !(json.eventos || []).some(r => r && r.id === e.id && (r.monto || r.horarios))).map(e => ({ id: e.id, monto: e.monto || '', horarios: e.horarios || '' }))
+        : [];
+      const editados = lote.filter(o => o.base).map(o => S.eventos.find(e => e.id === o.fila.id)).filter(e => e && !e.borrado);
+      fusionarDesdeServidor(json);
+      const borrado = editados.find(e => e.borrado);
+      const rechazo = S.servidorV6 && eraV6 ? reponerRechazados(lote, reintentos, json) : {};
+      S.avisoPareja = borrado ? { id: borrado.id, borrado: true } : rechazo.gano ? { id: rechazo.gano }
+        : rechazo.sigueBorrado ? { id: rechazo.sigueBorrado, sigueBorrado: true } : null;
+      if (S.avisoPareja) setTimeout(() => notificar('pareja'), 0);
+      if (Array.isArray(json.dispositivos)) revisarDispositivos(json.dispositivos);
+      porSubir.forEach(x => {
+        const ev = S.eventos.find(e => e.id === x.id);
+        if (ev && !ev.borrado) guardarEvento(x, false);
+      });
       if (json.cursor) S.cursor = String(json.cursor);
       if (!json.parcial) S.ultSyncCompleta = Date.now();
       S.urlDatos = urlEnvio;
@@ -657,12 +784,11 @@
       estadoRed = S.cola.some(o => !motivoBloqueoOp(o)) ? 'pend' : 'ok';
       mensajeError = '';
       guardarLocal();
-      // Sin novedades no se redibuja la agenda (antes se redibujaba completa cada 45 s)
-      notificar(huboCambios ? 'datos' : 'sync-status');
+      notificar('datos');
 
       return { ok: true };
     } catch (err) {
-      S.cola.forEach(o => { delete o.enVuelo; });
+      lote.forEach(o => { delete o.enVuelo; });
       estadoRed = 'err';
       mensajeError = !navigator.onLine
         ? 'Sin conexión a internet. Tus cambios están seguros aquí y se subirán solos al reconectar.'
@@ -676,7 +802,6 @@
     } finally {
       clearTimeout(timerAbort);
       syncEnCurso = false;
-      qidsEnVuelo = new Set();
       promesaSync = null;
       liberar();
       if (syncPendiente || (estadoRed === 'ok' && S.cola.some(o => !motivoBloqueoOp(o)))) {
@@ -686,6 +811,61 @@
     }
   }
 
+  /**
+   * La hoja rechaza un cambio hecho antes que el último que ya tiene: pasa si se guardó sin señal y la pareja
+   * cambió ese evento después. Lo que la pareja no tocó se manda otra vez; en lo que tocaron los dos se queda
+   * lo de la pareja, que es más reciente. Un borrado sí se vuelve a mandar: lo borrado no reaparece.
+   * Regresa { gano, sigueBorrado } con el id del evento del que hay que avisar.
+   */
+  function reponerRechazados(lote, reintentos, json) {
+    const mios = (json.cambiosRecientes || []).filter(c => c && c.autor === P.perfil);
+    // La hoja anota cada cambio que acepta: así se sabe cuáles de estos sí entraron, ahora o en un envío anterior
+    const anotados = (o, desde, hasta) => mios.filter(c => String(c.entidad_id) === o.fila.id && c.accion === o.tipoCambio &&
+      String(c.fecha_hora) >= desde && (!hasta || String(c.fecha_hora) < hasta)).length;
+    const entraron = {};
+    const vistos = {};
+    let gano = '';
+    let sigueBorrado = '';
+    lote.filter(o => o.base || o.tipoCambio === 'eliminar').reverse().forEach(o => {
+      const id = o.fila.id;
+      const cuenta = `${id} ${o.tipoCambio}`;
+      const ya = vistos[id] = vistos[id] || new Set();
+      const campos = Object.keys(o.base || {}).filter(k => !ya.has(k));
+      campos.forEach(k => ya.add(k));
+      if (!(cuenta in entraron)) entraron[cuenta] = anotados(o, String(json.cursor));
+      if (entraron[cuenta]-- > 0 || o.otraVez) return;
+      if (reintentos.has(o) && anotados(o, new Date(Date.parse(o.enviada) - 5000).toISOString(), String(json.cursor))) return;
+      const enHoja = (json.eventos || []).find(r => r && String(r.id) === id);
+      if (!enHoja) return;
+      if (o.tipoCambio === 'eliminar') {
+        const ev = S.eventos.find(e => e.id === id);
+        // Si ya se deshizo el borrado aquí, hay un cambio pendiente y ese manda
+        if (!ev || ev.borrado || S.cola.some(q => q.hoja === 'Eventos' && q.fila.id === id)) return;
+        ev.borrado = true;
+        ev.actualizado_por = P.perfil || 'Pareja';
+        ev.actualizado_en = ahoraIso() > String(ev.actualizado_en) ? ahoraIso() : ev.actualizado_en;
+        encolarOperacion('Eventos', serializarEventoFila(ev), 'eliminar');
+        S.cola[S.cola.length - 1].otraVez = true;
+        sigueBorrado = id;
+        return;
+      }
+      const fila = serializarEventoFila(normalizarEventoRemoto(enHoja));
+      const igual = (grupo, otra) => grupo.every(k => fila[k] === otra[k]);
+      const reponer = [];
+      DATOS_JUNTOS.map(g => g.filter(k => campos.includes(k)))
+        .concat(campos.filter(k => !DATOS_JUNTOS.some(g => g.includes(k))).map(k => [k]))
+        .forEach(grupo => {
+          if (igual(grupo, o.fila)) return;
+          if (igual(grupo, o.base)) reponer.push(...grupo);
+          else gano = id;
+        });
+      if (!reponer.length) return;
+      guardarEvento(Object.assign({ id }, tomar(normalizarEventoRemoto(o.fila), reponer)), false);
+      Object.assign(S.cola[S.cola.length - 1], { tipoCambio: o.tipoCambio, otraVez: true });
+    });
+    return { gano, sigueBorrado };
+  }
+
   /* ================= Operaciones CRUD de negocio ================= */
 
   function guardarEvento(datosEvento, esNuevo) {
@@ -693,6 +873,8 @@
     const autor = P.perfil || 'Pareja';
     const idBuscado = datosEvento && datosEvento.id ? String(datosEvento.id) : '';
     let existente = idBuscado ? S.eventos.find(e => e.id === idBuscado) : null;
+    let tipo = esNuevo ? 'crear' : 'editar';
+    let base = null;
 
     if (!existente) {
       const nuevoId = idBuscado || uid('ev_');
@@ -714,6 +896,8 @@
         propuesta_para: '',
         llegada: '',
         comentarios: '',
+        monto: '',
+        horarios: '',
         completado: false,
         completados_fechas: '',
         excepciones_fechas: '',
@@ -727,6 +911,8 @@
       });
       S.eventos.push(existente);
     } else {
+      const antes = serializarEventoFila(existente);
+      const entera = esNuevo || esPrivadoMio(existente.calendario_id);
       const reglaAntes = {
         repeticion: existente.repeticion || 'nunca',
         inicio_fecha: existente.inicio_fecha
@@ -734,14 +920,26 @@
       Object.assign(existente, datosEvento, {
         id: existente.id,
         actualizado_por: autor,
-        actualizado_en: ahora
+        // Nunca anterior a lo que ya se tenía: la hoja rechaza un cambio más viejo que el suyo
+        actualizado_en: ahora > antes.actualizado_en ? ahora : antes.actualizado_en
       });
       limpiarFechasHuerfanas(existente, reglaAntes);
+      if (!esNuevo && Boolean(antes.borrado) !== Boolean(existente.borrado)) tipo = existente.borrado ? 'eliminar' : 'restaurar';
+      else if (!entera) base = loQueCambio(antes, serializarEventoFila(existente), datosEvento);
     }
 
-    encolarOperacion('Eventos', serializarEventoFila(existente), esNuevo ? 'crear' : 'editar');
+    encolarOperacion('Eventos', serializarEventoFila(existente), tipo, null, base);
     notificar('datos');
     return existente;
+  }
+
+  /** Deshace un guardado: regresa solo lo que ese guardado cambió; lo que la pareja haya cambiado después se queda. */
+  function deshacerGuardado(antes, despues) {
+    const datos = { id: antes.id };
+    Object.keys(Object.assign({}, antes, despues)).forEach(k => {
+      if (antes[k] !== despues[k] && !k.startsWith('actualizado_')) datos[k] = antes[k] ?? '';
+    });
+    return guardarEvento(datos, false);
   }
 
   /**
@@ -810,6 +1008,9 @@
       ev.actualizado_en = ahora;
       encolarOperacion('Eventos', serializarEventoFila(ev), 'omitir_fecha',
         { campo: 'excepciones_fechas', fecha: fechaInstanciaYmd, marcar: true });
+    } else if (modoSerie === 'siguientes') {
+      guardarEvento(cortarSerieAntes(ev, fechaInstanciaYmd), false);
+      return true;
     } else {
       ev.borrado = true;
       ev.actualizado_por = autor;
@@ -821,14 +1022,202 @@
     return true;
   }
 
-  /** Responde una propuesta de la pareja: 'aceptada' o 'rechazada'. */
-  function responderPropuesta(eventoId, estado) {
+  /** Campos de una serie que se corta un día antes de `fecha`. */
+  function cortarSerieAntes(ev, fecha) {
+    const r = Object.assign({}, AG.dates.leerRegla(ev.repeticion), { hasta: AG.dates.sumarDias(fecha, -1) });
+    delete r.veces;
+    return { id: ev.id, repeticion: AG.dates.escribirRegla(r) };
+  }
+
+  /** Recorre una lista de fechas (completadas u omitidas) y deja solo las que siguen en la serie. */
+  function correrFechas(ev, lista, desde, dias) {
+    return Array.from(AG.dates.aConjuntoFechas(lista))
+      .filter(f => f >= desde)
+      .map(f => (dias ? AG.dates.sumarDias(f, dias) : f))
+      .filter(f => AG.dates.esOcurrencia(ev, f))
+      .sort()
+      .join(',');
+  }
+
+  /**
+   * Cambia una serie: 'solo' en la fecha `occ`, 'siguientes' (esa y las que vienen) o 'todos'.
+   * `datos` trae lo que cambia, visto en esa fecha; lo demás se queda como está. Regresa { evento, deshacer }.
+   */
+  function guardarEnSerie(eventoId, alcance, occ, datos) {
+    const D = AG.dates;
     const ev = S.eventos.find(e => e.id === eventoId);
     if (!ev) return null;
+    const antes = Object.assign({}, ev);
+    const nuevo = Object.assign({}, antes, {
+      inicio_fecha: occ,
+      fin_fecha: D.sumarDias(antes.fin_fecha || antes.inicio_fecha, D.diferenciaDias(antes.inicio_fecha, occ))
+    }, datos);
+    const dias = D.diferenciaDias(occ, nuevo.inicio_fecha);
+    const hechas = D.aConjuntoFechas(antes.completados_fechas);
+    const yaOmitida = D.aConjuntoFechas(antes.excepciones_fechas).has(occ);
+
+    if (alcance === 'todos') {
+      const cambios = Object.assign({}, datos, { id: eventoId });
+      if (datos.inicio_fecha) {
+        const largo = D.diferenciaDias(nuevo.inicio_fecha, nuevo.fin_fecha || nuevo.inicio_fecha);
+        nuevo.inicio_fecha = D.sumarDias(antes.inicio_fecha, dias);
+        nuevo.fin_fecha = D.sumarDias(nuevo.inicio_fecha, Math.max(0, largo));
+        empezarEnPrimeraFecha(nuevo);
+        if (D.esSerieEvento(nuevo)) {
+          nuevo.completados_fechas = correrFechas(nuevo, antes.completados_fechas, '', dias);
+          nuevo.excepciones_fechas = correrFechas(nuevo, antes.excepciones_fechas, '', dias);
+        }
+        ['inicio_fecha', 'fin_fecha', 'repeticion', 'completados_fechas', 'excepciones_fechas'].forEach(k => { cambios[k] = nuevo[k]; });
+      }
+      const evento = guardarEvento(cambios, false);
+      const despues = Object.assign({}, evento);
+      return { evento, deshacer: () => deshacerGuardado(antes, despues) };
+    }
+
+    ['id', 'creado_en', 'cifrado'].forEach(k => delete nuevo[k]);
+    nuevo.creado_por = P.perfil || 'Pareja';
+    if (alcance === 'solo') nuevo.repeticion = 'nunca';
+    const regla = D.leerRegla(nuevo.repeticion);
+    if (regla) {
+      // Lo que ya pasó de un «10 veces» se descuenta de la parte nueva
+      if (regla.veces && nuevo.repeticion === antes.repeticion) {
+        nuevo.repeticion = D.escribirRegla(Object.assign({}, regla, { veces: Math.max(1, regla.veces - D.ocurrenciasAntes(antes, occ)) }));
+      }
+      empezarEnPrimeraFecha(nuevo);
+      nuevo.completado = false;
+      nuevo.completados_fechas = correrFechas(nuevo, antes.completados_fechas, occ, dias);
+      nuevo.excepciones_fechas = correrFechas(nuevo, antes.excepciones_fechas, occ, dias);
+    } else {
+      nuevo.repeticion = 'nunca';
+      nuevo.completado = hechas.has(occ);
+      nuevo.completados_fechas = '';
+      nuevo.excepciones_fechas = '';
+    }
+    const creado = guardarEvento(nuevo, true);
+    let cortada;
+    if (alcance === 'solo') yaOmitida || eliminarEvento(eventoId, 'solo_este', occ);
+    else cortada = Object.assign({}, guardarEvento(cortarSerieAntes(antes, occ), false));
+    return {
+      evento: creado,
+      deshacer: () => {
+        eliminarEvento(creado.id, 'todos');
+        if (alcance === 'solo') yaOmitida || deshacerEliminacion(eventoId, 'solo_este', occ);
+        else deshacerGuardado(antes, cortada);
+      }
+    };
+  }
+
+  /** Si la fecha de inicio no cumple la repetición, la recorre a la primera que sí. False si no hay ninguna. */
+  function empezarEnPrimeraFecha(ev) {
+    const D = AG.dates;
+    if (!D.leerRegla(ev.repeticion)) return true;
+    const primera = D.siguienteOcurrencia(ev, ev.inicio_fecha);
+    if (!primera) return false;
+    if (primera !== ev.inicio_fecha) {
+      ev.fin_fecha = D.sumarDias(primera, Math.max(0, D.diferenciaDias(ev.inicio_fecha, ev.fin_fecha || ev.inicio_fecha)));
+      ev.inicio_fecha = primera;
+    }
+    ev.repeticion = D.simplificarRepeticion(ev.repeticion, ev.inicio_fecha);
+    return true;
+  }
+
+  /** Agrega muchos eventos de un archivo en un solo guardado. Regresa los ids agregados. */
+  function importarEventos(lista) {
+    const ahora = ahoraIso();
+    const autor = P.perfil || 'Pareja';
+    const porId = new Map(S.eventos.map(e => [e.id, e]));
+    const ids = [];
+    lista.forEach(datos => {
+      let ev = porId.get(datos.id);
+      if (ev && !ev.borrado) return;
+      const campos = Object.assign(normalizarEventoRemoto(datos), {
+        creado_por: autor, creado_en: ahora, actualizado_por: autor, actualizado_en: ahora, borrado: false
+      });
+      if (ev) Object.assign(ev, campos);
+      else {
+        ev = campos;
+        S.eventos.push(ev);
+        porId.set(ev.id, ev);
+      }
+      S.cola = S.cola.filter(o => o.enVuelo || o.hoja !== 'Eventos' || o.fila.id !== ev.id);
+      S.cola.push({ qid: uid('q_'), hoja: 'Eventos', fila: serializarEventoFila(ev), tipoCambio: 'importar', completa: true });
+      ids.push(ev.id);
+    });
+    guardarLocal(true);
+    programarSync(900);
+    notificar('datos');
+    return ids;
+  }
+
+  function deshacerImportacion(ids) {
+    const quitar = new Set(ids);
+    const sinSubir = new Set(S.cola.filter(o => !o.enVuelo && o.tipoCambio === 'importar' && quitar.has(o.fila.id)).map(o => o.fila.id));
+    S.cola = S.cola.filter(o => o.enVuelo || !sinSubir.has(o.fila.id));
+    const ahora = ahoraIso();
+    S.eventos.forEach(ev => {
+      if (!quitar.has(ev.id)) return;
+      ev.borrado = true;
+      ev.actualizado_en = ahora;
+      if (!sinSubir.has(ev.id)) {
+        S.cola.push({ qid: uid('q_'), hoja: 'Eventos', fila: serializarEventoFila(ev), tipoCambio: 'eliminar', completa: true });
+      }
+    });
+    guardarLocal(true);
+    programarSync(900);
+    notificar('datos');
+  }
+
+  /** Revierte eliminarEvento(): recupera el evento, la serie o la fecha omitida. */
+  function deshacerEliminacion(eventoId, modoSerie, fechaInstanciaYmd) {
+    const ev = S.eventos.find(e => e.id === eventoId);
+    if (!ev) return false;
+    const ahora = ahoraIso();
+    ev.actualizado_por = P.perfil || 'Pareja';
+    // Nunca anterior al borrado: la hoja se queda con el cambio más reciente
+    ev.actualizado_en = ahora > String(ev.actualizado_en || '') ? ahora : ev.actualizado_en;
+
+    if (modoSerie === 'solo_este' && fechaInstanciaYmd && ev.repeticion && ev.repeticion !== 'nunca') {
+      const exc = AG.dates.aConjuntoFechas(ev.excepciones_fechas);
+      exc.delete(fechaInstanciaYmd);
+      ev.excepciones_fechas = Array.from(exc).sort().join(',');
+      encolarOperacion('Eventos', serializarEventoFila(ev), 'restaurar',
+        { campo: 'excepciones_fechas', fecha: fechaInstanciaYmd, marcar: false });
+    } else {
+      ev.borrado = false;
+      encolarOperacion('Eventos', serializarEventoFila(ev), 'restaurar');
+    }
+    notificar('datos');
+    return true;
+  }
+
+  /**
+   * Responde una propuesta de la pareja: 'aceptada' o 'rechazada'.
+   * `horario` es el elegido cuando trae varios: 0 es el del evento; 1 y 2, los de `horarios`.
+   */
+  function responderPropuesta(eventoId, estado, horario) {
+    const D = AG.dates;
+    const ev = S.eventos.find(e => e.id === eventoId);
+    if (!ev) return null;
+    const antes = serializarEventoFila(ev);
+    const elegido = estado === 'aceptada' && horario > 0 ? leerHorarios(ev.horarios)[horario - 1] : null;
+    if (elegido) {
+      const dias = D.diferenciaDias(ev.inicio_fecha, ev.fin_fecha || ev.inicio_fecha);
+      if (ev.todo_el_dia || !elegido.hora) {
+        ev.fin_fecha = D.sumarDias(elegido.fecha, Math.max(0, dias));
+      } else {
+        const largo = Math.max(0, dias * 1440 + D.hmAMinutos(ev.fin_hora) - D.hmAMinutos(ev.inicio_hora));
+        const fin = D.hmAMinutos(elegido.hora) + largo;
+        ev.fin_fecha = D.sumarDias(elegido.fecha, Math.floor(fin / 1440));
+        ev.fin_hora = D.minutosAHm(fin % 1440);
+        ev.inicio_hora = elegido.hora;
+      }
+      ev.inicio_fecha = elegido.fecha;
+    }
+    ev.horarios = '';
     ev.propuesta = normalizarEstadoPropuesta(estado);
     ev.actualizado_por = P.perfil || 'Pareja';
     ev.actualizado_en = ahoraIso();
-    encolarOperacion('Eventos', serializarEventoFila(ev), estado === 'aceptada' ? 'aceptar' : 'rechazar');
+    encolarOperacion('Eventos', serializarEventoFila(ev), estado === 'aceptada' ? 'aceptar' : 'rechazar', null, tomar(antes, DATOS_JUNTOS[0]));
     notificar('datos');
     return ev;
   }
@@ -837,10 +1226,11 @@
   function fijarLlegada(eventoId, valor) {
     const ev = S.eventos.find(e => e.id === eventoId);
     if (!ev) return null;
+    const base = { llegada: ev.llegada || '' };
     ev.llegada = ev.llegada === valor ? '' : String(valor || '');
     ev.actualizado_por = P.perfil || 'Pareja';
     ev.actualizado_en = ahoraIso();
-    encolarOperacion('Eventos', serializarEventoFila(ev), 'editar');
+    encolarOperacion('Eventos', serializarEventoFila(ev), 'editar', null, base);
     notificar('datos');
     return ev;
   }
@@ -1035,10 +1425,45 @@
    * opciones.subirLocales: en una hoja 'nueva', true sube los eventos creados sin conexión
    * (como una sola importación) y false los descarta.
    */
+  /**
+   * Primer teléfono: con solo la URL /exec, la hoja genera su clave y nos la entrega.
+   * Si la hoja ya tiene dueño, avisa que hay que usar el código de pareja.
+   */
+  async function reclamarHoja(url, clavePropuesta) {
+    if (!/^https:\/\/script\.google(usercontent)?\.com\//.test(url)) {
+      return { ok: false, error: 'Pega la URL de Apps Script que termina en /exec.' };
+    }
+    const sinRed = 'Sin conexión a internet. Conecta la hoja cuando vuelva la señal.';
+    if (navigator.onLine === false) return { ok: false, error: sinRed };
+    const ctrl = new AbortController();
+    const reloj = setTimeout(() => ctrl.abort(), 20000);
+    try {
+      const res = await fetch(url, { method: 'POST', body: JSON.stringify({ accion: 'reclamar', clave: clavePropuesta || '' }), signal: ctrl.signal });
+      const json = await res.json();
+      if (json && json.ok && json.clave) return { ok: true, clave: String(json.clave) };
+      if (json && json.ok) {
+        return { ok: false, error: 'Tu Apps Script está desactualizado: pega el Code.gs nuevo e implementa una nueva versión.' };
+      }
+      if (json && json.yaVinculada) {
+        return { ok: false, error: 'Tu Apps Script es de la versión anterior. Pega el Code.gs nuevo, implementa una nueva versión y vuelve a pegar el link. O usa el código del otro teléfono.' };
+      }
+      return { ok: false, error: (json && json.error) || 'No se pudo conectar la hoja.' };
+    } catch (_) {
+      return { ok: false, error: 'No se pudo conectar. Revisa tu internet y que la URL termine en /exec con acceso para «Cualquier persona».' };
+    } finally {
+      clearTimeout(reloj);
+    }
+  }
+
   async function configurarConexion(url, clave, perfilOpcional, opciones) {
     const u = String(url || '').trim();
-    const k = String(clave || '').trim();
+    let k = String(clave || '').trim();
     const opts = opciones || {};
+    if (!k) {
+      const r = await reclamarHoja(u);
+      if (!r.ok) return r;
+      k = r.clave;
+    }
     const vinculo = analizarVinculo(u);
 
     if (vinculo.tipo === 'otra') {
@@ -1061,7 +1486,8 @@
 
     S.conn = { url: u, clave: k };
     if (perfilOpcional) {
-      P.perfil = perfilOpcional;
+      P.perfil = perfilOpcional === 'Mariana' ? 'Mariana' : 'Arturo';
+      P.perfilConfirmado = true;
       guardarPrefs();
     }
     guardarLocal();
@@ -1084,7 +1510,7 @@
       return {
         codigo: 'off',
         titulo: 'Modo local (sin hoja vinculada)',
-        detalle: 'Conecta tu hoja oculta de Google Sheets o pega el código de tu pareja para sincronizar ambos iPhones.'
+        detalle: 'Pega el código de pareja (AG-…) para sincronizar con el otro iPhone.'
       };
     }
     if (estadoRed === 'run') {
@@ -1109,7 +1535,7 @@
         detalle: bloqueadas.indexOf('script-viejo') >= 0
           ? 'Actualiza el Apps Script de la hoja (versión 5) para subirlos cifrados.'
           : bloqueadas.indexOf('sin-frase') >= 0
-            ? 'Desbloquea tu calendario privado con tu frase en Calendarios.'
+            ? 'Desbloquea tu calendario privado con tu frase en Ajustes.'
             : 'Este navegador no permite cifrar.'
       };
     }
@@ -1134,20 +1560,13 @@
 
   document.addEventListener('visibilitychange', () => {
     if (document.visibilityState === 'visible') {
-      adoptarDatosDeOtraVentana();
       if (S.conn.url) sincronizar(false, false);
     } else if (S.cola.length && S.conn.url) {
       sincronizar(false, true);
     }
   });
 
-  global.addEventListener('storage', ev => {
-    if (ev.key === LS_DATOS) adoptarDatosDeOtraVentana();
-    else if (ev.key === LS_PREFS && ev.newValue) adoptarPrefsDeOtraVentana();
-  });
-
   global.addEventListener('pagehide', () => {
-    adoptarDatosDeOtraVentana();
     guardarLocal();
     if (S.cola.length && S.conn.url) sincronizar(false, true);
   });
@@ -1168,12 +1587,20 @@
     guardarPrefs,
     sincronizar,
     guardarEvento,
+    deshacerGuardado,
+    guardarEnSerie,
+    empezarEnPrimeraFecha,
+    importarEventos,
+    deshacerImportacion,
     alternarCompletadoInstancia,
     eliminarEvento,
+    deshacerEliminacion,
     responderPropuesta,
     fijarLlegada,
     agregarComentario,
     leerComentarios,
+    leerHorarios,
+    normalizarMonto,
     agregarOEditarCalendario,
     eliminarCalendario,
     contarEventosCalendario,
@@ -1181,6 +1608,8 @@
     colorSeguro,
     analizarVinculo,
     configurarConexion,
+    fijarPerfil,
+    recuperarPrivados,
     desconectarHoja,
     obtenerInfoEstado,
     // Lo privado de la pareja no existe para este teléfono
@@ -1213,11 +1642,6 @@
       const ocultos = new Set(P.ocultos || []);
       const foco = FOCOS[P.foco] || null;
       return calId => !ocultos.has(calId) && !esPrivadoDeOtro(calId) && (!foco || foco.indexOf(calId) >= 0);
-    },
-    /** Solo lo oculto con la palomita, sin el filtro rápido (para avisos). */
-    filtroSinFoco: () => {
-      const ocultos = new Set(P.ocultos || []);
-      return calId => !ocultos.has(calId) && !esPrivadoDeOtro(calId);
     },
     /** Filtro rápido por persona: 'todos' | 'arturo' | 'mariana' | 'juntos' | 'finanzas' */
     fijarFoco: foco => {
