@@ -104,8 +104,9 @@
     form: null,                        // Borrador de evento/recordatorio
     busquedaQ: '',
     nuevoCalAbierto: false,
+    listaLado: true,
     nuevoCalNombre: '',
-    nuevoCalDueno: '',                 // de quién será el calendario nuevo; '' es de los dos
+    nuevoCalDueno: null,               // null hasta elegir; '' es de los dos
     nuevoCalSolo: false,
     nuevoCalColor: '#F472B6',
     calEdit: null,                     // { id, nombre, color, aviso, dueno, solo } calendario en edición
@@ -724,7 +725,7 @@
   const NOMBRES_NIVEL = { anio: 'Año', mes: 'Mes', semana: 'Semana', varios: 'Varios días', dia: 'Día' };
   const NIVELES_ORDEN = ['anio', 'mes', 'semana', 'varios', 'dia'];
   const NOMBRES_MODO_MES = { compacta: 'Compacta', apilada: 'Apilada', detallada: 'Detallada', lista: 'Lista' };
-  const MODOS_MES_ORDEN = ['compacta', 'apilada', 'detallada', 'lista'];
+  const MODOS_MES_ORDEN = ['detallada', 'compacta', 'apilada', 'lista'];
   const DIAS_VARIOS = 3;               // columnas de la vista «Varios días»
   const ALTO_HORA = 48;                // px por hora en Día y Varios días (igual que --hora en los estilos)
 
@@ -760,18 +761,39 @@
       </button>`;
   }
 
+  function cabeceraMenu(titulo) {
+    return `
+      <span class="sheet-grabber" aria-hidden="true"></span>
+      <header class="cab-menu">
+        <h2>${titulo}</h2>
+        <button type="button" role="menuitem" data-action="close-menu">Listo</button>
+      </header>`;
+  }
+
+  // La misma muestra en los cuatro formatos, con los colores del tema activo.
+  function miniaturaMes(modo) {
+    const dias = modo === 'lista' ? [['ultramar'], ['terracota'], ['ciruela'], ['bosque']]
+      : [['ultramar'], ['terracota', 'ciruela'], [], ['bosque'], [], ['ciruela'], ['ultramar', 'bosque'], []];
+    return `<span class="muestra-mes" aria-hidden="true">${dias.map(colores =>
+      `<span>${colores.map(color => `<i style="background:var(--${color})"></i>`).join('')}</span>`
+    ).join('')}</span>`;
+  }
+
   function htmlMenuVista() {
     return `
-      <div role="group" aria-label="Vista">
+      ${cabeceraMenu('Vista del calendario')}
+      <section class="menu-tabs" role="group" aria-label="Vista">
         ${NIVELES_ORDEN.map(n => htmlOpcionMenu({ accion: 'set-level', datos: `data-level="${n}"`, texto: NOMBRES_NIVEL[n], activo: UI.nivel === n })).join('')}
-      </div>
-      <div role="group" aria-label="Cómo se ve el mes">
-        <p class="menu-caption" aria-hidden="true">Mes como</p>
-        ${MODOS_MES_ORDEN.map(m => htmlOpcionMenu({ accion: 'set-month-mode', datos: `data-mode="${m}"`, texto: NOMBRES_MODO_MES[m], activo: modoMes() === m })).join('')}
-      </div>
-      <div role="group" aria-label="Hora">
-        ${htmlOpcionMenu({ rol: 'menuitemcheckbox', accion: 'toggle-24h', texto: 'Formato de 24 horas', activo: Boolean(Store.P.hora24) })}
-      </div>`;
+      </section>
+      ${UI.nivel === 'mes' ? `
+        <p class="menu-caption">Mostrar el mes como</p>
+        <section class="menu-modos" role="group" aria-label="Cómo se ve el mes">
+          ${MODOS_MES_ORDEN.map(m => htmlOpcionMenu({ accion: 'set-month-mode', datos: `data-mode="${m}"`, marca: miniaturaMes(m), texto: NOMBRES_MODO_MES[m], activo: modoMes() === m })).join('')}
+        </section>` : ''}
+      <p class="menu-caption">Formato de hora</p>
+      <section class="menu-tabs" role="group" aria-label="Formato de hora">
+        ${[12, 24].map(h => htmlOpcionMenu({ accion: 'set-hour-format', datos: `data-hours="${h}"`, texto: h === 12 ? '12 horas · 5 pm' : '24 horas · 17:00', activo: Boolean(Store.P.hora24) === (h === 24) })).join('')}
+      </section>`;
   }
 
   function opcionesFoco() {
@@ -823,14 +845,27 @@
         </div>`).join('')}`;
   }
 
+  function selectorCalendarios(enMenu) {
+    const abiertos = enMenu ? UI.listaMenu : UI.listaLado;
+    const total = Store.calendariosActivos().length;
+    const visibles = Store.calendariosVisiblesSet().size;
+    return `
+      <button type="button" class="elegir-cal" ${enMenu ? 'role="menuitem"' : ''} data-action="ver-lista" aria-expanded="${abiertos}">
+        Elegir calendarios <span>${visibles} de ${total}</span>${ICONOS.chevRight}
+      </button>
+      ${abiertos ? htmlListaVer(enMenu ? 'menu' : '') : ''}`;
+  }
+
   function htmlMenuPersonas() {
     return `
+      ${cabeceraMenu('Personas y calendarios')}
       <div role="group" aria-label="Ver solo">
         <p class="menu-caption" aria-hidden="true">Ver solo</p>
         <div class="menu-focos">${htmlFocos('menu')}</div>
       </div>
-      <div class="ver-lista">${htmlListaVer('menu')}</div>
+      <div class="ver-lista">${selectorCalendarios(true)}</div>
       <div role="group" aria-label="Más">
+        <p class="menu-caption">Para los dos</p>
         ${htmlOpcionMenu({ rol: 'menuitem', accion: 'open-resumen', texto: 'Resumen de la semana' })}
         ${htmlOpcionMenu({ rol: 'menuitem', accion: 'open-hueco', texto: 'Buscar hueco' })}
         ${htmlOpcionMenu({ rol: 'menuitem', accion: 'open-calendars', texto: 'Ajustes', nota: avisoSync ? 'No se pudo sincronizar' : 'Crear o editar calendarios' })}
@@ -859,7 +894,9 @@
     const menu = document.getElementById('app-menu');
     const fondo = document.getElementById('menu-backdrop');
     if (!menu || !fondo) return;
+    if (toastDeArrastre) document.getElementById('app-toast').classList.remove('show');
     UI.menu = tipo;
+    UI.listaMenu = false;
     menu.innerHTML = tipo === 'vista' ? htmlMenuVista() : htmlMenuPersonas();
     menu.classList.toggle('de-gente', tipo === 'gente');
     menu.setAttribute('aria-label', tipo === 'vista' ? 'Cambiar vista' : 'Personas y calendarios');
@@ -870,7 +907,7 @@
     fondo.classList.add('open');
     const btn = document.getElementById(`btn-menu-${tipo}`);
     if (btn) btn.setAttribute('aria-expanded', 'true');
-    const primero = menu.querySelector('[aria-checked="true"]') || menu.querySelector('button');
+    const primero = menu.querySelector('[aria-checked="true"]') || menu.querySelector('[data-foco]') || menu.querySelector('button');
     if (primero) primero.focus({ preventScroll: true });
   }
 
@@ -1390,7 +1427,7 @@
         <div class="lado-dias tabular">${D.DIAS_LETRA.map(l => `<span aria-hidden="true">${l}</span>`).join('')}${dias}</div>
       </section>
       <div class="lado-foco" role="group" aria-label="Ver solo">${htmlFocos()}</div>
-      <section class="ver-lista lado-ver" aria-label="Calendarios">${htmlListaVer()}</section>
+      <section class="ver-lista lado-ver" aria-label="Calendarios">${selectorCalendarios(false)}</section>
       <button type="button" class="nav-item lado-extra" data-action="open-resumen" aria-label="Resumen de la semana">${ICONOS.vistas}<span>Resumen</span></button>
       <button type="button" class="nav-item lado-extra" data-action="open-hueco" aria-label="Buscar hueco">${ICONOS.search}<span>Huecos</span></button>`;
     if (html === ultimoLadoHTML) return;
@@ -2727,7 +2764,7 @@
   function avisarArrastre(porHoras) {
     const sabe = porHoras ? 'sabeArrastrar' : 'sabeMoverDia';
     const pieza = porHoras ? '.time-block' : '.m-ev, .week-ev[data-event-id], .agenda-row-card';
-    if (Store.P[sabe] || UI.sheet || !navigator.maxTouchPoints || !document.querySelector(`#view-stage :is(${pieza})`)) return;
+    if (Store.P[sabe] || UI.sheet || UI.menu || !navigator.maxTouchPoints || !document.querySelector(`#view-stage :is(${pieza})`)) return;
     Store.P[sabe] = true;
     Store.guardarPrefs();
     mostrarToast(porHoras ? 'Mantén presionado un evento para moverlo' : 'Mantén presionado un evento y arrástralo a otro día', { texto: 'Entendido', alTocar: () => {} });
@@ -2761,6 +2798,7 @@
   let focoPrevio = null;               // a dónde regresa el teclado al cerrar una ventana
 
   function abrirSheet(config) {
+    if (toastDeArrastre) document.getElementById('app-toast').classList.remove('show');
     if (config.tipo !== 'form') guardarPendiente(); // otra ventana encima del formulario tampoco borra lo escrito
     const yaAbierta = Boolean(UI.sheet);
     if (!yaAbierta) focoPrevio = document.activeElement;
@@ -2781,7 +2819,14 @@
       panel.inert = false;
       document.getElementById('app-shell').inert = true;
     }
-    if (body) body.scrollTop = 0;
+    if (body) {
+      body.scrollTop = 0;
+      if (yaAbierta && !mqQuieto.matches && body.animate) {
+        const inicio = config.tipo === 'calendarios' && !config.pagina ? -16 : 16;
+        body.animate([{ transform: `translateX(${inicio}px)`, opacity: 0.5 }, { transform: 'none', opacity: 1 }],
+          { duration: 200, easing: 'ease-out' });
+      }
+    }
     if (!yaAbierta && !(global.location.hash || '').includes('vincular=')) {
       try {
         global.history.pushState({ agSheet: ++sheetHistoryId }, '');
@@ -2845,6 +2890,7 @@
     const body = document.getElementById('sheet-body');
     if (!header || !body) return;
 
+    header.parentElement.dataset.tipo = sh.tipo;
     if (sh.tipo === 'form') {
       pintarSheetFormulario(header, body);
     } else if (sh.tipo === 'detalle') {
@@ -4352,7 +4398,7 @@
           <span><b>Solo yo lo veo</b></span>
           <button type="button" class="ios-switch ${solo ? 'on' : ''}" role="switch" aria-checked="${solo}" aria-label="Solo yo lo veo" data-action="cal-solo"><span class="ios-switch-knob"></span></button>
         </div>` : ''}
-      <p class="priv-sub">${esc(nota)}</p>`;
+      ${dueno === null ? '' : `<p class="priv-sub">${esc(nota)}</p>`}`;
   }
 
   /** Entrada a «Pareja y sincronización», con el estado a la vista. */
@@ -4374,9 +4420,9 @@
         <p class="section-caption" id="tema-titulo">Apariencia</p>
         <div class="form-segmented tres" role="radiogroup" aria-labelledby="tema-titulo" aria-describedby="tema-nota">
           ${[['claro', 'Claro'], ['oscuro', 'Oscuro'], ['auto', 'Automático']].map(([v, txt]) => `
-            <button type="button" class="form-seg-btn ${actual === v ? 'active' : ''}" role="radio" aria-checked="${actual === v}" data-action="set-tema" data-val="${v}">${txt}</button>`).join('')}
+            <button type="button" class="form-seg-btn ${actual === v ? 'active' : ''}" role="radio" aria-checked="${actual === v}" data-action="set-tema" data-val="${v}"><span aria-hidden="true" class="muestra-tema">Aa</span>${txt}</button>`).join('')}
         </div>
-        <p class="priv-sub" id="tema-nota" style="margin-top:8px">${actual === 'auto' ? 'Cambia junto con la apariencia de tu iPhone.' : 'Solo en este teléfono.'}</p>
+        <p class="priv-sub" id="tema-nota" style="margin-top:8px">${actual === 'auto' ? 'Sigue la apariencia del dispositivo.' : 'Solo en este dispositivo.'}</p>
       </section>`;
   }
 
@@ -4393,8 +4439,89 @@
     const visibles = new Set(cals.map(c => c.id).filter(Store.filtroVisibilidad()));
     const edit = UI.calEdit;
     const todosVisibles = visibles.size === cals.length;
-    const grupos = gruposCalendarios(cals);
+    const info = Store.obtenerInfoEstado();
+    const sinRed = typeof navigator !== 'undefined' && navigator.onLine === false;
+    const bannerRed = (sinRed || info.codigo === 'err') ? `
+      <div class="offline-banner">
+        ${ICONOS.wifiOff}
+        <span><b>${sinRed ? 'Sin conexión' : 'No se pudo sincronizar'}</b><small>${esc(sinRed ? 'Tus cambios se guardan aquí y se suben al volver.' : info.detalle)}</small></span>
+        <button type="button" data-action="sync-now">Reintentar</button>
+      </div>` : '';
 
+    const pagina = UI.sheet.pagina;
+    const titulo = { lista: 'Calendarios', datos: 'Archivos' }[pagina] || 'Ajustes';
+    header.innerHTML = `
+      ${pagina ? '<button type="button" class="sheet-btn-cancel" data-action="open-calendars">‹ Ajustes</button>' : ''}
+      <h2 class="sheet-header-title" id="sheet-title">${titulo}</h2>
+      <button type="button" class="sheet-btn-primary" data-action="close-sheet">Listo</button>`;
+
+    if (!pagina) {
+      body.innerHTML = `
+        ${bannerRed}
+        <section class="grupo-ajustes">
+          <p class="section-caption">Tu agenda</p>
+          ${htmlFilaSync()}
+          <button type="button" class="sync-row" data-action="settings-list">
+            <span class="sync-row-txt"><b>Calendarios</b><small>Nombres, colores y privacidad</small></span>
+            <span class="tabular">${visibles.size} de ${cals.length}</span>${ICONOS.chevRight}
+          </button>
+        </section>
+        <section class="grupo-ajustes">
+          <p class="section-caption">En este dispositivo</p>
+          ${htmlFilaWidget()}
+        </section>
+        ${htmlApariencia()}
+        <section class="grupo-ajustes">
+          <p class="section-caption">Datos</p>
+          <button type="button" class="sync-row" data-action="settings-files">
+            <span class="sync-row-txt"><b>Importar y exportar</b></span>${ICONOS.chevRight}
+          </button>
+        </section>`;
+      return;
+    }
+    if (pagina === 'datos') {
+      body.innerHTML = `
+        <section>
+          <p class="section-caption">Archivos de calendario (.ics)</p>
+          <div class="btn-row-2">
+            <label class="btn-block file-btn">
+              <span>Importar</span>
+              <input type="file" id="ics-archivo" accept=".ics,text/calendar" aria-label="Importar un archivo .ics">
+            </label>
+            <button type="button" class="btn-block" data-action="open-export">Exportar</button>
+          </div>
+        </section>
+      `;
+      return;
+    }
+
+    if (UI.nuevoCalAbierto) {
+      body.innerHTML = `
+        <div class="card-group">
+          <div class="field-stack">
+            <label for="new-cal-name">¿Cómo se llama?</label>
+            <input type="text" id="new-cal-name" class="field-input" placeholder="Ej. Viajes, Boda, Hogar…" value="${esc(UI.nuevoCalNombre)}" maxlength="40">
+            <div class="cal-resto">
+              ${htmlDuenoCal({ dueno: UI.nuevoCalDueno, solo: UI.nuevoCalSolo })}
+              ${UI.nuevoCalDueno !== null ? `
+                <p class="cal-dueno-lbl">¿Qué color tendrá?</p>
+                <div class="color-swatches">
+                  ${PALETA_CALENDARIOS.map(col => `
+                    <button type="button" class="color-swatch ${UI.nuevoCalColor === col ? 'active' : ''}" style="background:${colorEditorial('', col)}" data-action="pick-cal-color" data-color="${col}" aria-pressed="${UI.nuevoCalColor === col}" aria-label="Color ${col}"></button>
+                  `).join('')}
+                </div>` : ''}
+            </div>
+            <div class="btn-row-2" style="margin-top:6px">
+              <button type="button" class="btn-block" data-action="cancel-new-cal">Cancelar</button>
+              <button type="button" class="btn-block primary-white" data-action="create-new-cal" ${UI.nuevoCalDueno === null || !UI.nuevoCalNombre.trim() ? 'disabled' : ''}>Crear</button>
+            </div>
+          </div>
+        </div>
+      `;
+      return;
+    }
+
+    const grupos = gruposCalendarios(cals);
     // Eventos de cada calendario en el mes que se está viendo
     const ultimo = D.diasEnMes(UI.anio, UI.mes);
     const conteo = new Map();
@@ -4406,21 +4533,6 @@
       conteo.set(it.calendarioId, (conteo.get(it.calendarioId) || 0) + 1);
     });
     const mesCorto = D.MESES_CORTOS[UI.mes].toLowerCase();
-
-    const info = Store.obtenerInfoEstado();
-    const sinRed = typeof navigator !== 'undefined' && navigator.onLine === false;
-    const bannerRed = (sinRed || info.codigo === 'err') ? `
-      <div class="offline-banner">
-        ${ICONOS.wifiOff}
-        <span><b>${sinRed ? 'Sin conexión' : 'No se pudo sincronizar'}</b><small>${esc(sinRed ? 'Tus cambios se guardan aquí y se suben al volver.' : info.detalle)}</small></span>
-        <button type="button" data-action="sync-now">Reintentar</button>
-      </div>` : '';
-
-    header.innerHTML = `
-      <span style="min-width:68px"></span>
-      <h2 class="sheet-header-title" id="sheet-title">Ajustes</h2>
-      <button type="button" class="sheet-btn-primary" data-action="close-sheet">Listo</button>
-    `;
 
     const renderFilaCal = c => {
       const activo = visibles.has(c.id);
@@ -4483,9 +4595,6 @@
 
     body.innerHTML = `
       ${bannerRed}
-      ${htmlFilaSync()}
-      ${htmlFilaWidget()}
-      ${htmlApariencia()}
       ${bannerFrase}
       ${grupos.map(g => `
         <section>
@@ -4502,41 +4611,9 @@
         </button>
       </div>
 
-      ${UI.nuevoCalAbierto ? `
-        <div class="card-group">
-          <div class="field-stack">
-            <label for="new-cal-name">Nuevo calendario</label>
-            <input type="text" id="new-cal-name" class="field-input" placeholder="Ej. Viajes, Boda, Hogar…" value="${esc(UI.nuevoCalNombre)}" maxlength="40">
-            <div class="cal-resto">
-            <div class="color-swatches">
-              ${PALETA_CALENDARIOS.map(col => `
-                <button type="button" class="color-swatch ${UI.nuevoCalColor === col ? 'active' : ''}" style="background:${colorEditorial('', col)}" data-action="pick-cal-color" data-color="${col}" aria-label="Color ${col}"></button>
-              `).join('')}
-            </div>
-            ${htmlDuenoCal({ dueno: UI.nuevoCalDueno, solo: UI.nuevoCalSolo })}
-            </div>
-            <div class="btn-row-2" style="margin-top:6px">
-              <button type="button" class="btn-block" data-action="cancel-new-cal">Cancelar</button>
-              <button type="button" class="btn-block primary-white" data-action="create-new-cal">Crear</button>
-            </div>
-          </div>
-        </div>
-      ` : `
-        <button type="button" class="btn-block" data-action="open-new-cal">
-          + Agregar calendario
-        </button>
-      `}
-
-      <section>
-        <p class="section-caption">Archivos de calendario (.ics)</p>
-        <div class="btn-row-2">
-          <label class="btn-block file-btn">
-            <span>Importar</span>
-            <input type="file" id="ics-archivo" accept=".ics,text/calendar" aria-label="Importar un archivo .ics">
-          </label>
-          <button type="button" class="btn-block" data-action="open-export">Exportar</button>
-        </div>
-      </section>
+      <button type="button" class="btn-block" data-action="open-new-cal">
+        + Agregar calendario
+      </button>
     `;
   }
 
@@ -4548,7 +4625,7 @@
   }
 
   function htmlFilaWidget() {
-    const txt = { no: 'Sin avisos en este iPhone', app: 'Avisos con Agenda abierta', scriptable: 'Avisos con Scriptable' }[quienAvisa()];
+    const txt = { no: 'Sin avisos en este dispositivo', app: 'Avisos con Agenda abierta', scriptable: 'Avisos con Scriptable' }[quienAvisa()];
     return `
       <button type="button" class="sync-row" data-action="open-widget">
         <span class="fila-icono">${ICONOS.bell}</span>
@@ -4951,7 +5028,7 @@
     const libres = hayPlanesCapturados() && seVeAgendaPareja() ? diasLibresParaDos(D.sumarDias(hoy, 1), D.sumarDias(hoy, 45)).slice(0, 3) : [];
     const vacio = `
       <div class="inbox-empty">
-        <span class="inbox-empty-ico" style="color:${colorJuntos()}">${ICONOS.heart}</span>
+        ${svgMarca('marca-pareja')}
         <p class="inbox-empty-title">${tab === 'nuevas' ? 'Nada pendiente' : 'Aún no hay propuestas'}</p>
         <p class="inbox-empty-sub">${libres.length ? 'Sus próximos días libres los dos. Toca uno para proponer un plan.' : 'Toca + para proponer un plan.'}</p>
       </div>
@@ -5043,7 +5120,7 @@
       ${chips('franja', 'Horario', Object.keys(FRANJAS).map(k => [k, FRANJAS[k][0]]))}
 
       <section>
-        <p class="section-caption" aria-live="polite">${lista.length ? 'Los dos libres. Elige hasta 3' : 'Resultados'}</p>
+        <p class="section-caption" aria-live="polite">${lista.length ? svgMarca('marca-pareja') + 'Los dos libres. Elige hasta 3' : 'Resultados'}</p>
         ${lista.length ? `
           <div class="opciones">
             ${porFecha.map(o => {
@@ -5168,6 +5245,7 @@
 
     body.innerHTML = `
       ${avisoSafariPWA}
+      ${svgMarca('marca-pareja')}
 
       <section>
         ${Store.S.perfilDuplicado ? `
@@ -5653,8 +5731,8 @@
         break;
       }
 
-      case 'toggle-24h':
-        Store.P.hora24 = !Store.P.hora24;
+      case 'set-hour-format':
+        Store.P.hora24 = el.dataset.hours === '24';
         Store.guardarPrefs();
         D.usarFormato24(Store.P.hora24);
         renderTodo(false);
@@ -5797,11 +5875,29 @@
         await borrarConDeshacer(el.dataset.eventId, el.dataset.occ);
         break;
 
+      case 'settings-list':
+      case 'settings-files':
+        abrirSheet({ tipo: 'calendarios', pagina: accion === 'settings-list' ? 'lista' : 'datos' });
+        break;
+
       case 'open-calendars':
+        UI.nuevoCalAbierto = false;
+        UI.calEdit = null;
         abrirSheet({ tipo: 'calendarios' });
         break;
 
       // La misma lista está en Ajustes, en el menú y en el panel de la computadora
+      case 'ver-lista':
+        if (menuPrevio) {
+          UI.listaMenu = !UI.listaMenu;
+          repintarMenuPersonas();
+          if (UI.listaMenu) document.querySelector('#app-menu .elegir-cal').scrollIntoView({ block: 'start' });
+        } else {
+          UI.listaLado = !UI.listaLado;
+          renderLado();
+        }
+        break;
+
       case 'ver-cal':
         Store.toggleCalendarioVisible(el.dataset.calId);
         if (UI.sheet) pintarSheet();
@@ -5844,10 +5940,12 @@
 
       case 'open-new-cal':
         UI.nuevoCalAbierto = true;
-        UI.nuevoCalDueno = '';
+        UI.nuevoCalNombre = '';
+        UI.nuevoCalDueno = null;
         UI.nuevoCalSolo = false;
         UI.calEdit = null;
         pintarSheet();
+        document.getElementById('new-cal-name').focus();
         break;
 
       case 'edit-cal': {
@@ -5962,6 +6060,7 @@
       }
 
       case 'create-new-cal': {
+        if (UI.nuevoCalDueno === null) return;
         const inp = document.getElementById('new-cal-name');
         const nombre = inp ? inp.value.trim() : '';
         if (!nombre) {
@@ -6429,6 +6528,11 @@
     });
 
     document.addEventListener('input', ev => {
+      if (ev.target.id === 'new-cal-name') {
+        UI.nuevoCalNombre = ev.target.value;
+        document.querySelector('[data-action="create-new-cal"]').disabled = UI.nuevoCalDueno === null || !UI.nuevoCalNombre.trim();
+      }
+      if (ev.target.id === 'edit-cal-name' && UI.calEdit) UI.calEdit.nombre = ev.target.value;
       if (ev.target && ev.target.id === 'form-titulo-input' && UI.form) {
         UI.form.escribiendo = true;
         sincronizarCamposFormEnMemoria();
@@ -6674,10 +6778,7 @@
     }
 
     // Deslizar hacia abajo para cerrar hojas modales (estilo iOS)
-    const sheetPanel = document.getElementById('sheet-panel');
-    const sheetBackdrop = document.getElementById('sheet-backdrop');
-    const sheetBody = document.getElementById('sheet-body');
-    if (sheetPanel && sheetBackdrop && sheetBody) {
+    function registrarCierre(sheetPanel, sheetBackdrop, sheetBody, abierto, cerrar) {
       let shY0 = null;
       let shX0 = 0;
       let shT0 = 0;
@@ -6686,9 +6787,9 @@
       let shEnBody = false;
 
       sheetPanel.addEventListener('touchstart', e => {
-        if (!UI.sheet || e.touches.length !== 1) return;
-        const enCabecera = Boolean(e.target && e.target.closest && e.target.closest('.sheet-grabber, .sheet-header'));
-        const enBodyArriba = Boolean(e.target && e.target.closest && e.target.closest('#sheet-body')) && sheetBody.scrollTop <= 0;
+        if (!abierto() || e.touches.length !== 1) return;
+        const enCabecera = Boolean(e.target && e.target.closest && e.target.closest('.sheet-grabber, .sheet-header, .cab-menu'));
+        const enBodyArriba = sheetBody.contains(e.target) && sheetBody.scrollTop <= 0;
         if (!enCabecera && !enBodyArriba) return;
         shY0 = e.touches[0].clientY;
         shX0 = e.touches[0].clientX;
@@ -6699,7 +6800,7 @@
       }, { passive: true });
 
       sheetPanel.addEventListener('touchmove', e => {
-        if (shY0 === null || !UI.sheet || e.touches.length !== 1) return;
+        if (shY0 === null || !abierto() || e.touches.length !== 1) return;
         const dy = e.touches[0].clientY - shY0;
         const dx = e.touches[0].clientX - shX0;
         if (!shDragging) {
@@ -6737,13 +6838,18 @@
         sheetBackdrop.style.opacity = '';
 
         if (e.type === 'touchend' && (dy > 110 || (vy > 0.5 && dy > 42))) {
-          cerrarSheet();
+          cerrar();
         }
       };
 
       sheetPanel.addEventListener('touchend', finalizarDragSheet, { passive: true });
       sheetPanel.addEventListener('touchcancel', finalizarDragSheet, { passive: true });
     }
+
+    const menu = document.getElementById('app-menu');
+    registrarCierre(menu, document.getElementById('menu-backdrop'), menu, () => UI.menu, () => cerrarMenu(true));
+    registrarCierre(document.getElementById('sheet-panel'), document.getElementById('sheet-backdrop'),
+      document.getElementById('sheet-body'), () => UI.sheet, cerrarSheet);
 
     // Botón Atrás del navegador/móvil cierra la hoja modal si hay una abierta
     global.addEventListener('popstate', () => {
