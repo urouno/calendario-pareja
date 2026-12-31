@@ -990,7 +990,7 @@ const esSi = v => v === true || /^(true|1|s[ií])$/i.test(String(v || '').trim()
 function resumir(j, perfil) {
   const cals = (j.calendarios || [])
     .filter(c => c && c.id && !esSi(c.borrado) && (!c.privado_de || c.privado_de === perfil))
-    .map(c => ({ id: String(c.id), nombre: String(c.nombre || ''), color: String(c.color || ''), orden: Number(c.orden) || 99, privado: c.privado_de ? 1 : 0 }))
+    .map(c => ({ id: String(c.id), nombre: String(c.nombre || ''), color: String(c.color || ''), orden: Number(c.orden) || 99, privado: c.privado_de ? 1 : 0, dueno: PERSONAS.find(p => p.toLowerCase() === c.grupo) || '' }))
     .sort((a, b) => a.orden - b.orden);
   const cal = new Map(cals.map(c => [c.id, c]));
   const desde = D.sumarDias(D.hoyYmd(), -45);
@@ -1010,7 +1010,8 @@ function resumir(j, perfil) {
         fin_hora: String(e.fin_hora || '').slice(0, 5),
         repeticion: String(e.repeticion || 'nunca'),
         ubicacion: privado ? '' : String(e.ubicacion || ''),
-        invitados: privado ? '' : String(e.invitados || ''),
+        // En un calendario de una sola persona, todo es de ella (ver `dueno`)
+        invitados: cal.get(String(e.calendario_id)).dueno || (privado ? '' : String(e.invitados || '')),
         avisos: String(e.avisos ?? '15'),
         propuesta: String(e.propuesta || ''),
         completado: esSi(e.completado),

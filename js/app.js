@@ -20,7 +20,6 @@
     pin: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 21s-7-5.6-7-11a7 7 0 1 1 14 0c0 5.4-7 11-7 11z"/><circle cx="12" cy="10" r="2.5"/></svg>',
     video: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="6" width="14" height="12" rx="2.5"/><path d="M16 10l6-3v10l-6-3z"/></svg>',
     lock: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>',
-    chevronDown: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6"/></svg>',
     vistas: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="3.5" y="4.5" width="17" height="16" rx="3"/><path d="M3.5 9.5h17M9.2 9.5v11M14.8 9.5v11"/></svg>',
     users: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>',
     qr: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><path d="M14 14h3v3h-3zM20 14v3M14 20h7M20 20v0"/></svg>',
@@ -106,9 +105,10 @@
     busquedaQ: '',
     nuevoCalAbierto: false,
     nuevoCalNombre: '',
+    nuevoCalDueno: '',                 // de quién será el calendario nuevo; '' es de los dos
     nuevoCalSolo: false,
     nuevoCalColor: '#F472B6',
-    calEdit: null,                     // { id, nombre, color } calendario en edición
+    calEdit: null,                     // { id, nombre, color, aviso, dueno, solo } calendario en edición
     codigoPegado: '',
     bandejaTab: 'nuevas',              // 'nuevas' | 'propuestas' | 'cambios'
     cambiosDesde: null,                // los cambios posteriores se marcan como nuevos mientras se ven
@@ -156,7 +156,8 @@
 
   /** Siempre devuelve un calendario con color hexadecimal válido. */
   function obtenerCalendario(calId) {
-    const cal = Store.calendariosActivos().find(c => c.id === calId);
+    // El personal de la pareja conserva su nombre y su color aunque lo haya dejado solo para sí
+    const cal = Store.S.calendarios.find(c => c.id === calId && !c.borrado && (!Store.esPrivadoDeOtro(calId) || COLORES_IDENTIDAD[calId]));
     if (!cal) return Object.assign({}, CALENDARIO_DESCONOCIDO, { id: calId || '' });
     return Object.assign({}, cal, { color: colorEditorial(cal.id, Store.colorSeguro(cal.color)) });
   }
@@ -165,16 +166,10 @@
     return colorEditorial(c && c.id, Store.colorSeguro(c && c.color));
   }
 
+  /** Quién ve un calendario. La sección ya dice de quién es. */
   function subtituloCompartido(cal) {
     if (Store.esPrivadoMio(cal.id)) return 'Solo tú lo ves';
-    // Todos los demás los ven los dos: la etiqueta sale de eso, no de la hoja
-    if (cal.id === 'festivos_mx') return 'Automático · lo ven los dos';
-    if (cal.id === 'novios') return 'De los dos';
-    const pareja = Store.P.perfil === 'Mariana' ? 'Arturo' : 'Mariana';
-    if (cal.id === 'arturo' || cal.id === 'mariana') {
-      return cal.id === (Store.P.perfil || 'Arturo').toLowerCase() ? `Tuyo · lo ve ${pareja}` : `De ${pareja} · lo ves tú`;
-    }
-    return 'Compartido · lo ven los dos';
+    return cal.id === 'festivos_mx' ? 'Automático · lo ven los dos' : 'Lo ven los dos';
   }
 
   function esLinkVideollamada(ubicacion) {
@@ -203,11 +198,11 @@
   }
 
   /** Mensaje breve. Con `boton` ({ texto, alTocar }) se queda más tiempo y se puede tocar. */
-  let toastDeArrastre = false;         // el mensaje a la vista es el de «Mantén presionado…»
+  let toastDeArrastre = '';            // el mensaje a la vista es el de «Mantén presionado…»: 'horas' o 'dias'
   function mostrarToast(msg, boton) {
     const el = document.getElementById('app-toast');
     if (!el) return;
-    toastDeArrastre = false;
+    toastDeArrastre = '';
     el.textContent = '';
     const txt = document.createElement('span');
     txt.className = 'toast-txt';
@@ -310,6 +305,14 @@
     return perfilYo() === 'Arturo' ? 'Mariana' : 'Arturo';
   }
 
+  /**
+   * ¿Se ve la agenda personal de la pareja? Si la dejó solo para sí no se puede saber cuándo está
+   * libre, y no se ofrece ningún rato como «libres los dos».
+   */
+  function seVeAgendaPareja() {
+    return !Store.esPrivadoDeOtro(calIdDePersona(perfilPareja()));
+  }
+
   function calIdDePersona(p) {
     return p === 'Mariana' ? 'mariana' : 'arturo';
   }
@@ -337,6 +340,8 @@
     if (cal === 'mariana') return 'Mariana';
     if (cal === 'novios') return 'ambos';
     if (cal === 'finanzas') return 'finanzas';
+    const suyo = Store.duenoCalendario(cal);
+    if (suyo) return suyo;
     const inv = String(inst.invitados || '');
     const a = inv.includes('Arturo');
     const m = inv.includes('Mariana');
@@ -422,7 +427,7 @@
   /** ¿Se puede ofrecer el día como libre? Nunca si ya pasó, si hoy ya no queda hueco o si no hay datos. */
   function sePuedeOfrecerLibre(fecha) {
     const hoy = D.hoyYmd();
-    if (fecha < hoy || !hayPlanesCapturados()) return false;
+    if (fecha < hoy || !seVeAgendaPareja() || !hayPlanesCapturados()) return false;
     if (expandirVista(null, fecha, fecha).some(cuentaComoPlan)) return false;
     return fecha > hoy || huecosLibres(fecha, desdeLibreDia(fecha), 23 * 60, 60).length > 0;
   }
@@ -795,43 +800,85 @@
   }
 
   function opcionesFoco() {
-    const ops = [
+    return [
       { id: 'todos', nombre: 'Todos', color: '' },
       { id: 'arturo', nombre: obtenerCalendario('arturo').nombre, color: colorPersona('Arturo') },
       { id: 'mariana', nombre: obtenerCalendario('mariana').nombre, color: colorPersona('Mariana') },
-      { id: 'juntos', nombre: 'Juntos', color: colorJuntos() }
-    ];
-    if (!Store.esPrivadoDeOtro('finanzas')) ops.push({ id: 'finanzas', nombre: 'Finanzas', color: obtenerCalendario('finanzas').color });
-    return ops;
+      { id: 'juntos', nombre: 'Juntos', color: colorJuntos() },
+      { id: 'finanzas', nombre: 'Finanzas', color: obtenerCalendario('finanzas').color }
+    ].filter(o => o.id === 'todos' || Store.hayFoco(o.id));
   }
 
   function focoActual() {
+    if (Store.P.foco === 'lista') return { id: 'lista', nombre: 'Selección', color: '' };
     return opcionesFoco().find(o => o.id === Store.P.foco) || opcionesFoco()[0];
   }
 
-  function htmlMenuPersonas() {
+  /** Los calendarios por separado: los de los dos, los de Arturo y los de Mariana. */
+  function gruposCalendarios(cals) {
+    return [
+      { dueno: '', titulo: 'Compartidos', icono: htmlAvatar('ambos', 20) },
+      ...PERSONAS.map(p => ({ dueno: p, titulo: p === perfilYo() ? `${p} (tú)` : p, icono: htmlAvatar(p, 20) }))
+    ].map(g => Object.assign(g, { cals: cals.filter(c => Store.duenoCalendario(c.id) === g.dueno) }))
+      .filter(g => g.cals.length);
+  }
+
+  /** Un toque para ver solo lo de alguien. `rol` cambia entre el menú y el panel de la computadora. */
+  function htmlFocos(rol) {
     const actual = focoActual().id;
+    return opcionesFoco().map(o => `<button type="button" class="foco-chip" ${rol === 'menu' ? `role="menuitemradio" aria-checked="${o.id === actual}"` : `aria-pressed="${o.id === actual}"`} data-action="set-foco" data-foco="${o.id}">${o.color ? `<i class="menu-dot" style="background:${o.color}"></i>` : ''}${esc(o.nombre)}</button>`).join('');
+  }
+
+  /** Todos los calendarios con su palomita: la misma lista en el menú del teléfono y en el panel. */
+  function htmlListaVer(rol) {
+    const cals = Store.calendariosActivos();
+    const ve = Store.filtroVisibilidad();
+    const todos = cals.every(c => ve(c.id));
     return `
-      <div role="group" aria-label="Mostrar">
-        <p class="menu-caption" aria-hidden="true">Mostrar</p>
-        ${opcionesFoco().map(o => htmlOpcionMenu({
-          accion: 'set-foco',
-          datos: `data-foco="${o.id}"`,
-          texto: o.nombre,
-          activo: o.id === actual,
-          marca: o.color ? `<i class="menu-dot" style="background:${o.color}"></i>` : '<i class="menu-dot menu-dot-todos"></i>'
-        })).join('')}
+      <div class="ver-cab">
+        <span class="menu-caption">Calendarios</span>
+        <button type="button" class="ver-todos" ${rol === 'menu' ? 'role="menuitem"' : ''} data-action="ver-todos" data-show="${todos ? '0' : '1'}">${todos ? 'Ocultar todos' : 'Mostrar todos'}</button>
       </div>
+      ${gruposCalendarios(cals).map(g => `
+        <div role="group" aria-label="${esc(g.titulo)}">
+          <p class="ver-grupo" aria-hidden="true">${esc(g.titulo)}</p>
+          ${g.cals.map(c => `<button type="button" class="ver-cal" role="${rol === 'menu' ? 'menuitemcheckbox' : 'checkbox'}" aria-checked="${ve(c.id)}" style="--cal:${colorCal(c)}" data-action="ver-cal" data-cal-id="${esc(c.id)}">
+            <span class="ver-caja">${ICONOS.check}</span><span class="ver-nombre">${esc(c.nombre)}</span>${Store.esPrivadoMio(c.id) ? `<span class="ver-solo" title="Solo tú lo ves">${ICONOS.lock}<span class="visually-hidden">Solo tú lo ves</span></span>` : ''}
+          </button>`).join('')}
+        </div>`).join('')}`;
+  }
+
+  function htmlMenuPersonas() {
+    return `
+      <div role="group" aria-label="Ver solo">
+        <p class="menu-caption" aria-hidden="true">Ver solo</p>
+        <div class="menu-focos">${htmlFocos('menu')}</div>
+      </div>
+      <div class="ver-lista">${htmlListaVer('menu')}</div>
       <div role="group" aria-label="Más">
         ${htmlOpcionMenu({ rol: 'menuitem', accion: 'open-resumen', texto: 'Resumen de la semana' })}
         ${htmlOpcionMenu({ rol: 'menuitem', accion: 'open-hueco', texto: 'Buscar hueco' })}
         ${Store.esPrivadoDeOtro('finanzas') ? '' : htmlOpcionMenu({ rol: 'menuitem', accion: 'open-finanzas', texto: 'Abrir Finanzas' })}
-        ${htmlOpcionMenu({ rol: 'menuitem', accion: 'open-calendars', texto: 'Ajustes', nota: avisoSync ? 'No se pudo sincronizar' : hayCalendariosOcultos() ? 'Hay calendarios ocultos' : '' })}
+        ${htmlOpcionMenu({ rol: 'menuitem', accion: 'open-calendars', texto: 'Ajustes', nota: avisoSync ? 'No se pudo sincronizar' : 'Crear o editar calendarios' })}
       </div>`;
   }
 
+  /** Al marcar un calendario el menú sigue abierto, en el mismo lugar y con el mismo botón elegido. */
+  function repintarMenuPersonas() {
+    if (UI.menu !== 'gente') return;
+    const menu = document.getElementById('app-menu');
+    const { action, calId } = (menu.contains(document.activeElement) && document.activeElement.dataset) || {};
+    const y = menu.scrollTop;
+    menu.innerHTML = htmlMenuPersonas();
+    menu.scrollTop = y;
+    const btn = document.getElementById('btn-menu-gente');
+    if (btn) btn.setAttribute('aria-expanded', 'true');
+    const mismo = action && Array.from(menu.querySelectorAll('button')).find(b => b.dataset.action === action && b.dataset.calId === calId);
+    if (mismo) mismo.focus({ preventScroll: true });
+  }
+
   function hayCalendariosOcultos() {
-    return Store.calendariosVisiblesSet().size < Store.calendariosActivos().length;
+    return Store.P.foco === 'lista' || Store.calendariosVisiblesSet().size < Store.calendariosActivos().length;
   }
 
   function abrirMenu(tipo) {
@@ -840,6 +887,7 @@
     if (!menu || !fondo) return;
     UI.menu = tipo;
     menu.innerHTML = tipo === 'vista' ? htmlMenuVista() : htmlMenuPersonas();
+    menu.classList.toggle('de-gente', tipo === 'gente');
     menu.setAttribute('aria-label', tipo === 'vista' ? 'Cambiar vista' : 'Personas y calendarios');
     menu.setAttribute('aria-hidden', 'false');
     menu.inert = false;
@@ -1231,8 +1279,8 @@
     const conTransicion = Boolean(transicion && transicion !== 'none');
     const porHoras = UI.nivel === 'dia' || UI.nivel === 'varios';
     // La ayuda para mover eventos no se queda tapando otra vista
-    if (toastDeArrastre && !porHoras) {
-      toastDeArrastre = false;
+    if (toastDeArrastre && porHoras !== (toastDeArrastre === 'horas')) {
+      toastDeArrastre = '';
       document.getElementById('app-toast').classList.remove('show');
     }
 
@@ -1285,7 +1333,7 @@
     }
     if (conTransicion) AG.mov.libres(piezasVista(stage));
     nivelPintado = UI.nivel;
-    if (conTransicion && porHoras) avisarArrastre();
+    if (UI.nivel !== 'anio' && (conTransicion || scrollDiaHora === 'instant')) avisarArrastre(porHoras);
 
     pintarPanelDia();
     renderDock();
@@ -1357,7 +1405,6 @@
     for (let f = primero; f <= ultimo; f = D.sumarDias(f, 1)) {
       dias += `<button type="button" class="lado-dia ${f === hoy ? 'hoy' : ''} ${enVista(f) ? 'en-vista' : ''} ${conPlan.has(f) ? 'con-plan' : ''}" ${f === primero ? `style="grid-column:${D.indiceLunes(f) + 1}"` : ''} data-action="lado-dia" data-date="${f}" aria-label="${esc(D.formatearFechaLarga(f))}${f === hoy ? ', hoy' : ''}">${D.parseYmd(f).getDate()}</button>`;
     }
-    const foco = focoActual().id;
     const html = `
       <button type="button" class="brand lado-marca" data-action="go-today" aria-label="Agenda: ir a hoy">${svgMarca()}<span class="brand-word">Agenda</span></button>
       <section class="lado-cal" aria-label="Mini calendario">
@@ -1368,19 +1415,21 @@
         </div>
         <div class="lado-dias tabular">${D.DIAS_LETRA.map(l => `<span aria-hidden="true">${l}</span>`).join('')}${dias}</div>
       </section>
-      <div class="lado-foco" role="group" aria-label="Mostrar">
-        ${opcionesFoco().map(o => `<button type="button" class="lado-chip" data-action="set-foco" data-foco="${o.id}" aria-pressed="${o.id === foco}">${o.color ? `<i class="menu-dot" style="background:${o.color}"></i>` : ''}${esc(o.nombre)}</button>`).join('')}
-      </div>
-      <button type="button" class="nav-item lado-extra" data-action="open-resumen">${ICONOS.vistas}<span>Resumen de la semana</span></button>
-      <button type="button" class="nav-item lado-extra" data-action="open-hueco">${ICONOS.search}<span>Buscar hueco</span></button>`;
+      <div class="lado-foco" role="group" aria-label="Ver solo">${htmlFocos()}</div>
+      <section class="ver-lista lado-ver" aria-label="Calendarios">${htmlListaVer()}</section>
+      <button type="button" class="nav-item lado-extra" data-action="open-resumen" aria-label="Resumen de la semana">${ICONOS.vistas}<span>Resumen</span></button>
+      <button type="button" class="nav-item lado-extra" data-action="open-hueco" aria-label="Buscar hueco">${ICONOS.search}<span>Huecos</span></button>`;
     if (html === ultimoLadoHTML) return;
     const ae = document.activeElement;
     const enFoco = ae && lado.contains(ae) ? ae.dataset : null;
+    const lista = lado.querySelector('.lado-ver');
+    const y = lista ? lista.scrollTop : 0;
     lado.innerHTML = html;
+    lado.querySelector('.lado-ver').scrollTop = y;
     ultimoLadoHTML = html;
     if (!enFoco) return;
     const igual = Array.from(lado.querySelectorAll('button'))
-      .find(b => ['action', 'date', 'delta', 'foco'].every(k => b.dataset[k] === enFoco[k]));
+      .find(b => ['action', 'date', 'delta', 'foco', 'calId'].every(k => b.dataset[k] === enFoco[k]));
     if (igual) igual.focus({ preventScroll: true });
   }
 
@@ -1437,7 +1486,7 @@
       <div class="topbar-caps">
         <button type="button" class="icon-btn" id="btn-menu-vista" data-action="menu-vista" aria-haspopup="menu" aria-expanded="false" aria-label="Cambiar vista. Ahora: ${NOMBRES_NIVEL[UI.nivel]}">${ICONOS.vistas}</button>
         <button type="button" class="icon-btn" id="btn-menu-gente" data-action="menu-gente" aria-haspopup="menu" aria-expanded="false" aria-label="${esc(vozGente)}">
-          ${filtrado ? `<span class="avatar foco-avatar" style="--av:${foco.color}" aria-hidden="true">${foco.id === 'juntos' ? ICONOS.heart : esc(foco.nombre.slice(0, 1).toUpperCase())}</span>` : ICONOS.users}
+          ${foco.color ? `<span class="avatar foco-avatar" style="--av:${foco.color}" aria-hidden="true">${foco.id === 'juntos' ? ICONOS.heart : esc(foco.nombre.slice(0, 1).toUpperCase())}</span>` : ICONOS.users}
           ${avisoSync ? '<span class="sync-alert" aria-hidden="true">!</span>' : ocultos ? '<span class="filter-badge" aria-hidden="true"></span>' : ''}
         </button>
         <button type="button" class="icon-btn" data-action="open-search" aria-label="Buscar eventos">${ICONOS.search}</button>
@@ -1606,7 +1655,7 @@
       const libre = sePuedeOfrecerLibre(f);
 
       filas += `
-        <section class="week-row ${f === hoy ? 'today' : ''} ${i >= 5 ? 'wknd' : ''}">
+        <section class="week-row ${f === hoy ? 'today' : ''} ${i >= 5 ? 'wknd' : ''}" data-date="${f}">
           <button type="button" class="week-row-date" data-action="zoom-to-day" data-date="${f}" aria-label="Ver ${esc(D.formatearFechaLarga(f))}${f === hoy ? ', hoy' : ''}">
             <span class="week-row-dow">${D.DIAS_CORTOS[i]}</span>
             <span class="week-row-num tabular">${D.parseYmd(f).getDate()}</span>
@@ -1780,6 +1829,11 @@
       // Con el resumen cerrado, «+» y las otras vistas usan el mes que se está viendo
       if (!UI.panelDia) UI.fechaSel = fechaParaMes(UI.anio, UI.mes);
       renderTopbar();
+      // Con un evento en el dedo no se redibuja de dónde salió ni a dónde va: se pone al día al soltarlo
+      if (arrastre && arrastre.activo) {
+        arrastre.repintar = true;
+        return;
+      }
       renderLado();
       if (resumenAlLado() && !UI.panelDia) pintarPanelDia();
     }
@@ -1789,7 +1843,7 @@
 
   /** Al acercarse a una orilla, agrega más meses sin mover lo que se está viendo. */
   function recentrarFlujo() {
-    if (!esMesContinuo() || !flujo || UI.sheet || pinza || fantasmaZoom) return;
+    if (!esMesContinuo() || !flujo || UI.sheet || pinza || fantasmaZoom || (arrastre && arrastre.activo)) return;
     const idx = indiceMes(UI.anio, UI.mes);
     const s = seccionMes(idx);
     if (!s || Math.abs(idx - flujo.centro) <= MESES_ALREDEDOR - 4) return;
@@ -1908,12 +1962,13 @@
     // La orilla conserva el color del calendario cuando no es el de la persona (p. ej. «Trabajo»)
     const colores = it => `--cal:${colorEnMes(it)};--orilla:${obtenerCalendario(it.calendarioId).color};`;
     const RENGLONES = (flujo && flujo.renglones) || 3;
+    const datos = it => `data-event-id="${esc(it.eventoId)}" data-date="${it.fecha}"`;
     const pos = (col, cuantos, renglon) => `left:calc(${col} * 100% / 7);width:calc(${cuantos} * 100% / 7);--r:${renglon};`;
     const barras = repartirBarras(dias);
     let html = barras.filter(b => b.renglon < RENGLONES - 1).map(b => {
       const viene = dias[b.a].fecha > b.it.fechaOcurrencia;
       const sigue = dias[b.b].fecha < b.it.finFecha;
-      return `<span class="m-ev barra ${viene ? 'viene' : ''} ${sigue ? 'sigue' : ''} ${clases(b.it)}" style="${colores(b.it)}${pos(dias[b.a].col, b.b - b.a + 1, b.renglon)}"><b>${esc(b.it.titulo)}</b></span>`;
+      return `<span class="m-ev barra ${viene ? 'viene' : ''} ${sigue ? 'sigue' : ''} ${clases(b.it)}" ${datos(b.it)} style="${colores(b.it)}${pos(dias[b.a].col, b.b - b.a + 1, b.renglon)}"><b>${esc(b.it.titulo)}</b></span>`;
     }).join('');
 
     dias.forEach((d, i) => {
@@ -1935,7 +1990,7 @@
         const r = libres[n++];
         const doble = sobra > 0 && !it.todoElDia && libres[n] === r + 1;
         if (doble) { n++; sobra--; }
-        html += `<span class="m-ev ${doble ? 'doble' : ''} ${clases(it)}" style="${colores(it)}${pos(d.col, 1, r)}"><b>${esc(it.titulo)}</b>${doble ? `<small>${D.textoHora(it.iniMinDia)}</small>` : ''}</span>`;
+        html += `<span class="m-ev ${doble ? 'doble' : ''} ${clases(it)}" ${datos(it)} style="${colores(it)}${pos(d.col, 1, r)}"><b>${esc(it.titulo)}</b>${doble ? `<small>${D.textoHora(it.iniMinDia)}</small>` : ''}</span>`;
       });
       const faltan = sueltos.length - caben + tapadas;
       if (faltan > 0) html += `<span class="m-mas" style="${pos(d.col, 1, libres[libres.length - 1])}">+${faltan} más</span>`;
@@ -2042,7 +2097,7 @@
       const etiquetaDia = `${D.DIAS_LARGOS[D.indiceLunes(dObj)]}, ${dObj.getDate()} ${D.MESES_CORTOS[dObj.getMonth()].toLowerCase()}${esHoy ? ' · Hoy' : ''}`;
 
       html += `
-        <section class="list-day-group" ${esHoy ? 'id="list-today-anchor"' : ''}>
+        <section class="list-day-group" data-date="${fecha}" ${esHoy ? 'id="list-today-anchor"' : ''}>
           <div class="list-day-heading">
             <button type="button" class="list-day-label tabular ${wknd ? 'wknd' : ''} ${esHoy ? 'today' : ''}" data-action="zoom-to-day" data-date="${fecha}">
               <span>${esc(etiquetaDia)}</span>
@@ -2216,7 +2271,7 @@
 
     // Franjas en que los dos están libres (de 8:00 a 23:00, de al menos 1 h)
     const hayPlanes = hayPlanesCapturados();
-    const libres = fecha < hoy || !hayPlanes ? [] : huecosLibres(fecha, desdeLibreDia(fecha), 23 * 60, 60);
+    const libres = fecha < hoy || !hayPlanes || !seVeAgendaPareja() ? [] : huecosLibres(fecha, desdeLibreDia(fecha), 23 * 60, 60);
     const franjasHTML = libres.map(([ini, fin]) => `
       <div class="free-band" style="top:${(ini / 60) * ALTO_HORA + 2}px;height:${((fin - ini) / 60) * ALTO_HORA - 4}px">
         <span>Libres los dos, ${D.textoHora(ini)} – ${D.textoHora(fin)}</span>
@@ -2228,8 +2283,7 @@
         ${htmlTiraSemana()}
         ${todoElDiaHTML}
         <div class="pair-cols-head">
-          <span>${htmlAvatar('Arturo', 22)}${esc(obtenerCalendario('arturo').nombre)}</span>
-          <span>${htmlAvatar('Mariana', 22)}${esc(obtenerCalendario('mariana').nombre)}</span>
+          ${PERSONAS.map(p => `<span>${htmlAvatar(p, 22)}${esc(obtenerCalendario(calIdDePersona(p)).nombre)}${p !== perfilYo() && !seVeAgendaPareja() ? `<i class="col-solo" title="Dejó su calendario solo para sí">${ICONOS.lock}</i>` : ''}</span>`).join('')}
         </div>
         ${hayPlanes ? '' : '<p class="day-hint">Aún no hay eventos · Toca una hora para agregar el primero</p>'}
       </div>
@@ -2314,19 +2368,26 @@
   function empezarConRaton(e) {
     const bloque = e.target.closest('.time-block');
     if (e.button || !bloque || arrastre || UI.sheet || UI.menu || !mqRaton.matches) return;
-    arrastre = { linea: e.currentTarget, bloque, hueco: null, x0: e.clientX, y0: e.clientY, x: e.clientX, y: e.clientY, activo: false };
-    const propio = arrastre;
+    seguirRaton({ linea: e.currentTarget, bloque, hueco: null, x0: e.clientX, y0: e.clientY, x: e.clientX, y: e.clientY, activo: false }, tomarEvento, ubicarFantasma);
+  }
+
+  function seguirRaton(propio, tomar, alMover) {
+    arrastre = propio;
     const mover = ev => {
       if (arrastre !== propio) return;
-      if (!propio.activo) {
-        if (Math.hypot(ev.clientX - propio.x0, ev.clientY - propio.y0) < 5) return;
-        tomarEvento();
-        if (arrastre !== propio) return;
-        document.documentElement.classList.add('arrastrando');
-      }
       propio.x = ev.clientX;
       propio.y = ev.clientY;
-      ubicarFantasma();
+      if (!propio.activo) {
+        if (Math.hypot(propio.x - propio.x0, propio.y - propio.y0) < 5) return;
+        propio.x = propio.x0;          // se toma de donde se agarró, no de donde ya va el ratón
+        propio.y = propio.y0;
+        tomar();
+        if (arrastre !== propio) return;
+        propio.x = ev.clientX;
+        propio.y = ev.clientY;
+        document.documentElement.classList.add('arrastrando');
+      }
+      alMover();
     };
     const soltar = ev => {
       global.removeEventListener('mousemove', mover);
@@ -2352,7 +2413,7 @@
     const hueco = e.target.closest('.hour-slot-line');
     if (!bloque && !hueco) return;
     const t = e.touches[0];
-    arrastre = { linea, bloque, hueco, x0: t.clientX, y0: t.clientY, x: t.clientX, y: t.clientY, activo: false };
+    arrastre = { linea, bloque, hueco, dedo: true, x0: t.clientX, y0: t.clientY, x: t.clientX, y: t.clientY, activo: false };
     arrastre.timer = setTimeout(tomarEvento, MS_PRESION);
   }
 
@@ -2400,6 +2461,15 @@
   function ubicarFantasma() {
     const a = arrastre;
     const caja = a.linea.getBoundingClientRect();
+    // Sobre un día de la tira o del mini calendario, el evento se va a ese día con su misma hora
+    if (a.inst) {
+      const fijo = document.querySelector('.day-sticky-top');
+      const fuera = a.x < caja.left - 60 || (fijo && a.y < fijo.getBoundingClientRect().bottom);
+      marcarDestino(a, fuera ? diaBajo(a.x, a.y) : null);
+      a.fantasma.classList.toggle('a-otro-dia', Boolean(a.destino));
+      a.etiqueta.hidden = Boolean(a.destino);
+      if (a.destino) return;
+    }
     const crudo = ((a.y - caja.top) / ALTO_HORA) * 60 - a.agarre;
     // Hasta que el dedo no se mueva, el evento conserva su hora exacta
     const quieto = Math.abs(a.y - a.y0) < 6 && a.min === a.minInicial;
@@ -2433,7 +2503,7 @@
     const abajo = global.innerHeight - altoDock() - 44;
     const paso = a.y < arriba ? Math.max(-10, (a.y - arriba) / 5) : a.y > abajo ? Math.min(10, (a.y - abajo) / 5) : 0;
     // Solo después de mover el dedo: tomar un evento pegado a la orilla no debe recorrer nada
-    if (paso && Math.abs(a.y - a.y0) > 12) {
+    if (paso && !a.destino && Math.abs(a.y - a.y0) > 12) {
       global.scrollBy(0, paso);
       ubicarFantasma();
     }
@@ -2460,9 +2530,16 @@
     if (!a) return;
     const activo = a.activo;
     if (activo && e.cancelable) e.preventDefault(); // que soltar no cuente como un toque
+    if (activo && a.entreDias) marcarDestino(a, diaBajo(a.x, a.y));
+    const destino = a.destino && a.destino.dataset.date;
     terminarArrastre();
     if (!activo) return;
-    if (a.hueco) iniciarFormularioNuevo({ fecha: a.fecha, min: a.min });
+    if (a.entreDias || destino) {
+      const dias = destino ? D.diferenciaDias(a.fechaAgarre || a.fechaInicial, destino) : 0;
+      if (dias) moverConDeshacer(a.inst, D.sumarDias(a.inst.fecha, dias), a.inst.iniMinDia);
+      // En Mes, mantener presionado sin mover sigue siendo crear algo ese día
+      else if (a.dedo && a.celda && !a.movido) iniciarFormularioNuevo({ fecha: a.celda });
+    } else if (a.hueco) iniciarFormularioNuevo({ fecha: a.fecha, min: a.min });
     else if (a.min !== a.minInicial || a.fecha !== a.fechaInicial) moverConDeshacer(a.inst, a.fecha, a.min);
   }
 
@@ -2476,6 +2553,9 @@
     if (a.fantasma) a.fantasma.remove();
     if (a.etiqueta) a.etiqueta.remove();
     if (a.bloque) a.bloque.classList.remove('tomado');
+    if (a.destino) a.destino.classList.remove('recibe');
+    if (a.ficha) a.ficha.remove();
+    document.documentElement.classList.remove('moviendo-dia');
     // Lo que haya llegado mientras tanto se dibuja ahora
     if (a.repintar) renderTodo(false);
   }
@@ -2489,7 +2569,13 @@
       inicio_fecha: inst.fechaOcurrencia,
       fin_fecha: D.sumarDias(inst.fechaOcurrencia, Math.max(0, D.diferenciaDias(ev.inicio_fecha, ev.fin_fecha || ev.inicio_fecha)))
     });
-    const destino = horarioDesplazado(deEstaFecha, delta);
+    // De un día a otro solo cambian las fechas: las horas quedan escritas como estaban
+    const correr = e => (delta % 1440 ? horarioDesplazado(e, delta) : {
+      inicio_fecha: D.sumarDias(e.inicio_fecha, delta / 1440),
+      fin_fecha: D.sumarDias(e.fin_fecha || e.inicio_fecha, delta / 1440)
+    });
+    const destino = correr(deEstaFecha);
+    let idMovido = ev.id;
     let deshacer;
 
     if (D.esSerieEvento(ev)) {
@@ -2507,21 +2593,26 @@
         peligro: false
       })) alcance = 'solo';
       if (!alcance) return;
-      deshacer = Store.guardarEnSerie(ev.id, alcance, inst.fechaOcurrencia, destino).deshacer;
+      const r = Store.guardarEnSerie(ev.id, alcance, inst.fechaOcurrencia, destino);
+      deshacer = r.deshacer;
+      idMovido = r.evento.id;
     }
     if (!deshacer) {
       const previo = {};
       ['inicio_fecha', 'inicio_hora', 'fin_fecha', 'fin_hora'].forEach(k => { previo[k] = ev[k]; });
-      Store.guardarEvento(Object.assign({ id: ev.id }, horarioDesplazado(ev, delta)), false);
+      Store.guardarEvento(Object.assign({ id: ev.id }, correr(ev)), false);
       deshacer = () => Store.guardarEvento(Object.assign({ id: ev.id }, previo), false);
     }
     renderTodo(false);
+    if (fecha !== inst.fecha) AG.mov.guardado(idMovido, fecha);
 
     const d = duenoInstancia(inst);
-    const choques = inst.tipo === 'recordatorio' || !cuentaComoPlan(inst) ? []
+    // Lo de todo el día, o la parte de un evento que viene del día anterior, no tiene hora que decir
+    const sinHora = inst.todoElDia || inst.fecha > inst.fechaOcurrencia;
+    const choques = sinHora || inst.tipo === 'recordatorio' || !cuentaComoPlan(inst) ? []
       : empalmesDe(fecha, min, min + duracionMin(ev), d === 'ambos' ? PERSONAS : [d], ev.id)
         .filter(it => !(it.titulo === inst.titulo && it.iniMinDia === min));
-    const cuando = fecha !== inst.fecha ? `al ${fechaCorta(fecha)}, ${D.textoHora(min)}` : aLas(min);
+    const cuando = fecha !== inst.fecha ? `al ${fechaCorta(fecha)}${sinHora ? '' : `, ${D.textoHora(min)}`}` : aLas(min);
     mostrarToast(`Movido ${cuando}${choques.length ? `. Se empalma con «${choques[0].titulo}»` : ''}`, {
       texto: 'Deshacer',
       alTocar: () => {
@@ -2532,13 +2623,162 @@
     });
   }
 
-  /** La primera vez que se ve un día con eventos, explica que se pueden mover. */
-  function avisarArrastre() {
-    if (Store.P.sabeArrastrar || UI.sheet || !navigator.maxTouchPoints || !document.querySelector('.time-block')) return;
-    Store.P.sabeArrastrar = true;
+  /* ---------- Arrastrar a otro día ----------
+     En Mes, Semana, Lista, «Todo el día» y el resumen del día: con el dedo se mantiene presionado y
+     se lleva; con el ratón se arrastra. Usa el mismo `arrastre` que las horas, así que mientras dura
+     no se redibuja nada debajo. */
+  const PIEZAS_DIA = '.week-ev[data-event-id], .allday-pill[data-event-id], .agenda-row-card';
+  const DESTINOS_DIA = '.m-dia[data-date], .week-row, .list-day-group, .w-day-btn[data-date], .lado-dia';
+
+  /** El evento que está en ese punto. En Mes los renglones van encima de los días y no se tocan. */
+  function piezaBajo(blanco, x, y) {
+    const pieza = blanco.closest(PIEZAS_DIA);
+    if (pieza) return pieza;
+    const semana = blanco.closest('.m-dia') && blanco.closest('.m-semana');
+    return (semana && Array.from(semana.querySelectorAll('.m-ev')).find(el => {
+      const c = el.getBoundingClientRect();
+      return x >= c.left && x <= c.right && y >= c.top - 1 && y <= c.bottom + 1;
+    })) || null;
+  }
+
+  /** El día que está en ese punto, como elemento con `data-date`. */
+  function diaBajo(x, y) {
+    const el = document.elementFromPoint(x, y);
+    if (!el) return null;
+    const dia = el.closest(DESTINOS_DIA);
+    if (dia || UI.nivel !== 'varios' || !el.closest('#view-stage')) return dia;
+    // Varios días: toda la columna cuenta como su día
+    const linea = document.getElementById('timeline-scroll').getBoundingClientRect();
+    const col = Math.floor(((x - linea.left) / linea.width) * DIAS_VARIOS);
+    return document.querySelectorAll('.varios-head .w-day-btn')[col] || null;
+  }
+
+  /** Resalta el día que va a recibir el evento y escribe la fecha en la ficha que sigue al dedo. */
+  function marcarDestino(a, dia) {
+    if (dia !== a.destino) {
+      if (a.destino) a.destino.classList.remove('recibe');
+      a.destino = dia;
+      if (dia) dia.classList.add('recibe');
+    }
+    if (!a.activo || !(dia || a.entreDias)) {
+      if (a.ficha) a.ficha.remove();
+      a.ficha = null;
+      return;
+    }
+    if (!a.ficha) {
+      a.ficha = document.createElement('div');
+      a.ficha.className = 'ficha-mover';
+      a.ficha.setAttribute('aria-hidden', 'true');
+      a.ficha.style.setProperty('--cal', colorEnMes(a.inst));
+      a.ficha.innerHTML = `<b>${esc(a.inst.titulo)}</b><span class="tabular"></span>`;
+      document.body.appendChild(a.ficha);
+      a.anchoFicha = a.ficha.offsetWidth;
+    }
+    const origen = a.fechaAgarre || a.fechaInicial;
+    const texto = !dia ? 'Llévalo a otro día' : dia.dataset.date === origen ? 'Mismo día' : fechaCorta(dia.dataset.date);
+    if (a.ficha.lastChild.textContent !== texto) {
+      a.ficha.lastChild.textContent = texto;
+      a.anchoFicha = a.ficha.offsetWidth;
+    }
+    // Arriba del dedo para que no la tape; junto al ratón
+    const x = a.dedo ? a.x - a.anchoFicha / 2 : a.x + 14;
+    const y = a.dedo ? a.y - 78 : a.y + 14;
+    a.ficha.style.transform = `translate3d(${Math.round(Math.max(8, Math.min(document.documentElement.clientWidth - a.anchoFicha - 8, x)))}px, ${Math.round(Math.max(8, Math.min(global.innerHeight - 60, y)))}px, 0)`;
+  }
+
+  function registrarArrastreDias() {
+    const nuevo = (pieza, x, y, blanco) => {
+      const celda = blanco.closest('.m-dia');
+      return { entreDias: true, bloque: pieza, celda: celda && celda.dataset.date, x0: x, y0: y, x, y, activo: false };
+    };
+    const impedido = () => UI.sheet || UI.menu || pinza || UI.nivel === 'anio';
+
+    [document.getElementById('view-stage'), document.getElementById('day-panel')].forEach(zona => {
+      zona.addEventListener('touchstart', e => {
+        if (e.touches.length !== 1) {
+          if (arrastre && arrastre.entreDias) terminarArrastre();
+          return;
+        }
+        if (arrastre || impedido()) return;
+        const t = e.touches[0];
+        const pieza = piezaBajo(e.target, t.clientX, t.clientY);
+        if (!pieza || e.target.closest('.check-circle')) return;
+        arrastre = Object.assign(nuevo(pieza, t.clientX, t.clientY, e.target), { dedo: true });
+        arrastre.timer = setTimeout(tomarPieza, MS_PRESION);
+      }, { passive: true });
+      // No pasivo desde el principio: el iPhone no respeta uno que se agrega con el dedo ya puesto
+      zona.addEventListener('touchmove', e => {
+        const a = arrastre;
+        if (!a || !a.entreDias) return;
+        a.x = e.touches[0].clientX;
+        a.y = e.touches[0].clientY;
+        if (a.activo) {
+          if (e.cancelable) e.preventDefault();
+        } else if (Math.abs(a.x - a.x0) > 9 || Math.abs(a.y - a.y0) > 9) {
+          terminarArrastre();          // está deslizando la pantalla
+        }
+      }, { passive: false });
+      zona.addEventListener('touchend', e => { if (arrastre && arrastre.entreDias) soltarArrastre(e); }, { passive: false });
+      zona.addEventListener('touchcancel', () => { if (arrastre && arrastre.entreDias) terminarArrastre(); }, { passive: true });
+      zona.addEventListener('contextmenu', e => { if (arrastre && arrastre.entreDias && arrastre.dedo) e.preventDefault(); });
+      zona.addEventListener('mousedown', e => {
+        if (e.button || arrastre || impedido() || !mqRaton.matches) return;
+        const pieza = piezaBajo(e.target, e.clientX, e.clientY);
+        // El cuadro que sigue al ratón ya se mueve en seguirPieza
+        if (pieza && !e.target.closest('.check-circle')) seguirRaton(nuevo(pieza, e.clientX, e.clientY, e.target), tomarPieza, () => {});
+      });
+    });
+  }
+
+  /** El evento se levanta y empieza a seguir al dedo o al ratón. */
+  function tomarPieza() {
+    const a = arrastre;
+    if (!a || !a.bloque.isConnected) { arrastre = null; return; }
+    const { eventId, date } = (a.bloque.dataset.eventId ? a.bloque : a.bloque.querySelector('[data-event-id]')).dataset;
+    a.inst = expandirVista(null, date, date).find(x => x.eventoId === eventId);
+    if (!a.inst || a.inst.esFestivoAuto || Store.estaBloqueado(a.inst.calendarioId)) { arrastre = null; return; }
+    // De una barra de varios días se toma el día que se tocó: se recorre lo mismo que el dedo
+    const dia = diaBajo(a.x0, a.y0);
+    a.fechaAgarre = dia ? dia.dataset.date : a.inst.fecha;
+    a.activo = true;
+    gestoTomado = true;
+    if (toastDeArrastre) document.getElementById('app-toast').classList.remove('show');
+    a.bloque.classList.add('tomado');
+    document.documentElement.classList.add('moviendo-dia');
+    seguirPieza();
+  }
+
+  /** Una vez por cuadro: recorre la pantalla en las orillas y revisa sobre qué día va. */
+  function seguirPieza() {
+    const a = arrastre;
+    if (!a || !a.activo) return;
+    if (Math.hypot(a.x - a.x0, a.y - a.y0) > 10) a.movido = true;
+    let paso = 0;
+    const sobreCalendario = (UI.nivel === 'mes' || UI.nivel === 'semana') && !(a.destino && a.destino.matches('.lado-dia'));
+    // Solo después de moverlo: tomar algo pegado a la orilla no debe recorrer nada
+    if (sobreCalendario && Math.abs(a.y - a.y0) > 12) {
+      const arriba = altoEncabezado() + 36;
+      const abajo = global.innerHeight - altoDock() - 36;
+      paso = a.y < arriba ? Math.max(-14, (a.y - arriba) / 4) : a.y > abajo ? Math.min(14, (a.y - abajo) / 4) : 0;
+      if (paso) global.scrollBy(0, paso);
+    }
+    if (paso || a.x !== a.xVista || a.y !== a.yVista) {
+      a.xVista = a.x;
+      a.yVista = a.y;
+      marcarDestino(a, diaBajo(a.x, a.y));
+    }
+    a.cuadro = requestAnimationFrame(seguirPieza);
+  }
+
+  /** La primera vez que se ve una vista con eventos, explica que se pueden mover. */
+  function avisarArrastre(porHoras) {
+    const sabe = porHoras ? 'sabeArrastrar' : 'sabeMoverDia';
+    const pieza = porHoras ? '.time-block' : '.m-ev, .week-ev[data-event-id], .agenda-row-card';
+    if (Store.P[sabe] || UI.sheet || !navigator.maxTouchPoints || !document.querySelector(`#view-stage :is(${pieza})`)) return;
+    Store.P[sabe] = true;
     Store.guardarPrefs();
-    mostrarToast('Mantén presionado un evento para moverlo', { texto: 'Entendido', alTocar: () => {} });
-    toastDeArrastre = true;
+    mostrarToast(porHoras ? 'Mantén presionado un evento para moverlo' : 'Mantén presionado un evento y arrástralo a otro día', { texto: 'Entendido', alTocar: () => {} });
+    toastDeArrastre = porHoras ? 'horas' : 'dias';
   }
 
   /** Lleva las horas a lo que importa: ahora, el primer evento o las 8 de la mañana. */
@@ -2991,9 +3231,8 @@
   /** 'yo' | 'pareja' | 'juntos' | '' según el calendario elegido. */
   function paraDesdeCalendario(calId) {
     if (calId === 'novios') return 'juntos';
-    if (calId === calIdDePersona(perfilYo())) return 'yo';
-    if (calId === calIdDePersona(perfilPareja())) return 'pareja';
-    return '';
+    const dueno = Store.duenoCalendario(calId);
+    return dueno ? (dueno === perfilYo() ? 'yo' : 'pareja') : '';
   }
 
   /** Elegir «para quién» cambia el calendario, los invitados y si se manda como propuesta. */
@@ -3232,7 +3471,8 @@
         </span>
       </div>`;
 
-    const choca = PERSONAS.filter(p => occ[p].some(([a, b]) => a < ini + dur && b > ini));
+    const quienes = seVeAgendaPareja() ? PERSONAS : [perfilYo()];
+    const choca = quienes.filter(p => occ[p].some(([a, b]) => a < ini + dur && b > ini));
     // Empalme: solo con lo de quienes van a este evento
     const van = f.para === 'yo' ? [perfilYo()] : f.para === 'pareja' ? [perfilPareja()] : PERSONAS;
     const empalmes = empalmesDe(f.inicio_fecha, ini, ini + dur, van, f.id);
@@ -3252,15 +3492,14 @@
           <span>Disponibilidad · ${esc(fechaCorta(f.inicio_fecha))}</span>
           <span class="${empalmes.length || yaPaso ? 'avail-warn' : choca.length ? '' : 'avail-ok'}">${choca.length
             ? (choca.length === 2 ? 'Los dos tienen algo' : `${esc(choca[0])} tiene algo`)
-            : yaPaso ? 'Esa hora ya pasó' : 'Los dos libres'}</span>
+            : yaPaso ? 'Esa hora ya pasó' : quienes.length > 1 ? 'Los dos libres' : 'Tienes libre'}</span>
         </div>
         ${empalmes.length ? `<p class="avail-empalme">Se empalma con ${esc(textoEmpalmes(empalmes))}</p>` : ''}
-        ${carril('Arturo')}
-        ${carril('Mariana')}
+        ${quienes.map(carril).join('')}
         <div class="avail-scale tabular" aria-hidden="true">${[7, 12, 18, 24].map(h => `<span style="left:${pct(h * 60)}%">${D.textoHora(h * 60)}</span>`).join('')}</div>
         ${orden.length ? `
           <div class="avail-sugs">
-            <span class="avail-sugs-lbl">Horas libres juntos:</span>
+            <span class="avail-sugs-lbl">${quienes.length > 1 ? 'Horas libres juntos' : 'Tus horas libres'}:</span>
             <div class="avail-sugs-scroll">
               ${orden.map(m => `<button type="button" class="guest-pill tabular ${m === ini ? 'active' : ''}" data-action="form-pick-slot" data-min="${m}">${D.textoHora(m)}</button>`).join('')}
             </div>
@@ -3292,7 +3531,7 @@
               ['yo', 'Para mí', htmlAvatar(perfilYo(), 24), colorPersona(perfilYo())],
               ['pareja', `Para ${perfilPareja()}`, htmlAvatar(perfilPareja(), 24), colorPersona(perfilPareja())],
               ['juntos', 'Juntos', htmlAvatar('ambos', 24), colorJuntos()]
-            ].map(([k, lbl, av, col]) => `
+            ].filter(([k]) => k !== 'pareja' || seVeAgendaPareja()).map(([k, lbl, av, col]) => `
               <button type="button" class="para-btn ${f.para === k ? 'active' : ''}" style="--cal:${col}" role="radio" aria-checked="${f.para === k}" data-action="form-set-para" data-val="${k}">
                 ${av}<span>${esc(lbl)}</span>
               </button>`).join('')}
@@ -3635,7 +3874,7 @@
               <div class="row-select-wrap">
                 <span class="cal-dot-inline" style="background:${colorCal(calSel)}"></span>
                 <select id="form-calendario" aria-label="Calendario">
-                  ${cals.map(c => `<option value="${esc(c.id)}" ${f.calendario_id === c.id ? 'selected' : ''}>${esc(c.nombre)}${Store.esPrivadoMio(c.id) ? ' (solo tú)' : ''}</option>`).join('')}
+                  ${gruposCalendarios(cals).map(g => `<optgroup label="${esc(g.titulo)}">${g.cals.map(c => `<option value="${esc(c.id)}" ${f.calendario_id === c.id ? 'selected' : ''}>${esc(c.nombre)}${Store.esPrivadoMio(c.id) ? ' (solo tú)' : ''}</option>`).join('')}</optgroup>`).join('')}
                 </select>
                 ${ICONOS.chevRight}
               </div>
@@ -4031,26 +4270,29 @@
       </section>`;
   }
 
-  /** Sección «Solo yo lo veo» dentro de la edición de un calendario. */
-  function htmlPrivacidadCal(c) {
-    const pareja = perfilPareja();
-    if (!Store.puedeSerPrivado(c.id)) {
-      const motivo = c.id === 'festivos_mx' ? 'Se llena solo y lo ven los dos.'
-        : c.id === 'novios' ? 'Es el calendario de los dos: siempre compartido.'
-        : 'Es el calendario personal que se comparte para coordinarse: siempre lo ven los dos. Para algo que solo veas tú, crea otro calendario.';
-      return `<p class="priv-sub" style="margin:8px 0 0">${esc(motivo)}</p>`;
-    }
+  /** De quién es un calendario y quién lo ve. `id` vacío: uno nuevo. */
+  function htmlDuenoCal({ id, dueno, solo }) {
+    if (id === 'festivos_mx' || id === 'novios') return `<p class="priv-sub">Es de los dos: siempre lo ven Arturo y Mariana.</p>`;
     // Con frase todavía: primero se quita desde la tarjeta de arriba
-    if (Store.esCifradoMio(c.id)) return '';
-    if (Store.esPrivadoMio(c.id)) {
-      return `
-        <div class="priv-box is-on">
-          <p class="priv-title">${ICONOS.lock}<span>Solo tú lo ves</span></p>
-          <p class="priv-sub">A ${esc(pareja)} no le aparecen este calendario ni sus eventos.</p>
-          <button type="button" class="btn-block" data-action="cal-make-shared" data-cal-id="${esc(c.id)}">Mostrar a ${esc(pareja)}</button>
-        </div>`;
-    }
-    return `<button type="button" class="btn-block" style="margin-top:6px" data-action="cal-make-private" data-cal-id="${esc(c.id)}">${ICONOS.lock}<span>Ocultar a ${esc(pareja)}</span></button>`;
+    if (id && Store.esCifradoMio(id)) return '';
+    const personal = id === 'arturo' || id === 'mariana';
+    const pareja = perfilPareja();
+    const nota = dueno === pareja ? `Lo ven los dos. Solo ${pareja}, en su teléfono, puede dejarlo para sí.`
+      : dueno && solo ? (personal ? `A ${pareja} no le aparecerá tu calendario, ni sabrá cuándo están libres los dos.` : `A ${pareja} no le aparecen el calendario ni sus eventos.`)
+      : dueno ? 'Es tuyo, pero lo ven los dos.' : 'Es de los dos y lo ven los dos.';
+    return `
+      ${personal ? '' : `
+        <p class="cal-dueno-lbl" id="cal-dueno-lbl">¿De quién es?</p>
+        <div class="form-segmented tres" role="radiogroup" aria-labelledby="cal-dueno-lbl">
+          ${[['', 'Compartido']].concat(PERSONAS.map(p => [p, p])).map(([v, txt]) => `
+            <button type="button" class="form-seg-btn ${dueno === v ? 'active' : ''}" role="radio" aria-checked="${dueno === v}" data-action="cal-dueno" data-val="${v}">${txt}</button>`).join('')}
+        </div>`}
+      ${dueno === perfilYo() ? `
+        <div class="cal-aviso-row">
+          <span><b>Solo yo lo veo</b></span>
+          <button type="button" class="ios-switch ${solo ? 'on' : ''}" role="switch" aria-checked="${solo}" aria-label="Solo yo lo veo" data-action="cal-solo"><span class="ios-switch-knob"></span></button>
+        </div>` : ''}
+      <p class="priv-sub">${esc(nota)}</p>`;
   }
 
   /** Entrada a «Pareja y sincronización», con el estado a la vista. */
@@ -4088,16 +4330,10 @@
   /* --- 3. Ajustes: calendarios y filtros (con palomitas por color) --- */
   function pintarSheetCalendarios(header, body) {
     const cals = Store.calendariosActivos();
-    const visibles = Store.calendariosVisiblesSet();
+    const visibles = new Set(cals.map(c => c.id).filter(Store.filtroVisibilidad()));
     const edit = UI.calEdit;
     const todosVisibles = visibles.size === cals.length;
-    // Agrupados por persona: Juntos · Arturo · Mariana · Más calendarios
-    const grupos = [
-      { titulo: 'Juntos', icono: htmlAvatar('ambos', 20), cals: cals.filter(c => c.id === 'novios') },
-      { titulo: perfilYo() === 'Arturo' ? 'Arturo (tú)' : 'Arturo', icono: htmlAvatar('Arturo', 20), cals: cals.filter(c => c.id === 'arturo') },
-      { titulo: perfilYo() === 'Mariana' ? 'Mariana (tú)' : 'Mariana', icono: htmlAvatar('Mariana', 20), cals: cals.filter(c => c.id === 'mariana') },
-      { titulo: 'Más calendarios', icono: '', cals: cals.filter(c => ['novios', 'arturo', 'mariana'].indexOf(c.id) < 0) }
-    ].filter(g => g.cals.length);
+    const grupos = gruposCalendarios(cals);
 
     // Eventos de cada calendario en el mes que se está viendo
     const ultimo = D.diasEnMes(UI.anio, UI.mes);
@@ -4131,7 +4367,6 @@
       const sub = subtituloCompartido(c);
       const color = colorCal(c);
       if (edit && edit.id === c.id) {
-        const esBase = Store.esCalendarioBase(c.id);
         return `
           <div class="field-stack cal-edit-box">
             <label for="edit-cal-name">Editar calendario</label>
@@ -4141,6 +4376,7 @@
                 <button type="button" class="color-swatch ${edit.color === col ? 'active' : ''}" style="background:${colorEditorial('', col)}" data-action="pick-edit-cal-color" data-color="${col}" aria-label="Color ${col}"></button>
               `).join('')}
             </div>`}
+            ${htmlDuenoCal(edit)}
             <div class="cal-aviso-row">
               <span><b>Aviso de los eventos nuevos</b><small>Solo en este teléfono</small></span>
               ${htmlSelect('edit-cal-aviso', 'Aviso de los eventos nuevos', [['sin', 'Sin aviso']].concat(D.OPCIONES_AVISO), edit.aviso)}
@@ -4149,14 +4385,13 @@
               <button type="button" class="btn-block" data-action="cancel-edit-cal">Cancelar</button>
               <button type="button" class="btn-block primary-white" data-action="save-edit-cal">Guardar</button>
             </div>
-            ${htmlPrivacidadCal(c)}
-            ${!esBase ? `<button type="button" class="btn-block danger" style="margin-top:6px" data-action="delete-cal" data-cal-id="${esc(c.id)}">${ICONOS.trash}<span>Eliminar calendario</span></button>` : ''}
+            ${!Store.esCalendarioBase(c.id) ? `<button type="button" class="btn-block danger" style="margin-top:6px" data-action="delete-cal" data-cal-id="${esc(c.id)}">${ICONOS.trash}<span>Eliminar calendario</span></button>` : ''}
           </div>
         `;
       }
       return `
         <div class="cal-filter-wrap">
-        <button type="button" class="cal-filter-row" style="--cal:${color}" data-action="toggle-calendar" data-cal-id="${esc(c.id)}" role="checkbox" aria-checked="${activo}">
+        <button type="button" class="cal-filter-row" style="--cal:${color}" data-action="ver-cal" data-cal-id="${esc(c.id)}" role="checkbox" aria-checked="${activo}">
           <div class="cal-filter-left">
             <span class="cal-filter-dot" style="background:${color}"></span>
             <div>
@@ -4171,25 +4406,6 @@
         ${c.id !== 'festivos_mx' ? `<button type="button" class="icon-btn cal-edit-btn" data-action="edit-cal" data-cal-id="${esc(c.id)}" aria-label="Editar ${esc(c.nombre)}">${ICONOS.pencil}</button>` : '<span class="cal-edit-btn cal-edit-spacer" aria-hidden="true"></span>'}
         </div>
       `;
-    };
-
-    // Calendarios sin eventos este mes (fuera de los de la pareja) se pliegan en una fila
-    const plegados = Store.P.calsPlegados !== false;
-    const esRaro = c => ['novios', 'arturo', 'mariana'].indexOf(c.id) < 0 && !conteo.get(c.id) &&
-      !(edit && edit.id === c.id) && !Store.estaBloqueado(c.id);
-    const renderGrupo = g => {
-      const raros = g.cals.filter(esRaro);
-      if (raros.length < 2) return g.cals.map(renderFilaCal).join('');
-      const frecuentes = g.cals.filter(c => !esRaro(c));
-      const ocultosRaros = raros.filter(c => !visibles.has(c.id)).length;
-      return `
-        ${frecuentes.map(renderFilaCal).join('')}
-        <button type="button" class="cal-fold-row ${plegados ? '' : 'open'}" data-action="toggle-cal-fold" aria-expanded="${!plegados}">
-          <span class="cal-fold-dots">${raros.slice(0, 4).map(c => `<i style="background:${colorCal(c)}"></i>`).join('')}</span>
-          <span class="cal-fold-text"><b>${raros.length} sin eventos en ${esc(mesCorto)}</b><small>${esc(raros.map(c => c.nombre).join(' · '))}${ocultosRaros ? ` · ${ocultosRaros} ${ocultosRaros === 1 ? 'oculto' : 'ocultos'}` : ''}</small></span>
-          <span class="cal-fold-chevron">${ICONOS.chevronDown}</span>
-        </button>
-        ${plegados ? '' : raros.map(renderFilaCal).join('')}`;
     };
 
     // Los que quedaron de cuando se usaba frase: su dueño la quita con un toque
@@ -4211,11 +4427,10 @@
       ${htmlFilaWidget()}
       ${htmlApariencia()}
       ${bannerFrase}
-      <p class="priv-sub" style="margin:4px 0 0">Los calendarios los ven los dos. Para que uno lo veas solo tú, toca su lápiz → «Ocultar a ${esc(perfilPareja())}».</p>
       ${grupos.map(g => `
         <section>
           <p class="section-caption cal-group-caption">${g.icono}<span>${esc(g.titulo)}</span></p>
-          <div class="card-group">${renderGrupo(g)}</div>
+          <div class="card-group">${g.cals.map(renderFilaCal).join('')}</div>
         </section>`).join('')}
 
       ${cals.some(c => c.id === 'finanzas') ? `<button type="button" class="btn-block" data-action="open-finanzas">${ICONOS.card}<span>Abrir Finanzas</span></button>` : ''}
@@ -4224,7 +4439,7 @@
         <span class="tabular" style="font-size:13px;color:var(--muted)">
           ${visibles.size} de ${cals.length} calendarios visibles
         </span>
-        <button type="button" class="text-btn" data-action="toggle-all-calendars" data-show="${todosVisibles ? '0' : '1'}">
+        <button type="button" class="text-btn" data-action="ver-todos" data-show="${todosVisibles ? '0' : '1'}">
           ${todosVisibles ? 'Ocultar todos' : 'Mostrar todos'}
         </button>
       </div>
@@ -4239,10 +4454,7 @@
                 <button type="button" class="color-swatch ${UI.nuevoCalColor === col ? 'active' : ''}" style="background:${colorEditorial('', col)}" data-action="pick-cal-color" data-color="${col}" aria-label="Color ${col}"></button>
               `).join('')}
             </div>
-            <div class="cal-aviso-row">
-              <span><b>Solo yo lo veo</b><small>A ${esc(perfilPareja())} no le aparece</small></span>
-              <button type="button" class="ios-switch ${UI.nuevoCalSolo ? 'on' : ''}" role="switch" aria-checked="${UI.nuevoCalSolo}" aria-label="Solo yo lo veo" data-action="new-cal-solo"><span class="ios-switch-knob"></span></button>
-            </div>
+            ${htmlDuenoCal({ dueno: UI.nuevoCalDueno, solo: UI.nuevoCalSolo })}
             <div class="btn-row-2" style="margin-top:6px">
               <button type="button" class="btn-block" data-action="cancel-new-cal">Cancelar</button>
               <button type="button" class="btn-block primary-white" data-action="create-new-cal">Crear</button>
@@ -4676,7 +4888,7 @@
 
     // Estado vacío útil: próximos días en que los dos están libres
     const hoy = D.hoyYmd();
-    const libres = hayPlanesCapturados() ? diasLibresParaDos(D.sumarDias(hoy, 1), D.sumarDias(hoy, 45)).slice(0, 3) : [];
+    const libres = hayPlanesCapturados() && seVeAgendaPareja() ? diasLibresParaDos(D.sumarDias(hoy, 1), D.sumarDias(hoy, 45)).slice(0, 3) : [];
     const vacio = `
       <div class="inbox-empty">
         <span class="inbox-empty-ico" style="color:${colorJuntos()}">${ICONOS.heart}</span>
@@ -4745,7 +4957,8 @@
     const h = UI.hueco;
     const franja = FRANJAS[h.franja];
     const [desde, hasta] = rangoPeriodo(h.periodo);
-    const lista = h.dur <= franja[2] - franja[1] ? buscarHuecos(desde, hasta, franja, h.dur) : [];
+    const seSabe = seVeAgendaPareja();
+    const lista = seSabe && h.dur <= franja[2] - franja[1] ? buscarHuecos(desde, hasta, franja, h.dur) : [];
     const clave = o => `${o.fecha} ${o.min}`;
     h.elegidos = h.elegidos.filter(k => lista.some(o => clave(o) === k));
     const mejor = lista.length > 1 ? clave(lista[0]) : '';
@@ -4783,7 +4996,7 @@
                   <span class="check-circle ${activo ? 'checked' : ''}">${activo ? ICONOS.check : ''}</span>
                 </button>`;
             }).join('')}
-          </div>` : `<div class="empty-day-box">No hay un hueco así. Prueba con menos tiempo, otro horario u otros días.</div>`}
+          </div>` : `<div class="empty-day-box">${seSabe ? 'No hay un hueco así. Prueba con menos tiempo, otro horario u otros días.' : `${esc(perfilPareja())} dejó su calendario solo para sí: no se puede saber cuándo está libre.`}</div>`}
       </section>
       ${hayPlanesCapturados() ? '' : '<p class="ics-sub">La agenda está vacía. Agreguen sus planes para que esto sea confiable.</p>'}
       <p class="ics-sub">Los calendarios que cada quien deja solo para sí no se toman en cuenta.</p>
@@ -4822,7 +5035,7 @@
     const lunes = UI.sheet.lunes;
     const r = datosResumen(lunes);
     const tot = totalesPagos(r.pagos);
-    const huecos = hayPlanesCapturados() ? huecosDeSemana(lunes, r.domingo) : [];
+    const huecos = hayPlanesCapturados() && seVeAgendaPareja() ? huecosDeSemana(lunes, r.domingo) : [];
     const actual = D.inicioSemanaLunes(r.hoy);
 
     header.innerHTML = `
@@ -5335,7 +5548,7 @@
 
   async function manejarAccion(accion, el, ev) {
     const menuPrevio = UI.menu;
-    if (menuPrevio) cerrarMenu(accion === 'close-menu');
+    if (menuPrevio && !accion.startsWith('ver-')) cerrarMenu(accion === 'close-menu');
     if (UI.form && accion.startsWith('form-') && accion !== 'form-tal-cual' && accion !== 'form-sugerencia') {
       sincronizarCamposFormEnMemoria();
       fijarLoEntendido();
@@ -5559,14 +5772,17 @@
         abrirSheet({ tipo: 'calendarios' });
         break;
 
-      case 'toggle-calendar':
+      // La misma lista está en Ajustes, en el menú y en el panel de la computadora
+      case 'ver-cal':
         Store.toggleCalendarioVisible(el.dataset.calId);
-        pintarSheet();
+        if (UI.sheet) pintarSheet();
+        repintarMenuPersonas();
         break;
 
-      case 'toggle-all-calendars':
+      case 'ver-todos':
         Store.establecerVisibilidadTodos(el.dataset.show === '1');
-        pintarSheet();
+        if (UI.sheet) pintarSheet();
+        repintarMenuPersonas();
         break;
 
       case 'open-export':
@@ -5599,6 +5815,7 @@
 
       case 'open-new-cal':
         UI.nuevoCalAbierto = true;
+        UI.nuevoCalDueno = '';
         UI.nuevoCalSolo = false;
         UI.calEdit = null;
         pintarSheet();
@@ -5607,7 +5824,8 @@
       case 'edit-cal': {
         const cal = Store.calendariosActivos().find(c => c.id === el.dataset.calId);
         if (!cal) return;
-        UI.calEdit = { id: cal.id, nombre: cal.nombre, color: colorCal(cal), aviso: avisoDeCalendario(cal.id) };
+        const quien = { dueno: Store.duenoCalendario(cal.id), solo: Store.esPrivadoMio(cal.id) };
+        UI.calEdit = { id: cal.id, nombre: cal.nombre, color: colorCal(cal), aviso: avisoDeCalendario(cal.id), ...quien, alAbrir: quien };
         UI.nuevoCalAbierto = false;
         pintarSheet();
         break;
@@ -5627,22 +5845,28 @@
         pintarSheet();
         break;
 
-      case 'toggle-cal-fold':
-        Store.fijarPlegados(Store.P.calsPlegados === false);
+      case 'cal-dueno':
+      case 'cal-solo': {
+        const e = UI.calEdit;
+        const n = document.getElementById(e ? 'edit-cal-name' : 'new-cal-name');
+        let dueno = e ? e.dueno : UI.nuevoCalDueno;
+        let solo = e ? e.solo : UI.nuevoCalSolo;
+        const motivo = Store.motivoSinOcultar();
+        if (accion === 'cal-dueno') {
+          dueno = el.dataset.val;
+          // Uno individual empieza siendo exclusivo de su dueño
+          solo = dueno === perfilYo() && !motivo;
+        } else if (!solo && motivo) {
+          mostrarToast(motivo);
+          return;
+        } else {
+          solo = !solo;
+        }
+        if (e) Object.assign(e, { nombre: n ? n.value : e.nombre, dueno, solo });
+        else Object.assign(UI, { nuevoCalNombre: n ? n.value : UI.nuevoCalNombre, nuevoCalDueno: dueno, nuevoCalSolo: solo });
         pintarSheet();
-        break;
-
-      case 'cal-make-private':
-      case 'cal-make-shared': {
-        const calId = el.dataset.calId;
-        const ocultar = accion === 'cal-make-private';
-        const n = document.getElementById('edit-cal-name');
-        if (n && UI.calEdit) UI.calEdit.nombre = n.value;
-        const r = ocultar ? Store.hacerPrivado(calId) : Store.quitarPrivado(calId);
-        if (!r.ok) { mostrarToast(r.error); return; }
-        pintarSheet();
-        const nombre = obtenerCalendario(calId).nombre;
-        mostrarToast(ocultar ? `Listo: solo tú ves «${nombre}»` : `${perfilPareja()} ya puede ver «${nombre}»`);
+        const mismo = document.querySelector(accion === 'cal-solo' ? '[data-action="cal-solo"]' : `[data-action="cal-dueno"][data-val="${dueno}"]`);
+        if (mismo) mismo.focus({ preventScroll: true });
         break;
       }
 
@@ -5669,7 +5893,10 @@
         }
         Store.P.avisosCal = Object.assign({}, Store.P.avisosCal, { [UI.calEdit.id]: UI.calEdit.aviso });
         Store.guardarPrefs();
-        Store.agregarOEditarCalendario({ id: UI.calEdit.id, nombre, color: UI.calEdit.color });
+        const { id, color, dueno, solo, alAbrir } = UI.calEdit;
+        // Si aquí no se tocó de quién es, no se manda: la pareja pudo haberlo cambiado mientras tanto
+        const cambioDueno = dueno !== alAbrir.dueno || solo !== alAbrir.solo;
+        Store.agregarOEditarCalendario(Object.assign({ id, nombre, color }, cambioDueno ? Store.datosDeDueno(id, dueno, solo) : null));
         UI.calEdit = null;
         pintarSheet();
         mostrarToast('Calendario actualizado');
@@ -5705,15 +5932,6 @@
         break;
       }
 
-      case 'new-cal-solo': {
-        const n = document.getElementById('new-cal-name');
-        if (n) UI.nuevoCalNombre = n.value;
-        if (!UI.nuevoCalSolo && Store.motivoSinOcultar()) { mostrarToast(Store.motivoSinOcultar()); return; }
-        UI.nuevoCalSolo = !UI.nuevoCalSolo;
-        pintarSheet();
-        break;
-      }
-
       case 'create-new-cal': {
         const inp = document.getElementById('new-cal-name');
         const nombre = inp ? inp.value.trim() : '';
@@ -5721,13 +5939,8 @@
           mostrarToast('Escribe el nombre del calendario');
           return;
         }
-        Store.agregarOEditarCalendario({
-          nombre,
-          color: UI.nuevoCalColor,
-          grupo: 'compartidos',
-          compartido: 'Compartido',
-          privado_de: UI.nuevoCalSolo ? perfilYo() : ''
-        });
+        Store.agregarOEditarCalendario(Object.assign({ nombre, color: UI.nuevoCalColor },
+          Store.datosDeDueno('', UI.nuevoCalDueno, UI.nuevoCalSolo)));
         UI.nuevoCalAbierto = false;
         UI.nuevoCalNombre = '';
         pintarSheet();
@@ -6132,6 +6345,7 @@
      Listeners del Documento y Gestos Táctiles
      ========================================================================= */
   function registrarEventosDOM() {
+    registrarArrastreDias();           // antes que los demás gestos: así saben que el dedo ya lleva algo
     document.addEventListener('click', ev => {
       const btn = ev.target.closest('[data-action]');
       if (!btn) {
@@ -6187,6 +6401,8 @@
       } else if (t.id === 'form-calendario') {
         UI.form.calendario_id = t.value;
         UI.form.para = paraDesdeCalendario(t.value);
+        // En uno de una sola persona, un evento nuevo no invita a la otra
+        if (UI.form.esNuevo && Store.duenoCalendario(t.value)) UI.form.invitados = Store.duenoCalendario(t.value);
         if (UI.form.para !== 'pareja' && UI.form.para !== 'juntos') UI.form.enviarPropuesta = false;
         pintarSheet();
       } else if (/^form-alt-(fecha|hora)-\d$/.test(t.id) && t.value) {
@@ -6412,6 +6628,7 @@
         diaX = t.clientX;
         diaY = t.clientY;
         timerDia = setTimeout(() => {
+          if (arrastre && arrastre.activo) return; // se tomó un evento, no el día
           diaPresionado = celda;
           celda.classList.add('presionado');
         }, MS_PRESION);

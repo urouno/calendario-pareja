@@ -16,15 +16,16 @@
     { id: 'festivos_mx', nombre: 'Días festivos de México', color: '#2DD4BF', grupo: 'compartidos', compartido: '', orden: 7, actualizado_en: '2026-01-01T00:00:00.000Z', borrado: false }
   ];
 
-  // Calendarios que deja ver cada filtro rápido por persona
-  const FOCOS = {
-    arturo: ['arturo'],
-    mariana: ['mariana'],
-    juntos: ['novios'],
-    finanzas: ['finanzas']
-  };
-
   const IDS_CALENDARIOS_BASE = new Set(CALENDARIOS_INICIALES.map(c => c.id));
+
+  // Filtros rápidos: qué calendarios deja ver cada uno. «lista» es lo que se eligió uno por uno
+  const FOCOS = {
+    arturo: calId => duenoCalendario(calId) === 'Arturo',
+    mariana: calId => duenoCalendario(calId) === 'Mariana',
+    juntos: calId => calId === 'novios' || (!IDS_CALENDARIOS_BASE.has(calId) && !duenoCalendario(calId)),
+    finanzas: calId => calId === 'finanzas',
+    lista: calId => (P.focoCals || []).indexOf(calId) >= 0
+  };
   const COLOR_DEFECTO = '#FF6B8B';
   // Sincronización completa (no incremental) al menos cada 6 horas
   const INTERVALO_SYNC_COMPLETA_MS = 6 * 3600 * 1000;
@@ -153,6 +154,44 @@
     return !!d && d === (P.perfil || '');
   }
 
+  /**
+   * De quién es un calendario: 'Arturo', 'Mariana' o '' si es compartido. Se guarda en la columna
+   * `grupo`; uno que solo ve una persona es suyo aunque la hoja no lo diga.
+   */
+  function duenoCalendario(calId) {
+    if (calId === 'arturo') return 'Arturo';
+    if (calId === 'mariana') return 'Mariana';
+    const c = calendarioPorId(calId);
+    if (!c) return '';
+    return c.privado_de || (c.grupo === 'arturo' ? 'Arturo' : c.grupo === 'mariana' ? 'Mariana' : '');
+  }
+
+  /** Calendarios que existen para este teléfono: los que la pareja dejó solo para sí, no. */
+  function calendariosActivos() {
+    return S.calendarios.filter(c => !c.borrado && !esPrivadoDeOtro(c.id));
+  }
+
+  /** El filtro rápido en uso, o null. Uno que ya no deja ver ningún calendario no cuenta. */
+  function focoEnUso() {
+    const f = FOCOS[P.foco];
+    return f && (P.foco === 'lista' || calendariosActivos().some(c => f(c.id))) ? f : null;
+  }
+
+  /** Qué se ve ahora: ni lo oculto con la palomita ni lo que quita el filtro rápido. */
+  function filtroVisibilidad() {
+    const ocultos = new Set(P.ocultos || []);
+    const foco = focoEnUso();
+    const yaVistos = new Map();        // se pregunta una vez por evento: cada calendario se revisa una sola vez
+    return calId => {
+      let ve = yaVistos.get(calId);
+      if (ve === undefined) {
+        ve = !ocultos.has(calId) && !esPrivadoDeOtro(calId) && (!foco || foco(calId));
+        yaVistos.set(calId, ve);
+      }
+      return ve;
+    };
+  }
+
   /** Mío y de los de antes: sus eventos siguen cifrados con frase. */
   function esCifradoMio(calId) {
     return esPrivadoMio(calId) && !!calendarioPorId(calId).verificador;
@@ -226,12 +265,14 @@
     return tomar(antes, new Set(cambio));
   }
 
+  const CALENDARIOS_FIJOS = new Set(['novios', 'arturo', 'mariana', 'festivos_mx']);
+
   /** La fila con solo los datos que cambiaron: la hoja conserva los que no van. */
   function soloCampos(fila, campos) {
     // `nombre` no es una columna: es el título que enseña el historial cuando el título no cambió
     const parte = Object.assign({ nombre: fila.titulo }, tomar(fila, ['id', 'actualizado_por', 'actualizado_en'].concat(campos)));
-    // El historial se tapa por calendario: si este puede volverse privado, tiene que saber cuál es
-    if (puedeSerPrivado(fila.calendario_id)) parte.calendario_id = fila.calendario_id;
+    // El historial se tapa por calendario: si este es o puede volverse privado, tiene que saber cuál es
+    if (!CALENDARIOS_FIJOS.has(fila.calendario_id) || duenoPrivado(fila.calendario_id)) parte.calendario_id = fila.calendario_id;
     return parte;
   }
 
@@ -338,12 +379,15 @@
     };
   }
 
+  // 'mis' y 'compartidos' son de antes y los ven los dos; los otros dicen de quién es
+  const GRUPOS = ['mis', 'compartidos', 'arturo', 'mariana'];
+
   function normalizarCalendarioRemoto(c) {
     const out = {
       id: String(c.id || ''),
       nombre: String(c.nombre || '').trim(),
       color: colorSeguro(c.color),
-      grupo: c.grupo === 'compartidos' ? 'compartidos' : 'mis',
+      grupo: GRUPOS.indexOf(c.grupo) >= 0 ? c.grupo : 'mis',
       compartido: String(c.compartido || ''),
       orden: Number(c.orden) || 99,
       actualizado_en: String(c.actualizado_en || ''),
@@ -410,11 +454,12 @@
       modoMes: 'detallada',      // 'compacta' | 'apilada' | 'detallada' | 'lista'
       avisosCal: {},             // Aviso de los eventos nuevos en cada calendario (solo este teléfono)
       ocultos: [],               // IDs de calendarios ocultos localmente con la palomita
-      foco: 'todos',             // filtro rápido por persona
+      foco: 'todos',             // filtro rápido: ver FOCOS
+      focoCals: [],              // con el filtro «lista»: los calendarios que se eligieron
       tema: 'claro',             // 'claro' | 'oscuro' | 'auto' (la apariencia del iPhone)
       hora24: false,             // horas como 17:00 en lugar de 5 pm
       sabeArrastrar: false,      // ya se explicó cómo mover un evento con el dedo
-      calsPlegados: true,        // calendarios sin eventos del mes, plegados
+      sabeMoverDia: false,       // ya se explicó que se arrastra a otro día
       frasesPrivadas: {},        // calId -> frase de los calendarios privados propios (solo este teléfono)
       cambiosVistos: '',         // hasta cuándo se han visto los cambios de la pareja
       avisosScriptable: false,   // los avisos los pone el widget de Scriptable, no la app
@@ -506,6 +551,7 @@
     const nuevas = cargarEstadoInicial().preferencias;
     // El filtro rápido y cómo se ve el mes son de cada ventana
     delete nuevas.foco;
+    delete nuevas.focoCals;
     delete nuevas.modoMes;
     Object.assign(P, nuevas);
     if (AG.tema) AG.tema.aplicar(P.tema);
@@ -1346,9 +1392,9 @@
     });
   }
 
-  /** Calendarios que puede ver solo uno (los de la pareja y los festivos no). */
+  /** ¿Puedo dejarlo solo para mí? Lo de los dos, los festivos y el personal de la pareja, no. */
   function puedeSerPrivado(calId) {
-    return ['novios', 'arturo', 'mariana', 'festivos_mx'].indexOf(calId) < 0;
+    return calId === String(P.perfil).toLowerCase() || !CALENDARIOS_FIJOS.has(calId);
   }
 
   /** Por qué ahora no se puede ocultar un calendario, o ''. */
@@ -1356,21 +1402,21 @@
     return S.conn.url && S.servidorV5 === false ? 'Primero actualiza el Apps Script de la hoja (versión 5) y sincroniza.' : '';
   }
 
-  /** Lo deja solo para mí: en el teléfono de la pareja no aparecen ni el calendario ni sus eventos. */
-  function hacerPrivado(calId) {
-    const cal = calendarioPorId(calId);
-    if (!cal || cal.borrado || !puedeSerPrivado(calId) || cal.privado_de) return { ok: false, error: 'Este calendario no se puede ocultar.' };
-    if (motivoSinOcultar()) return { ok: false, error: motivoSinOcultar() };
-    agregarOEditarCalendario({ id: calId, privado_de: P.perfil, verificador: '', compartido: '' });
-    return { ok: true };
-  }
-
-  /** La pareja lo vuelve a ver. */
-  function quitarPrivado(calId) {
-    if (!esPrivadoMio(calId)) return { ok: false, error: 'Este calendario no es solo tuyo.' };
-    if (esCifradoMio(calId)) return { ok: false, error: 'Primero quítale la frase.' };
-    agregarOEditarCalendario({ id: calId, privado_de: '', verificador: '', compartido: 'Compartido' });
-    return { ok: true };
+  /**
+   * Los datos que cambian para que un calendario sea de `dueno` ('Arturo', 'Mariana' o '' si es
+   * compartido) y, con `solo`, para que en el teléfono de la pareja no aparezca. Sin `calId`, uno nuevo.
+   */
+  function datosDeDueno(calId, dueno, solo) {
+    const cal = calendarioPorId(calId) || {};
+    const privado = solo && dueno === P.perfil && (!calId || puedeSerPrivado(calId)) ? P.perfil : '';
+    const grupo = dueno ? dueno.toLowerCase() : 'compartidos';
+    const datos = {};
+    if (!CALENDARIOS_FIJOS.has(calId) && (cal.grupo === 'mis' ? 'compartidos' : cal.grupo) !== grupo) datos.grupo = grupo;
+    // Quién lo ve va aparte: solo se manda si cambió
+    if (!calId || (cal.privado_de || '') !== privado) {
+      Object.assign(datos, { privado_de: privado, verificador: '', compartido: privado ? '' : 'Compartido' });
+    }
+    return datos;
   }
 
   /**
@@ -1623,13 +1669,16 @@
     fijarPerfil,
     desconectarHoja,
     obtenerInfoEstado,
-    // Lo que la pareja dejó solo para sí no existe para este teléfono
-    calendariosActivos: () => S.calendarios.filter(c => !c.borrado && !esPrivadoDeOtro(c.id)),
+    calendariosActivos,
+    duenoCalendario,
     calendariosVisiblesSet: () => {
       const ocultos = new Set(P.ocultos || []);
-      return new Set(S.calendarios.filter(c => !c.borrado && !ocultos.has(c.id) && !esPrivadoDeOtro(c.id)).map(c => c.id));
+      return new Set(calendariosActivos().filter(c => !ocultos.has(c.id)).map(c => c.id));
     },
-    eventosVisibles: () => S.eventos.filter(e => !esPrivadoDeOtro(e.calendario_id)),
+    eventosVisibles: () => {
+      const ajenos = new Set(S.calendarios.filter(c => esPrivadoDeOtro(c.id)).map(c => c.id));
+      return S.eventos.filter(e => !ajenos.has(e.calendario_id));
+    },
     /** Historial sin lo oculto, también si el evento pasó después a un calendario oculto. */
     cambiosVisibles: () => {
       const porId = new Map(S.eventos.map(e => [e.id, e]));
@@ -1649,43 +1698,52 @@
     esCifradoMio,
     estaBloqueado,
     motivoSinOcultar,
-    hacerPrivado,
-    quitarPrivado,
+    datosDeDueno,
     quitarFrase,
-    fijarPlegados: v => {
-      P.calsPlegados = !!v;
-      guardarPrefs();
-    },
     /**
-     * Filtro para expandir eventos: oculta solo lo que la persona ocultó con la palomita.
-     * Un evento de un calendario que este teléfono aún no conoce se sigue mostrando.
+     * Filtro para expandir eventos. Un evento de un calendario que este teléfono aún no conoce
+     * se sigue mostrando.
      */
-    filtroVisibilidad: () => {
-      const ocultos = new Set(P.ocultos || []);
-      const foco = FOCOS[P.foco] && !FOCOS[P.foco].every(esPrivadoDeOtro) ? FOCOS[P.foco] : null;
-      return calId => !ocultos.has(calId) && !esPrivadoDeOtro(calId) && (!foco || foco.indexOf(calId) >= 0);
-    },
+    filtroVisibilidad,
     /** Para los avisos: el filtro rápido es para mirar, no debe callar a los demás calendarios. */
     filtroAvisos: () => {
       const ocultos = new Set(P.ocultos || []);
       return calId => !ocultos.has(calId) && !esPrivadoDeOtro(calId);
     },
-    /** Filtro rápido por persona: 'todos' | 'arturo' | 'mariana' | 'juntos' | 'finanzas' */
+    /** ¿Ese filtro rápido dejaría ver algún calendario? */
+    hayFoco: foco => calendariosActivos().some(c => FOCOS[foco](c.id)),
+    /** Filtro rápido: 'todos' | 'arturo' | 'mariana' | 'juntos' | 'finanzas' */
     fijarFoco: foco => {
       P.foco = FOCOS[foco] ? foco : 'todos';
       guardarPrefs();
       notificar('filtros');
     },
+    /**
+     * Muestra u oculta un calendario y deja los demás como se ven. Con un filtro rápido puesto,
+     * cambia lo filtrado y no lo oculto: así no se callan los avisos de los que quedaron fuera.
+     */
     toggleCalendarioVisible: calId => {
-      const set = new Set(P.ocultos || []);
-      if (set.has(calId)) set.delete(calId);
-      else set.add(calId);
-      P.ocultos = Array.from(set);
+      const ocultos = new Set(P.ocultos || []);
+      if (focoEnUso()) {
+        const activos = calendariosActivos();
+        const ve = filtroVisibilidad();
+        const vistos = new Set(activos.map(c => c.id).filter(ve));
+        if (!vistos.delete(calId)) {
+          vistos.add(calId);
+          ocultos.delete(calId);
+        }
+        P.foco = vistos.size === activos.length ? 'todos' : 'lista';
+        P.focoCals = P.foco === 'lista' ? Array.from(vistos) : [];
+      } else if (!ocultos.delete(calId)) {
+        ocultos.add(calId);
+      }
+      P.ocultos = Array.from(ocultos);
       guardarPrefs();
       notificar('filtros');
     },
     establecerVisibilidadTodos: mostrarTodos => {
-      P.ocultos = mostrarTodos ? [] : S.calendarios.filter(c => !c.borrado).map(c => c.id);
+      P.ocultos = mostrarTodos ? [] : calendariosActivos().map(c => c.id);
+      P.foco = 'todos';
       guardarPrefs();
       notificar('filtros');
     }

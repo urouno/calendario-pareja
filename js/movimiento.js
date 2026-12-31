@@ -113,7 +113,10 @@
       const stage = document.getElementById('view-stage');
       if (!stage) return;
       let piezas = Array.from(stage.querySelectorAll('[data-event-id]')).filter(x => x.dataset.eventId === id);
-      if (!piezas.length) piezas = Array.from(stage.querySelectorAll(`.m-dia[data-date="${fecha}"]`));
+      // Mejor la de esa fecha; en Mes, si quedó dentro de «+N más», el día
+      const exactas = piezas.filter(x => x.dataset.date === fecha);
+      const dia = Array.from(stage.querySelectorAll(`.m-dia[data-date="${fecha}"]`));
+      if (exactas.length || dia.length) piezas = exactas.length ? exactas : dia;
       piezas.slice(0, 8).forEach(el => {
         if (!el.animate) return;
         el.animate([

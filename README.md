@@ -26,7 +26,7 @@ Editorial, cálido y tranquilo: 80 % neutros y el color solo para informar.
 - **Acercar y alejar con dos dedos**: abrir los dedos pasa de Año a Mes, Semana, Varios días y Día, entrando a lo que está entre los dedos; cerrarlos regresa. Es un nivel por gesto y si se suelta antes, vuelve a su lugar. En computadora funciona al pellizcar el panel táctil (o Ctrl + rueda). El zoom de página queda apagado en el calendario y sigue disponible en las ventanas de detalle.
 - **Horas como «5 pm»** o, desde el menú de vista, en formato de 24 horas. Se elige en cada teléfono.
 - **Pensada para dos**:
-  - **Filtro por persona** (Todos, Arturo, Mariana, Juntos, Finanzas) en el botón de personas. Mientras hay un filtro, el botón muestra su inicial.
+  - **Ver solo** (Todos, Arturo, Mariana, Juntos, Finanzas) en el botón de personas; en computadora, en el panel izquierdo. Mientras hay un filtro, el botón muestra su inicial. *Arturo* y *Mariana* incluyen todos los calendarios de cada quien.
   - **«Libres los dos»** con botón *Proponer* en Mes, Semana y Día. Nunca en días u horas que ya pasaron ni con la agenda vacía, y siempre revisa la agenda completa aunque haya un filtro puesto.
   - En Día, lo de *Novios* ocupa el ancho completo y los pagos se juntan en uno solo.
   - **Nuevo evento → ¿Para quién?** (Para mí · Para mi pareja · Juntos) elige el calendario y los invitados. Muestra la disponibilidad de los dos ese día, con horas sugeridas.
@@ -34,15 +34,20 @@ Editorial, cálido y tranquilo: 80 % neutros y el color solo para informar.
   - **Detalle del evento**: quién va, **«¿Llegamos juntos?»** (quién pasa por quién) y **notas entre los dos** dentro del evento.
   - **Finanzas del mes**: cortes y pagos en una sola lista (atrasados, hoy, próximos 7 días, más adelante, hechos) con barra de avance y marcar pagado en un toque.
   - **Próximo plan juntos** siempre a la vista en la barra inferior.
-- **Calendarios por color con visibilidad independiente**:
-  - *Novios*, *Arturo*, *Mariana*, *Finanzas y pagos*, *Cumpleaños*, *Días festivos de México* (precargados automáticamente) y *Recordatorios programados*.
-  - Cada persona puede mostrar u ocultar calendarios con una palomita en su teléfono sin borrar nada.
-  - Los calendarios que no tienen eventos en el mes se pliegan en una sola fila («2 sin eventos en dic») para no estorbar.
-  - **Calendarios que solo ves tú**: al crear uno, activa **Solo yo lo veo**; en uno que ya existe, toca el lápiz → **Ocultar a (tu pareja)**. En su teléfono no aparecen ni el calendario ni sus eventos. No hay frase ni cifrado: es un filtro de la app, y quien abra la hoja de Google sí puede leerlos. *Novios*, *Arturo*, *Mariana* y los festivos siempre los ven los dos.
+- **Calendarios separados: compartidos, de Arturo y de Mariana**:
+  - *Compartidos*: *Novios*, *Finanzas y pagos*, *Recordatorios programados*, *Cumpleaños*, *Días festivos de México* (se llena solo) y los que agreguen.
+  - *De Arturo* y *de Mariana*: el personal de cada quien y los que agreguen para uno solo. Se elige en **¿De quién es?** al crear un calendario o al tocar su lápiz en Ajustes. Sus eventos cuentan como de esa persona en todas las vistas.
+  - **Solo yo lo veo**: en un calendario propio, también el personal. En el teléfono de la otra persona no aparecen ni el calendario ni sus eventos. Los nuevos individuales empiezan así. No hay frase ni cifrado: es un filtro de la app, y quien abra la hoja de Google sí puede leerlos.
+  - Si alguien deja solo para sí su calendario **personal**, a la otra persona ya no se le ofrece «Libres los dos», «Buscar hueco» ni «Para (esa persona)»: no se podría saber.
+  - **Lista completa para mostrar u ocultar**: en el botón de personas (en computadora, siempre a la vista en el panel izquierdo) y en Ajustes. Cada teléfono guarda lo suyo y no se borra nada. La palomita siempre dice lo que se está viendo: si se toca con un filtro puesto, el filtro pasa a ser «Selección».
 - **Crear y mover rápido**:
   - **En una línea**: escribe «Cena viernes 8 pm» y la fecha y la hora se llenan solas. También entiende «mañana», «el 20», «del 26 al 29 de diciembre», «de 4 a 6», «por 2 horas», «todos los martes» o «cada mes». Debajo del título se ve lo que entendió, con una ✕ para dejar el texto tal cual. La lectura está en `js/rapido.js` y funciona sin internet. También entiende repeticiones: «lunes y miércoles», «primer lunes de cada mes», «cada 3 días», «10 veces», «hasta el 30 de enero».
   - **Sugerencias**: al escribir un título que ya usaron, un toque copia su calendario, lugar, duración y aviso.
-  - **Mantener presionado** en Día y Varios días: sobre un evento, lo mueve de hora o de día (de 15 en 15 minutos, con *Deshacer*); sobre un espacio vacío, crea uno a esa hora. En Mes, sobre un día, crea uno en esa fecha.
+  - **Arrastrar a otro día** (en el teléfono, mantener presionado el evento y llevarlo; en computadora, arrastrarlo con el ratón). Conserva la hora y deja *Deshacer*:
+    - En **Mes** (Detallada y Lista), en **Semana**, en lo de «todo el día» y desde el resumen del día. En Compacta y Apilada, desde el resumen.
+    - Al acercarlo a la orilla de arriba o de abajo, el mes sigue avanzando. En computadora también se puede soltar en el mini calendario.
+    - En **Día**, sobre un día de la tira de arriba se va a ese día; dentro de las horas, cambia de hora (de 15 en 15 minutos). En **Varios días**, a otra columna.
+  - **Mantener presionado** un espacio vacío en Día y Varios días, o un día en Mes, crea un evento ahí.
   - Al mover un evento que se repite se elige **Solo esta fecha**, **Esta y las siguientes** o **Toda la serie**. A otro día solo se mueve esa fecha.
   - **Duplicar** desde el detalle, con atajos para mañana, una semana o un mes después.
   - Si el horario **se empalma** con otro plan de quienes van, se avisa con cuál.
@@ -90,7 +95,7 @@ Esta versión agrega las columnas `propuesta`, `propuesta_para`, `llegada` y `co
 
 ### Calendarios que solo ve uno (esquema 5)
 
-Usa la columna `privado_de` de `Calendarios` (`Arturo`, `Mariana` o vacía). Si la hoja aún tiene un Apps Script anterior, la app pide actualizarlo antes de ocultar.
+Usa la columna `privado_de` de `Calendarios` (`Arturo`, `Mariana` o vacía). De quién es un calendario va en la columna `grupo` (`arturo`, `mariana`; cualquier otro valor es compartido); no hay que tocar Apps Script. Si la hoja aún tiene un Apps Script anterior, la app pide actualizarlo antes de ocultar.
 
 - Hasta la v36 estos calendarios se cifraban con una frase (columnas `cifrado` y `verificador`). Los que quedaron así siguen funcionando; en **Ajustes** su dueño toca **Quitar la frase** y sus eventos suben otra vez sin cifrar.
 - Las notas entre los dos y «¿Llegamos juntos?» no aparecen en estos eventos.
@@ -123,7 +128,7 @@ La versión nueva se descarga completa antes de usarse: si se corta la señal a 
 
 ## En computadora
 
-Abre la misma dirección en el navegador. Desde 1024 px de ancho la barra de abajo pasa a un panel a la izquierda (mini calendario, filtro por persona, propuestas, finanzas y ajustes); desde 1240 px el resumen del día queda a la derecha del mes y la semana se ve en siete columnas. Los eventos se mueven arrastrándolos con el ratón en Día y Varios días.
+Abre la misma dirección en el navegador. Desde 1024 px de ancho la barra de abajo pasa a un panel a la izquierda (mini calendario, lista de calendarios, propuestas, finanzas y ajustes); desde 1240 px el resumen del día queda a la derecha del mes y la semana se ve en siete columnas. Los eventos se mueven arrastrándolos con el ratón en todas las vistas menos Año.
 
 Teclas: `N` nuevo · `H` hoy · `←` `→` anterior y siguiente · `/` buscar · `A` `M` `S` `V` `D` año, mes, semana, varios días y día · `Esc` cerrar.
 
