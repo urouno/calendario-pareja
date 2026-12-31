@@ -120,7 +120,7 @@ const esSi = v => v === true || /^(true|1|s[ií])$/i.test(String(v || '').trim()
  */
 function resumir(j, perfil) {
   const cals = (j.calendarios || [])
-    .filter(c => c && c.id && !esSi(c.borrado) && (!c.privado_de || c.privado_de === perfil))
+    .filter(c => c && c.id && !esSi(c.borrado) && c.id !== 'finanzas' && (!c.privado_de || c.privado_de === perfil))
     .map(c => ({ id: String(c.id), nombre: String(c.nombre || ''), color: String(c.color || ''), orden: Number(c.orden) || 99, privado: c.privado_de ? 1 : 0, dueno: PERSONAS.find(p => p.toLowerCase() === c.grupo) || '' }))
     .sort((a, b) => a.orden - b.orden);
   const cal = new Map(cals.map(c => [c.id, c]));
@@ -190,7 +190,6 @@ function dueno(it) {
   if (c === 'arturo') return 'Arturo';
   if (c === 'mariana') return 'Mariana';
   if (c === 'novios') return 'ambos';
-  if (c === 'finanzas') return 'finanzas';
   const a = it.invitados.includes('Arturo');
   const m = it.invitados.includes('Mariana');
   if (a !== m) return a ? 'Arturo' : 'Mariana';
@@ -298,7 +297,7 @@ function pie(w, d, corto) {
 
 const nombreDe = (it, perfil) => {
   const q = dueno(it);
-  return q === 'ambos' ? 'Juntos' : q === 'finanzas' ? 'Pago' : q === perfil ? '' : q;
+  return q === 'ambos' ? 'Juntos' : q === perfil ? '' : q;
 };
 
 function dibujarProximo(w, d, perfil, deTodos) {
@@ -359,8 +358,6 @@ function dibujarHoy(w, d) {
   cab.bottomAlignContent();
   texto(cab, `${fecha === hoy ? 'Hoy' : 'Mañana'}, ${D.DIAS_LARGOS[D.indiceLunes(f)].toLowerCase()} ${f.getDate()}`, Font.semiboldSystemFont(15), C.txt);
   cab.addSpacer();
-  const pagos = lista.filter(it => dueno(it) === 'finanzas').length;
-  if (pagos) texto(cab, `${pagos} ${pagos === 1 ? 'pago' : 'pagos'}`, Font.mediumSystemFont(12), C.gris);
   w.addSpacer(7);
 
   if (!lista.length) {

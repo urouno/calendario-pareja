@@ -7,18 +7,18 @@ Aplicación web progresiva (PWA) con diseño editorial claro («dos líneas que 
 Editorial, cálido y tranquilo: 80 % neutros y el color solo para informar.
 
 - **Papel** `#F8F7F3`, **tinta** `#232521`, **grafito** `#686A64`, **piedra** `#E3E3DC`.
-- **Ultramar** `#3956B8` = Arturo · **Terracota** `#B04F38` = Mariana · **Ciruela** `#80528B` = juntos · **Verde bosque** `#39735D` = finanzas. Estos colores son fijos; los demás calendarios se muestran en una versión suavizada de su color (la hoja no cambia).
+- **Ultramar** `#3956B8` = Arturo · **Terracota** `#B04F38` = Mariana · **Ciruela** `#80528B` = juntos · **Verde bosque** `#39735D` = todo en orden. Estos colores son fijos; los demás calendarios se muestran en una versión suavizada de su color (la hoja no cambia).
 - Tipografías **Instrument Sans** (lectura) y **Newsreader** (títulos y nombres). Van guardadas en `letras/` (licencia OFL), así que también se ven sin conexión.
 - Marca: dos líneas que se encuentran y siguen juntas. Sin sombras, degradados, cristal ni corazones.
 - **Libres los dos** se ve con un tramado diagonal ciruela: el tiempo libre es información de primer nivel.
-- **Movimiento** (`js/movimiento.js`): la marca se dibuja cuando cambia el próximo plan; al aceptar una propuesta aparece «Ya es plan de los dos»; la palomita se traza y la barra de pagos avanza; lo recién guardado se resalta en su lugar; el tramado de libres se pinta y la hora actual late. Se apaga con «Reducir movimiento» del iPhone.
-- Abajo siempre está el **Próximo plan juntos** (o «Proponer uno» si no hay) y la navegación: Calendario · Propuestas · + · Finanzas · Ajustes.
+- **Movimiento** (`js/movimiento.js`): la marca se dibuja cuando cambia el próximo plan; al aceptar una propuesta aparece «Ya es plan de los dos»; la palomita se traza; lo recién guardado se resalta en su lugar; el tramado de libres se pinta y la hora actual late. Se apaga con «Reducir movimiento» del iPhone.
+- Abajo siempre está el **Próximo plan juntos** (o «Proponer uno» si no hay) y la navegación: Calendario · Propuestas · + · Ajustes.
 - En Propuestas, la línea discontinua se vuelve continua cuando el plan se acepta.
 
 ## Características principales
 
 - **Cinco vistas**: Año · Mes · Semana · Día en las pestañas de arriba; Varios días y los modos del mes en el menú de vistas:
-  - **Año**: los 12 meses en miniatura. Cada día se pinta con el color de quien tiene planes (Arturo, Mariana o juntos), más intenso entre más planes; si son de varios, se reparte en franjas. Un punto verde marca los pagos.
+  - **Año**: los 12 meses en miniatura. Cada día se pinta con el color de quien tiene planes (Arturo, Mariana o juntos), más intenso entre más planes; si son de varios, se reparte en franjas.
   - **Mes**: el relleno dice de quién es cada cosa: color lleno lo que falta, claro lo que ya pasó o se hizo, contorno lo que está por aceptarse. Los meses se deslizan hacia arriba y abajo sin fin. Lo que dura varios días se ve como una sola barra. Tocar un día abre su resumen; tocarlo otra vez entra al día. Se puede ver como **Detallada**, **Compacta**, **Apilada** o **Lista**.
   - **Semana**: una fila por día y un renglón por evento, con la inicial de quién es.
   - **Varios días**: tres días lado a lado con sus horas.
@@ -26,20 +26,24 @@ Editorial, cálido y tranquilo: 80 % neutros y el color solo para informar.
 - **Acercar y alejar con dos dedos**: abrir los dedos pasa de Año a Mes, Semana, Varios días y Día, entrando a lo que está entre los dedos; cerrarlos regresa. Es un nivel por gesto y si se suelta antes, vuelve a su lugar. En computadora funciona al pellizcar el panel táctil (o Ctrl + rueda). El zoom de página queda apagado en el calendario y sigue disponible en las ventanas de detalle.
 - **Horas como «5 pm»** o, desde el menú de vista, en formato de 24 horas. Se elige en cada teléfono.
 - **Pensada para dos**:
-  - **Ver solo** (Todos, Arturo, Mariana, Juntos, Finanzas) en el botón de personas; en computadora, en el panel izquierdo. Mientras hay un filtro, el botón muestra su inicial. *Arturo* y *Mariana* incluyen todos los calendarios de cada quien.
+  - **Ver solo** (Todos, Arturo, Mariana, Juntos) en el botón de personas; en computadora, en el panel izquierdo. Mientras hay un filtro, el botón muestra su inicial. *Arturo* y *Mariana* incluyen todos los calendarios de cada quien.
   - **«Libres los dos»** con botón *Proponer* en Mes, Semana y Día. Nunca en días u horas que ya pasaron ni con la agenda vacía, y siempre revisa la agenda completa aunque haya un filtro puesto.
-  - En Día, lo de *Novios* ocupa el ancho completo y los pagos se juntan en uno solo.
+  - En Día, lo de *Novios* ocupa el ancho completo.
   - **Nuevo evento → ¿Para quién?** (Para mí · Para mi pareja · Juntos) elige el calendario y los invitados. Muestra la disponibilidad de los dos ese día, con horas sugeridas.
   - **Propuestas**: un plan puede mandarse como propuesta. A tu pareja le llega a Propuestas (botón de abajo, con contador) para *Aceptar*, pedir *Otra fecha* o rechazar. Mientras está pendiente se ve solo el contorno.
   - **Detalle del evento**: quién va, **«¿Llegamos juntos?»** (quién pasa por quién) y **notas entre los dos** dentro del evento.
-  - **Finanzas del mes**: cortes y pagos en una sola lista (atrasados, hoy, próximos 7 días, más adelante, hechos) con barra de avance y marcar pagado en un toque.
   - **Próximo plan juntos** siempre a la vista en la barra inferior.
 - **Calendarios separados: compartidos, de Arturo y de Mariana**:
-  - *Compartidos*: *Novios*, *Finanzas y pagos*, *Recordatorios programados*, *Cumpleaños*, *Días festivos de México* (se llena solo) y los que agreguen.
+  - *Compartidos*: *Novios*, *Recordatorios programados*, *Cumpleaños*, *Días festivos de México* (se llena solo) y los que agreguen.
   - *De Arturo* y *de Mariana*: el personal de cada quien y los que agreguen para uno solo. Se elige en **¿De quién es?** al crear un calendario o al tocar su lápiz en Ajustes. Sus eventos cuentan como de esa persona en todas las vistas.
   - **Solo yo lo veo**: en un calendario propio, también el personal. En el teléfono de la otra persona no aparecen ni el calendario ni sus eventos. Los nuevos individuales empiezan así. No hay frase ni cifrado: es un filtro de la app, y quien abra la hoja de Google sí puede leerlos.
   - Si alguien deja solo para sí su calendario **personal**, a la otra persona ya no se le ofrece «Libres los dos», «Buscar hueco» ni «Para (esa persona)»: no se podría saber.
   - **Lista completa para mostrar u ocultar**: en el botón de personas (en computadora, siempre a la vista en el panel izquierdo) y en Ajustes. Cada teléfono guarda lo suyo y no se borra nada. La palomita siempre dice lo que se está viendo: si se toca con un filtro puesto, el filtro pasa a ser «Selección».
+- **Un formulario que pregunta una cosa a la vez**: primero solo el título; al escribir aparece **¿Qué día?**, luego **¿A qué hora?** y luego **¿Para quién?**. Lo contestado se dobla en un renglón y se vuelve a abrir con un toque.
+  - **Guardar** funciona en cualquier momento: «Si guardas ahora» dice qué llevará lo que falta.
+  - Lo que ya se sabe no se pregunta: el día o la hora que se tocó en el calendario, o lo que dice el título.
+  - Lugar, repetición, invitados y notas son botones «+» que aparecen al final. Calendario y aviso muestran su valor.
+  - Al editar se ve todo en renglones y se abre solo lo que se quiere cambiar.
 - **Crear y mover rápido**:
   - **En una línea**: escribe «Cena viernes 8 pm» y la fecha y la hora se llenan solas. También entiende «mañana», «el 20», «del 26 al 29 de diciembre», «de 4 a 6», «por 2 horas», «todos los martes» o «cada mes». Debajo del título se ve lo que entendió, con una ✕ para dejar el texto tal cual. La lectura está en `js/rapido.js` y funciona sin internet. También entiende repeticiones: «lunes y miércoles», «primer lunes de cada mes», «cada 3 días», «10 veces», «hasta el 30 de enero».
   - **Sugerencias**: al escribir un título que ya usaron, un toque copia su calendario, lugar, duración y aviso.
@@ -69,8 +73,9 @@ Editorial, cálido y tranquilo: 80 % neutros y el color solo para informar.
   - **Buscar hueco**: duración, días y horario; propone hasta 6 ratos en que los dos están libres. No toma en cuenta los calendarios que la otra persona dejó solo para sí.
   - **Propuestas con hasta 3 horarios**: la otra persona elige uno y ve con qué se le empalma.
   - **Propuestas › Cambios**: qué cambió la otra persona, qué decía antes y cuándo. Un punto en Propuestas avisa si hay cambios nuevos.
-  - **Resumen de la semana**: planes juntos, pagos y huecos para los dos.
-  - **Pagos con monto** (opcional): total del mes, pagado, pendiente y porcentaje.
+  - **Resumen de la semana**: planes juntos y huecos para los dos.
+
+- **Finanzas se retiró en la v39**: ya no hay pantalla, filtro ni calendario, y sus eventos no se ven ni avisan en la app ni en el widget. La hoja los conserva intactos (`RETIRADOS` en `js/sync.js`).
 
 ## Cómo activar la base de datos oculta (una sola vez)
 
@@ -128,7 +133,7 @@ La versión nueva se descarga completa antes de usarse: si se corta la señal a 
 
 ## En computadora
 
-Abre la misma dirección en el navegador. Desde 1024 px de ancho la barra de abajo pasa a un panel a la izquierda (mini calendario, lista de calendarios, propuestas, finanzas y ajustes); desde 1240 px el resumen del día queda a la derecha del mes y la semana se ve en siete columnas. Los eventos se mueven arrastrándolos con el ratón en todas las vistas menos Año.
+Abre la misma dirección en el navegador. Desde 1024 px de ancho la barra de abajo pasa a un panel a la izquierda (mini calendario, lista de calendarios, propuestas y ajustes); desde 1240 px el resumen del día queda a la derecha del mes y la semana se ve en siete columnas. Los eventos se mueven arrastrándolos con el ratón en todas las vistas menos Año.
 
 Teclas: `N` nuevo · `H` hoy · `←` `→` anterior y siguiente · `/` buscar · `A` `M` `S` `V` `D` año, mes, semana, varios días y día · `Esc` cerrar.
 

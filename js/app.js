@@ -47,7 +47,7 @@
    * Los demás calendarios guardan su color de siempre en la hoja; aquí solo se muestra
    * su versión suavizada (la hoja no cambia).
    */
-  const COLORES_IDENTIDAD = { arturo: '#3956B8', mariana: '#B04F38', novios: '#80528B', finanzas: '#39735D' };
+  const COLORES_IDENTIDAD = { arturo: '#3956B8', mariana: '#B04F38', novios: '#80528B' };
   const COLORES_SUAVIZADOS = {
     '#FF6B8B': '#B5536B', '#38BDF8': '#3F7FA8', '#A78BFA': '#7A68B0', '#34D399': '#3F8A63',
     '#FBBF24': '#A88A2E', '#2DD4BF': '#3F8A86', '#FB923C': '#B07436', '#F472B6': '#A8577F',
@@ -55,7 +55,7 @@
   };
 
   /* Los mismos tonos para la apariencia oscura: más claros, para que se lean sobre fondo oscuro */
-  const IDENTIDAD_OSCURA = { arturo: '#93A7F2', mariana: '#E5937A', novios: '#CDA2D9', finanzas: '#82BFA4' };
+  const IDENTIDAD_OSCURA = { arturo: '#93A7F2', mariana: '#E5937A', novios: '#CDA2D9' };
   const SUAVIZADOS_OSCUROS = {
     '#FF6B8B': '#E890A4', '#38BDF8': '#82BEE0', '#A78BFA': '#B5A5E6', '#34D399': '#8CCB9F',
     '#FBBF24': '#D9BD66', '#2DD4BF': '#7FC7C2', '#FB923C': '#E0A871', '#F472B6': '#DE93B8',
@@ -332,14 +332,13 @@
     return `<span class="avatar" style="--av:${color};width:${t}px;height:${t}px;font-size:${Math.max(12, Math.round(t * 0.46))}px" aria-hidden="true">${p === 'ambos' ? ICONOS.heart : esc(txt)}</span>`;
   }
 
-  /** ¿De quién es esta instancia? 'Arturo' | 'Mariana' | 'ambos' | 'finanzas' | 'festivo' */
+  /** ¿De quién es esta instancia? 'Arturo' | 'Mariana' | 'ambos' | 'festivo' */
   function duenoInstancia(inst) {
     const cal = inst.calendarioId;
     if (inst.esFestivoAuto || cal === 'festivos_mx') return 'festivo';
     if (cal === 'arturo') return 'Arturo';
     if (cal === 'mariana') return 'Mariana';
     if (cal === 'novios') return 'ambos';
-    if (cal === 'finanzas') return 'finanzas';
     const suyo = Store.duenoCalendario(cal);
     if (suyo) return suyo;
     const inv = String(inst.invitados || '');
@@ -554,34 +553,9 @@
     return lista.sort((x, y) => y.puntos - x.puntos).slice(0, 6);
   }
 
-  /* --- Pagos --- */
   function textoMonto(n) {
     const v = Number(n) || 0;
     return `$${v.toLocaleString('es-MX', { minimumFractionDigits: v % 1 ? 2 : 0, maximumFractionDigits: 2 })}`;
-  }
-
-  /** Cortes y pagos que empiezan en [desde, hasta], una vez cada uno. */
-  function pagosEnRango(desde, hasta) {
-    const vistos = new Set();
-    return expandirVista(null, desde, hasta).filter(it => {
-      const k = `${it.eventoId}::${it.fechaOcurrencia}`;
-      if (it.calendarioId !== 'finanzas' || vistos.has(k)) return false;
-      vistos.add(k);
-      return true;
-    });
-  }
-
-  function totalesPagos(items) {
-    const suma = lista => lista.reduce((s, it) => s + (Number(it.origen.monto) || 0), 0);
-    const total = suma(items);
-    const pagado = suma(items.filter(it => it.completado));
-    return {
-      total,
-      pagado,
-      pendiente: Math.max(0, Math.round((total - pagado) * 100) / 100),
-      sinMonto: items.filter(it => !Number(it.origen.monto)).length,
-      pct: total ? Math.round((pagado / total) * 100) : items.length ? Math.round((items.filter(it => it.completado).length / items.length) * 100) : 0
-    };
   }
 
   /* --- Cambios que hizo la pareja --- */
@@ -804,8 +778,7 @@
       { id: 'todos', nombre: 'Todos', color: '' },
       { id: 'arturo', nombre: obtenerCalendario('arturo').nombre, color: colorPersona('Arturo') },
       { id: 'mariana', nombre: obtenerCalendario('mariana').nombre, color: colorPersona('Mariana') },
-      { id: 'juntos', nombre: 'Juntos', color: colorJuntos() },
-      { id: 'finanzas', nombre: 'Finanzas', color: obtenerCalendario('finanzas').color }
+      { id: 'juntos', nombre: 'Juntos', color: colorJuntos() }
     ].filter(o => o.id === 'todos' || Store.hayFoco(o.id));
   }
 
@@ -858,7 +831,6 @@
       <div role="group" aria-label="Más">
         ${htmlOpcionMenu({ rol: 'menuitem', accion: 'open-resumen', texto: 'Resumen de la semana' })}
         ${htmlOpcionMenu({ rol: 'menuitem', accion: 'open-hueco', texto: 'Buscar hueco' })}
-        ${Store.esPrivadoDeOtro('finanzas') ? '' : htmlOpcionMenu({ rol: 'menuitem', accion: 'open-finanzas', texto: 'Abrir Finanzas' })}
         ${htmlOpcionMenu({ rol: 'menuitem', accion: 'open-calendars', texto: 'Ajustes', nota: avisoSync ? 'No se pudo sincronizar' : 'Crear o editar calendarios' })}
       </div>`;
   }
@@ -1341,7 +1313,7 @@
     revisarAvisosLocales();
   }
 
-  /** Barra inferior: próximo plan juntos · calendario · propuestas · nuevo · finanzas · ajustes. */
+  /** Barra inferior: próximo plan juntos · calendario · propuestas · nuevo · ajustes. */
   function renderDock() {
     const centro = document.getElementById('dock-center');
     const badge = document.getElementById('inbox-badge');
@@ -1568,7 +1540,7 @@
     const porFecha = new Map();
     instanciasAnio.forEach(it => {
       if (it.esFestivoAuto || estadoPropuesta(it) === 'rechazada') return;
-      const d = porFecha.get(it.fecha) || { Arturo: 0, ambos: 0, Mariana: 0, finanzas: 0 };
+      const d = porFecha.get(it.fecha) || { Arturo: 0, ambos: 0, Mariana: 0 };
       d[duenoInstancia(it)]++;
       porFecha.set(it.fecha, d);
     });
@@ -1598,7 +1570,6 @@
         celdas += `
           <div class="mini-day tabular ${franjas ? 'con-planes' : ''} ${wknd ? 'wknd' : ''} ${esHoy ? 'is-today' : ''}" ${franjas ? `style="--franjas:${franjas}"` : ''}>
             <span>${d}</span>
-            ${cuenta && cuenta.finanzas && !esHoy ? '<i class="mini-day-dot"></i>' : ''}
           </div>
         `;
       }
@@ -1616,7 +1587,6 @@
       <section class="year-grid" id="year-grid">${htmlMeses}</section>
       <div class="heat-legend" aria-hidden="true">
         ${DUENOS_COLOR.map(d => `<i style="background:${tonoDueno(d, 2)}"></i><span>${esc(nombreDueno(d))}</span>`).join('')}
-        <i class="heat-pago"></i><span>Pagos</span>
         <span class="heat-legend-sep"></span><i class="heat-1"></i><i class="heat-2"></i><i class="heat-3"></i><span>Más</span>
       </div>
     `;
@@ -1647,10 +1617,6 @@
     for (let i = 0; i < 7; i++) {
       const f = D.sumarDias(lunes, i);
       const lista = instancias.filter(it => it.fecha === f);
-      const pagos = lista.filter(it => duenoInstancia(it) === 'finanzas');
-      const pendientes = pagos.filter(it => !it.completado).length;
-      const agrupar = pagos.length > 1;
-      const eventos = lista.filter(it => !agrupar || duenoInstancia(it) !== 'finanzas');
       // Se revisa la agenda completa, no solo lo que deja ver el filtro
       const libre = sePuedeOfrecerLibre(f);
 
@@ -1661,25 +1627,15 @@
             <span class="week-row-num tabular">${D.parseYmd(f).getDate()}</span>
           </button>
           <div class="week-row-body">
-            ${agrupar ? `
-              <button type="button" class="week-ev ${pendientes ? '' : 'done'}" data-action="open-finanzas">
-                <span class="avatar" style="--av:${obtenerCalendario('finanzas').color}" aria-hidden="true">${ICONOS.card}</span>
-                <span class="week-ev-title">${pagos.length} pagos</span>
-                <span class="week-ev-time">${pendientes ? `${pendientes} por pagar` : 'Listos'}</span>
-              </button>` : ''}
-            ${eventos.map(htmlEventoSemana).join('')}
+            ${lista.map(htmlEventoSemana).join('')}
             ${libre ? htmlLibres(f, 'Libres los dos', 'Proponer') : lista.length ? '' : '<span class="week-empty">Sin eventos</span>'}
           </div>
         </section>`;
     }
     const r = datosResumen(lunes);
-    const datos = [
-      contar(r.planes.length, 'plan juntos', 'planes juntos'),
-      r.pagos.length ? contar(r.pagos.length, 'pago', 'pagos') : ''
-    ].filter(Boolean).join(' · ');
     return `${hayPlanes ? '' : htmlInvitaPrimerEvento()}
       <button type="button" class="semana-resumen" data-action="open-resumen" data-date="${lunes}">
-        <span><b>Resumen de la semana</b><small>${datos}</small></span>${ICONOS.chevRight}
+        <span><b>Resumen de la semana</b><small>${contar(r.planes.length, 'plan juntos', 'planes juntos')}</small></span>${ICONOS.chevRight}
       </button>
       <div class="week-rows">${filas}</div>`;
   }
@@ -1688,7 +1644,7 @@
     const d = duenoInstancia(it);
     const marca = d === 'Arturo' || d === 'Mariana' || d === 'ambos'
       ? htmlAvatar(d, 22)
-      : `<span class="avatar" style="--av:${obtenerCalendario(it.calendarioId).color}" aria-hidden="true">${d === 'finanzas' ? ICONOS.card : '★'}</span>`;
+      : `<span class="avatar" style="--av:${obtenerCalendario(it.calendarioId).color}" aria-hidden="true">★</span>`;
     const quien = d === 'ambos' ? 'Juntos' : d === 'Arturo' || d === 'Mariana' ? d : obtenerCalendario(it.calendarioId).nombre;
     const cuando = it.todoElDia ? 'Todo el día' : it.fecha > it.fechaOcurrencia ? `hasta ${D.textoHora(it.finMinDia)}` : D.textoHora(it.iniMinDia);
     return `
@@ -1906,7 +1862,7 @@
     return `<span class="m-rayas">${evs.slice(0, 3).map(e => `<i class="${e.tipo === 'recordatorio' ? 'reminder' : ''}" style="background:${colorEnMes(e)}"></i>`).join('')}${evs.length > 3 ? `<b>+${evs.length - 3}</b>` : ''}</span>`;
   }
 
-  /** En Mes el color dice de quién es. Pagos y festivos conservan el de su calendario. */
+  /** En Mes el color dice de quién es. Los festivos conservan el de su calendario. */
   function colorEnMes(it) {
     return cuentaComoPlan(it) ? colorDueno(duenoInstancia(it)) : obtenerCalendario(it.calendarioId).color;
   }
@@ -1942,10 +1898,10 @@
       });
   }
 
-  /** Terminó antes de hoy. Un pago o recordatorio sin marcar no cuenta: sigue pendiente. */
+  /** Terminó antes de hoy. Un recordatorio sin marcar no cuenta: sigue pendiente. */
   function yaPaso(it) {
     if ((it.finFecha || it.fecha) >= D.hoyYmd()) return false;
-    return it.completado || !(it.tipo === 'recordatorio' || duenoInstancia(it) === 'finanzas');
+    return it.completado || it.tipo !== 'recordatorio';
   }
 
   function clasesEvento(it) {
@@ -1978,11 +1934,6 @@
       // Lo que termina de madrugada se dibuja solo el día en que empieza
       const sueltos = d.evs.filter(it => !esDeVariosDias(it) && it.fecha === it.fechaOcurrencia);
       const tapadas = deEsteDia.length - usados.size;
-      // Si no caben todos, los planes se ven antes que los pagos (que tienen su propia pantalla)
-      if (tapadas || sueltos.length > libres.length) {
-        const esPago = it => Number(duenoInstancia(it) === 'finanzas');
-        sueltos.sort((x, y) => esPago(x) - esPago(y));
-      }
       const caben = tapadas || sueltos.length > libres.length ? libres.length - 1 : sueltos.length;
       let sobra = libres.length - sueltos.length;
       let n = 0;
@@ -2130,7 +2081,7 @@
     if (ev.ubicacion) subPartes.push(textoLugar(ev.ubicacion));
     else if (ev.invitados) subPartes.push(ev.invitados);
 
-    const mostrarCheck = !ev.esFestivoAuto && (ev.tipo === 'recordatorio' || ev.calendarioId === 'finanzas' || ev.calendarioId === 'recordatorios');
+    const mostrarCheck = !ev.esFestivoAuto && (ev.tipo === 'recordatorio' || ev.calendarioId === 'recordatorios');
 
     return `
       <div class="agenda-row-card tabular ${ev.completado ? 'done' : ''} ${esAhora ? 'is-now' : ''} ${esPropuestaPendiente(ev) ? 'is-proposal' : ''}" style="${varsColorCalendario(ev.calendarioId)}">
@@ -2231,17 +2182,10 @@
     const todoDia = delDia.filter(it => it.todoElDia);
     const conHora = delDia.filter(it => !it.todoElDia);
 
-    // Todo el día: los pagos se agrupan en uno solo
-    const pagos = todoDia.filter(it => duenoInstancia(it) === 'finanzas');
-    const otros = todoDia.filter(it => duenoInstancia(it) !== 'finanzas');
-    const pendientes = pagos.filter(it => !it.completado).length;
-    const pagosHTML = pagos.length < 2
-      ? pagos.map(htmlTodoElDia).join('')
-      : `<button type="button" class="allday-pill ${pendientes ? '' : 'done'}" style="${varsColorCalendario('finanzas')}" data-action="open-finanzas"><span>${pagos.length} pagos${pendientes ? '' : ' ✓'}</span></button>`;
     const todoElDiaHTML = todoDia.length ? `
       <section class="allday-strip" aria-label="Todo el día">
         <span class="allday-label" aria-hidden="true">Todo<br>el día</span>
-        <div class="allday-pills">${pagosHTML}${otros.map(htmlTodoElDia).join('')}</div>
+        <div class="allday-pills">${todoDia.map(htmlTodoElDia).join('')}</div>
       </section>` : '';
 
     // Dos columnas: Arturo | Mariana. Lo de los dos se dibuja a lo ancho cuando cabe.
@@ -2538,7 +2482,7 @@
       const dias = destino ? D.diferenciaDias(a.fechaAgarre || a.fechaInicial, destino) : 0;
       if (dias) moverConDeshacer(a.inst, D.sumarDias(a.inst.fecha, dias), a.inst.iniMinDia);
       // En Mes, mantener presionado sin mover sigue siendo crear algo ese día
-      else if (a.dedo && a.celda && !a.movido) iniciarFormularioNuevo({ fecha: a.celda });
+      else if (a.dedo && a.celda && !a.movido) iniciarFormularioNuevo({ fecha: a.celda, dia: true });
     } else if (a.hueco) iniciarFormularioNuevo({ fecha: a.fecha, min: a.min });
     else if (a.min !== a.minInicial || a.fecha !== a.fechaInicial) moverConDeshacer(a.inst, a.fecha, a.min);
   }
@@ -2904,8 +2848,6 @@
       pintarSheetSync(header, body);
     } else if (sh.tipo === 'bandeja') {
       pintarSheetBandeja(header, body);
-    } else if (sh.tipo === 'finanzas') {
-      pintarSheetFinanzas(header, body);
     } else if (sh.tipo === 'importar') {
       pintarSheetImportar(header, body);
     } else if (sh.tipo === 'exportar') {
@@ -2954,6 +2896,9 @@
       entendido: null,                 // lo que se leyó del texto (ver interpretarFormulario)
       antes: null,                     // valores anteriores a lo que se leyó
       talCual: false,                  // la persona pidió no leer el texto
+      // Lo que ya se contestó: al tocar un día o una hora del calendario, eso no se vuelve a preguntar
+      vistos: { dia: Boolean(opts.dia || opts.hora != null || opts.min != null), hora: opts.hora != null || opts.min != null, para: Boolean(opts.para) },
+      abierto: '',                     // la parte que se está cambiando a mano (ver pasosForm)
       diaPedido: fechaPedida,          // el día que se veía al tocar «+» y la fecha que se propuso
       diaPropuesto: fechaBase
     };
@@ -2990,7 +2935,7 @@
     }
     Object.assign(f, {
       esNuevo: true, id: '', duplicado: true, fechaOriginal: f.inicio_fecha,
-      repeticion: 'nunca', horaElegida: true, talCual: true, original: ''
+      repeticion: 'nunca', horaElegida: true, talCual: true, original: '', vistos: { hora: true, para: true }
     });
     f.alAbrir = JSON.stringify(datosDeFormulario(f)); // una copia sin cambios no deja borrador
     pintarSheet();
@@ -3034,6 +2979,8 @@
   function iniciarFormularioEditar(ev, occ, { otraFecha = false, copia = false } = {}) {
     const f = UI.form = formDeEvento(ev, occ, Math.min(22, horaInicialSugerida(ev.inicio_fecha || UI.fechaSel).hora));
     f.original = JSON.stringify(datosDeFormulario(f));
+    f.vistos = otraFecha ? { para: true } : { dia: true, hora: true, para: true };
+    f.abierto = '';
     // Con qué se abrió: al guardar se compara con lo que haya cambiado la pareja
     f.base = datosDeEvento(ev, f);
     f.faltaba = faltaFecha(ev, f.occ);
@@ -3304,11 +3251,20 @@
     f.fin_hora = D.minutosAHm(fin % 1440);
   }
 
+  /** ¿Lo que se escribió ya contesta esa parte? */
+  function loDijoElTitulo(f, id) {
+    const r = f.entendido;
+    if (!r) return false;
+    if (id === 'para') return Boolean(r.para);
+    return r.ini != null || r.todoElDia || Boolean(r.finFecha) || (id === 'dia' && Boolean(r.fecha));
+  }
+
   /** Antes de cambiar algo a mano: lo leído ya quedó en sus campos y el título se queda limpio. */
   function fijarLoEntendido() {
     const f = UI.form;
     if (!f || !f.entendido) return;
     if (f.entendido.ini != null) f.horaElegida = true;
+    ['dia', 'hora', 'para'].forEach(id => { if (loDijoElTitulo(f, id)) f.vistos[id] = true; });
     f.titulo = f.entendido.titulo;
     f.entendido = null;
     f.antes = null;
@@ -3328,12 +3284,13 @@
     let html = '';
     if (r) {
       const dia = textoFechaForm(f.inicio_fecha) + (f.fin_fecha > f.inicio_fecha && f.todo_el_dia ? ` al ${fechaCorta(f.fin_fecha)}` : '');
-      const hora = f.todo_el_dia ? 'Todo el día'
-        : f.tipo === 'recordatorio' ? D.textoHora(f.inicio_hora)
-        : `${D.textoHora(f.inicio_hora)} – ${D.textoHora(f.fin_hora)}`;
+      const rep = f.repeticion !== 'nunca' ? D.textoRepeticion(f.repeticion) : '';
+      const conDia = loDijoElTitulo(f, 'dia');
+      const arriba = conDia ? dia[0].toUpperCase() + dia.slice(1) : rep || (r.para ? textoPara(f) : `Dura ${textoDuracion(duracionMin(f))}`);
+      const abajo = conDia ? [textoHoraForm(f), rep].filter(Boolean).join(' · ') : '';
       html += `
         <div class="leido">
-          <span><b>${esc(dia[0].toUpperCase() + dia.slice(1))}</b><span>${esc([hora, f.repeticion !== 'nunca' ? D.textoRepeticion(f.repeticion) : ''].filter(Boolean).join(' · '))}</span></span>
+          <button type="button" class="leido-txt" data-action="form-abrir" data-paso="${conDia ? 'dia' : r.para ? 'para' : rep ? 'repetir' : 'hora'}"><b>${esc(arriba)}</b><span>${esc(abajo)}</span></button>
           <button type="button" class="pill-btn round" data-action="form-tal-cual" aria-label="No usar como fecha, dejar el texto como título">${ICONOS.close}</button>
         </div>`;
     }
@@ -3353,7 +3310,7 @@
 
   /** Hasta 3 eventos anteriores cuyo título empieza como lo que se está escribiendo. */
   function sugerenciasTitulo(f) {
-    if (!f.esNuevo || f.duplicado) return [];
+    if (!f.esNuevo || f.duplicado || f.escribiendo === false) return []; // ya va en lo demás
     const q = D.normalizarTextoBusqueda(f.entendido ? f.entendido.titulo : f.titulo).trim();
     if (q.length < 2 || q === f.sugerenciaUsada) return [];
     const activos = new Set(Store.calendariosActivos().map(c => c.id));
@@ -3388,6 +3345,7 @@
     f.ubicacion = ev.ubicacion || '';
     f.avisos = String(ev.avisos ?? '15');
     f.avisoElegido = true;
+    f.vistos.hora = f.vistos.para = true;
     if (!conHora) {
       f.todo_el_dia = Boolean(ev.todo_el_dia);
       if (f.todo_el_dia) f.fin_fecha = f.inicio_fecha;
@@ -3400,7 +3358,35 @@
     }
   }
 
-  /** Cambia solo lo que depende del título, sin tocar el campo donde se está escribiendo. */
+  /**
+   * Deja `viejo` igual que `nuevo` cambiando solo lo distinto. Un campo que sigue ahí no se vuelve a crear:
+   * así no se cierra el teclado, ni se corta una fecha a medio escribir, ni se pierde el botón elegido.
+   */
+  function igualar(viejo, nuevo) {
+    const a = Array.from(viejo.childNodes);
+    const b = Array.from(nuevo.childNodes);
+    if (a.length !== b.length || a.some((x, i) => x.nodeName !== b[i].nodeName || x.id !== b[i].id)) {
+      viejo.replaceChildren(...b);
+      return;
+    }
+    a.forEach((x, i) => {
+      const y = b[i];
+      if (x.nodeType !== 1) {
+        if (x.nodeValue !== y.nodeValue) x.nodeValue = y.nodeValue;
+        return;
+      }
+      if (x.isEqualNode(y) && !/^(INPUT|SELECT)$/.test(x.nodeName) && !x.querySelector('input, select')) return;
+      Array.from(y.attributes).forEach(({ name, value }) => {
+        if (name !== 'value' && x.getAttribute(name) !== value) x.setAttribute(name, value);
+      });
+      Array.from(x.attributes).forEach(({ name }) => { if (!y.hasAttribute(name)) x.removeAttribute(name); });
+      const valor = y.value;
+      igualar(x, y);
+      if (/^(INPUT|SELECT)$/.test(x.nodeName) && x.value !== valor) x.value = valor;
+    });
+  }
+
+  /** Pone al día el formulario abierto. El título, el lugar, los invitados y las notas nunca se recrean. */
   function repintarPartesForm() {
     const f = UI.form;
     ponerAvisoDeCalendario(f);
@@ -3408,46 +3394,159 @@
       const el = document.getElementById(id);
       if (!el || el.agHtml === html) return;
       el.agHtml = html;
-      el.innerHTML = html;
+      const nuevo = document.createElement('div');
+      nuevo.innerHTML = html;
+      igualar(el, nuevo);
     };
+    const esRec = f.tipo === 'recordatorio';
+    const e = pasosForm(f);
+    poner('form-seguir', f.recuperado ? '<div class="form-seguir"><span>Sigues donde te quedaste.</span><button type="button" data-action="form-de-cero">Empezar de cero</button></div>' : '');
+    poner('form-tipo', [['evento', 'Evento'], ['recordatorio', 'Recordatorio']].map(([v, txt]) =>
+      `<button type="button" class="form-seg-btn ${esRec === (v === 'recordatorio') ? 'active' : ''}" role="radio" aria-checked="${esRec === (v === 'recordatorio')}" data-action="form-set-type" data-val="${v}">${txt}</button>`).join(''));
+    poner('sheet-title', f.duplicado ? 'Duplicar' : f.esNuevo ? 'Nuevo' : f.reproponer ? 'Otra fecha' : 'Editar');
+    poner('form-titulo-lbl', !f.esNuevo || f.duplicado ? 'Título' : esRec ? '¿Qué hay que recordar?' : '¿Qué plan es?');
     poner('form-leido', htmlEntendido(f));
-    poner('form-para', htmlParaQuien(f));
-    poner('form-cuando', htmlCuando(f));
+    poner('form-dia', htmlDia(f));
+    poner('form-hora', htmlHora(f));
     poner('form-disponibilidad', htmlDisponibilidadFormulario(f));
+    poner('form-para', htmlParaQuien(f));
+    poner('form-propuesta', e.visto('para') ? htmlEnviarPropuesta(f) : '');
     poner('form-monto', htmlMonto(f));
-    poner('form-propuesta', htmlEnviarPropuesta(f));
     poner('form-repetir', htmlRepetir(f));
     poner('form-avisos', htmlAvisos(f));
-    poner('form-resumen-extras', resumenExtrasForm(f));
-    const punto = document.getElementById('form-punto-cal');
-    if (punto) punto.style.background = colorCal(obtenerCalendario(f.calendario_id));
-    [['form-calendario', 'calendario_id'], ['form-ubicacion', 'ubicacion'], ['form-invitados', 'invitados']]
+    poner('form-calendario', htmlOpcionesCalendario());
+    poner('form-preset', htmlPresetInvitados(f));
+
+    const extras = extrasForm(f);
+    e.pasos.concat(extras).forEach(({ id, nombre, pregunta, valor, siempre }) => {
+      const caja = document.getElementById(`paso-${id}`);
+      const abierto = e.abierto === id;
+      const extra = !pregunta;
+      // Una parte se ve si ya se contestó, si toca contestarla o si se abrió a mano
+      caja.hidden = !abierto && (extra ? !e.listo || !(siempre || valor) : !e.visto(id) || loDijoElTitulo(f, id));
+      caja.classList.toggle('abierto', abierto);
+      poner(`paso-cab-${id}`, abierto
+        ? `<span class="paso-pregunta">${esc(pregunta || nombre)}</span>`
+        : `<span class="paso-nombre">${esc(nombre)}</span><span class="paso-valor">${id === 'calendario' ? `<i class="cal-dot-inline" style="background:${colorCal(obtenerCalendario(f.calendario_id))}"></i>` : ''}<span>${esc(valor)}</span></span>${ICONOS.chevRight}`);
+      document.getElementById(`paso-cab-${id}`).setAttribute('aria-expanded', String(abierto));
+      document.getElementById(`paso-cuerpo-${id}`).hidden = !abierto;
+    });
+    if (esRec) document.getElementById('paso-para').hidden = true;
+
+    const abierta = document.querySelector('.paso.abierto .paso-cuerpo');
+    const seguir = document.getElementById('form-seguir-btn');
+    // Un solo botón: dentro de la parte abierta dice cómo seguir y, al terminar, guarda
+    const terminar = !abierta && e.listo && (f.esNuevo || f.reproponer) && Boolean(f.titulo.trim());
+    const lugarSeguir = abierta || document.querySelector('.form-pasos');
+    if (seguir.parentElement !== lugarSeguir) lugarSeguir.appendChild(seguir);
+    const falta = e.pasos.filter(x => x.id !== e.abierto && !e.visto(x.id));
+    seguir.hidden = !abierta && !terminar;
+    seguir.dataset.action = terminar ? 'save-form' : 'form-siguiente';
+    seguir.textContent = terminar ? (datosDeFormulario(f).propuesta ? 'Enviar propuesta' : 'Guardar') : falta.length ? 'Siguiente' : 'Listo';
+    poner('form-faltan', f.titulo.trim() && falta.length
+      ? `Si guardas ahora: <b>${esc(falta.map(x => x.valor).join(' · '))}</b>` : '');
+    const sueltos = e.listo ? extras.filter(x => !x.siempre && !x.valor && x.id !== e.abierto) : [];
+    poner('form-agregar', sueltos.map(x =>
+      `<button type="button" class="guest-pill" data-action="form-abrir" data-paso="${x.id}">+ ${x.nombre}</button>`).join(''));
+
+    [['form-titulo-input', 'titulo'], ['form-calendario', 'calendario_id'], ['form-ubicacion', 'ubicacion'], ['form-invitados', 'invitados'], ['form-notas', 'notas']]
       .forEach(([id, campo]) => {
         const el = document.getElementById(id);
-        if (el && el.value !== f[campo]) el.value = f[campo];
+        if (el.value !== f[campo]) el.value = f[campo];
       });
+    const titulo = document.getElementById('form-titulo-input');
+    titulo.placeholder = !f.esNuevo ? '' : esRec ? 'Ej. Pagar luz el 20' : 'Ej. Cena viernes 8 pm';
+    titulo.enterKeyHint = e.abierto && !f.entendido ? 'next' : 'done';
   }
 
-  /**
-   * Cambió una fecha u hora: se actualiza el texto sin volver a crear los campos. Al escribirlas con
-   * el teclado de la computadora cada tecla avisa un cambio, y recrearlos cortaba a la mitad.
-   */
-  function actualizarCuando() {
+  /* --- El formulario pregunta una cosa a la vez: qué, qué día, a qué hora y para quién --- */
+
+  /** En qué va: `abierto` es la parte que se está contestando y `listo`, si ya no falta ninguna. */
+  function pasosForm(f) {
+    const pasos = [
+      { id: 'dia', nombre: 'Día', pregunta: '¿Qué día?', valor: textoDiaForm(f) },
+      { id: 'hora', nombre: 'Hora', pregunta: '¿A qué hora?', valor: textoHoraForm(f) },
+      { id: 'para', nombre: 'Para quién', pregunta: '¿Para quién?', valor: textoPara(f) }
+    ].filter(x => x.id !== 'para' || f.tipo !== 'recordatorio');
+    const visto = id => Boolean(f.vistos[id]) || loDijoElTitulo(f, id);
+    const pendiente = pasos.find(x => !visto(x.id));
+    // Sin título todavía no se pregunta nada más
+    const abierto = f.abierto || (pendiente && f.titulo.trim() ? pendiente.id : '');
+    return { pasos, visto, abierto, listo: !pendiente };
+  }
+
+  /** Lo que no hace falta contestar. Con `siempre` se ve su valor; lo demás es un botón «+» hasta que tenga algo. */
+  function extrasForm(f) {
+    const cal = obtenerCalendario(f.calendario_id);
+    const inv = f.invitados.trim();
+    // Los invitados que se pusieron solos al elegir para quién no son un dato nuevo
+    const deSiempre = { yo: perfilYo(), pareja: perfilPareja(), juntos: 'Mariana, Arturo' }[f.para] || 'Mariana, Arturo';
+    const lugar = f.ubicacion.trim();
+    return [
+      { id: 'lugar', nombre: 'Lugar', valor: esLinkVideollamada(lugar) ? 'Videollamada' : lugar },
+      { id: 'repetir', nombre: 'Repetir', valor: f.repeticion !== 'nunca' ? resumenRepeticion(f) : '' },
+      { id: 'invitados', nombre: 'Invitados', valor: inv === deSiempre ? '' : inv },
+      { id: 'notas', nombre: 'Notas', valor: f.notas.trim().split('\n')[0] },
+      { id: 'calendario', nombre: 'Calendario', valor: cal.nombre, siempre: true },
+      { id: 'aviso', nombre: 'Aviso', valor: D.textoAviso(f.avisos), siempre: true }
+    ];
+  }
+
+  /** Dura más de un día (no cuenta la cena que termina a la 1 am). */
+  function esDeVariosDiasForm(f) {
+    const dias = D.diferenciaDias(f.inicio_fecha, f.fin_fecha);
+    return f.tipo !== 'recordatorio' && Boolean(f.variosDias || dias > 1 || (dias === 1 && (f.todo_el_dia || f.fin_hora > f.inicio_hora)));
+  }
+
+  /** En un evento de un solo día, el fin sigue al inicio: antes que la hora de inicio es ya de madrugada. */
+  function cuadrarFin(f) {
+    f.fin_fecha = !f.todo_el_dia && f.fin_hora < f.inicio_hora ? D.sumarDias(f.inicio_fecha, 1) : f.inicio_fecha;
+  }
+
+  function textoDiaForm(f) {
+    const t = textoFechaForm(f.inicio_fecha) + (esDeVariosDiasForm(f) && f.fin_fecha > f.inicio_fecha ? ` al ${fechaCorta(f.fin_fecha)}` : '');
+    return t[0].toUpperCase() + t.slice(1);
+  }
+
+  function textoHoraForm(f) {
+    if (f.todo_el_dia) return 'Todo el día';
+    return D.textoHora(f.inicio_hora) + (f.tipo === 'recordatorio' ? '' : ` – ${D.textoHora(f.fin_hora)}`);
+  }
+
+  /** En un calendario compartido sin dueño (p. ej. «Viajes») lo dicen los invitados. */
+  function textoPara(f) {
+    const inv = f.invitados;
+    const solo = PERSONAS.filter(p => inv.includes(p));
+    const quien = f.para || (solo.length === 1 ? (solo[0] === perfilYo() ? 'yo' : 'pareja') : 'juntos');
+    return { yo: 'Para mí', pareja: `Para ${perfilPareja()}`, juntos: 'Juntos' }[quien];
+  }
+
+  function textoDuracion(min) {
+    const h = Math.floor(min / 60);
+    return [h ? `${h} h` : '', min % 60 ? `${min % 60} min` : ''].filter(Boolean).join(' ');
+  }
+
+  /** Ya se contestó: se dobla en un renglón y se abre lo que sigue. */
+  function pasoContestado(id) {
     const f = UI.form;
-    const caja = document.getElementById('form-cuando');
-    if (caja) {
-      const nueva = document.createElement('div');
-      nueva.innerHTML = htmlCuando(f);
-      nueva.querySelectorAll('.dt-chip input').forEach(n => {
-        const actual = document.getElementById(n.id);
-        if (!actual) return;
-        actual.previousElementSibling.textContent = n.previousElementSibling.textContent;
-        if (actual.value !== n.value) actual.value = n.value;
-        if (actual.min !== n.min) actual.min = n.min; // volver a ponerlo reinicia lo que se está tecleando
-      });
-      caja.agHtml = htmlCuando(f);
-    }
+    if (id in { dia: 1, hora: 1, para: 1 }) f.vistos[id] = true;
+    f.abierto = '';
+    f.escribiendo = false;
+    mostrarPaso();
+  }
+
+  /** Pinta y lleva la vista (y en computadora, el teclado) a la parte abierta. */
+  function mostrarPaso() {
+    const antes = document.activeElement;
     repintarPartesForm();
+    const caja = document.querySelector('.paso.abierto');
+    if (caja) caja.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+    const campo = caja && caja.querySelector('.inline-input, .notes-textarea');
+    if (campo) campo.focus({ preventScroll: true });
+    else if (mqRaton.matches) {
+      const sigue = caja ? caja.querySelector('[aria-checked="true"]:not([role="switch"]), #form-inicio-hora, select, button:not(.paso-cab)') : (document.querySelector('#form-seguir-btn:not([hidden])') || document.getElementById('btn-save-event'));
+      if (sigue) sigue.focus({ preventScroll: true });
+    } else if (antes && /^(INPUT|TEXTAREA)$/.test(antes.tagName)) antes.blur(); // el teclado deja libre la pantalla
   }
 
   /** Tarjeta de disponibilidad de los dos para el día elegido en el formulario. */
@@ -3522,10 +3621,7 @@
   }
 
   function htmlParaQuien(f) {
-    if (f.tipo === 'recordatorio' || f.calendario_id === 'finanzas') return '';
     return `
-        <section>
-          <p class="section-caption">¿Para quién?</p>
           <div class="para-grid" role="radiogroup" aria-label="Para quién es">
             ${[
               ['yo', 'Para mí', htmlAvatar(perfilYo(), 24), colorPersona(perfilYo())],
@@ -3535,60 +3631,81 @@
               <button type="button" class="para-btn ${f.para === k ? 'active' : ''}" style="--cal:${col}" role="radio" aria-checked="${f.para === k}" data-action="form-set-para" data-val="${k}">
                 ${av}<span>${esc(lbl)}</span>
               </button>`).join('')}
-          </div>
-        </section>`;
+          </div>`;
   }
 
-  function htmlCuando(f) {
-    const esRec = f.tipo === 'recordatorio';
+  /** Los próximos 7 días a un toque; cualquier otra fecha, en el renglón de abajo. */
+  function htmlDia(f) {
+    const hoy = D.hoyYmd();
+    const varios = esDeVariosDiasForm(f);
+    const botones = Array.from({ length: 7 }, (_, i) => D.sumarDias(hoy, i)).map(dia => {
+      const d = D.parseYmd(dia);
+      const on = dia === f.inicio_fecha;
+      return `<button type="button" class="dia-btn ${on ? 'on' : ''}" role="radio" aria-checked="${on}" aria-label="${esc(textoFechaForm(dia))}" data-action="form-dia" data-date="${dia}"><small>${dia === hoy ? 'Hoy' : D.DIAS_CORTOS[D.indiceLunes(d)]}</small><b class="tabular">${d.getDate()}</b></button>`;
+    });
+    const fecha = (id, valor, min, voz) => `
+            <label class="dt-chip tabular">
+              <span>${esc(D.formatearFechaCortaChip(valor))}</span>
+              <input type="date" id="${id}" value="${esc(valor)}" ${min ? `min="${esc(min)}"` : ''} aria-label="${voz}">
+            </label>`;
     return `
-      <div class="card-group">
-        <div class="card-row">
-          <span class="card-row-label">Todo el día</span>
-          <button type="button" class="ios-switch ${f.todo_el_dia ? 'on' : ''}" role="switch" aria-label="Todo el día" aria-checked="${f.todo_el_dia}" data-action="form-toggle-allday">
-            <span class="ios-switch-knob"></span>
-          </button>
-        </div>
-
-        <div class="card-row">
-          <span class="card-row-label">${esRec ? 'Fecha y hora' : 'Inicio'}</span>
-          <div class="dt-chips tabular">
-            <label class="dt-chip">
-              <span>${esc(D.formatearFechaCortaChip(f.inicio_fecha))}</span>
-              <input type="date" id="form-inicio-fecha" value="${esc(f.inicio_fecha)}">
-            </label>
-            ${!f.todo_el_dia ? `
-              <label class="dt-chip accent">
-                <span>${D.textoHora(f.inicio_hora)}</span>
-                <input type="time" id="form-inicio-hora" value="${esc(f.inicio_hora)}" step="300">
-              </label>
-            ` : ''}
-          </div>
-        </div>
-
-        ${!esRec ? `
-          <div class="card-row">
-            <span class="card-row-label">Fin</span>
-            <div class="dt-chips tabular">
-              <label class="dt-chip">
-                <span>${esc(D.formatearFechaCortaChip(f.fin_fecha))}</span>
-                <input type="date" id="form-fin-fecha" value="${esc(f.fin_fecha)}" min="${esc(f.inicio_fecha)}">
-              </label>
-              ${!f.todo_el_dia ? `
-                <label class="dt-chip">
-                  <span>${D.textoHora(f.fin_hora)}</span>
-                  <input type="time" id="form-fin-hora" value="${esc(f.fin_hora)}" step="300">
-                </label>
-              ` : ''}
-            </div>
-          </div>
-        ` : ''}
-      </div>
       ${f.duplicado ? `
         <div class="dup-fechas" role="group" aria-label="Mover la copia">
           ${[['Mañana', 1, 'd'], ['+1 semana', 7, 'd'], ['+1 mes', 1, 'm']].map(([txt, n, u]) =>
             `<button type="button" class="guest-pill" data-action="form-dup-fecha" data-n="${n}" data-u="${u}">${txt}</button>`).join('')}
-        </div>` : ''}`;
+        </div>` : ''}
+      <div class="dias-fila" role="radiogroup" aria-label="Próximos días">${botones.join('')}</div>
+      <div class="card-row">
+        <span class="card-row-label">${varios ? 'Empieza' : 'Otra fecha'}</span>
+        <div class="dt-chips">${fecha('form-inicio-fecha', f.inicio_fecha, '', varios ? 'Primer día' : 'Fecha')}</div>
+      </div>
+      ${f.tipo === 'recordatorio' ? '' : varios ? `
+        <div class="card-row">
+          <span class="card-row-label">Termina</span>
+          <div class="dt-chips">${fecha('form-fin-fecha', f.fin_fecha, f.inicio_fecha, 'Último día')}
+            <button type="button" class="pill-btn round" data-action="form-varios-dias" aria-label="Que sea de un solo día">${ICONOS.close}</button>
+          </div>
+        </div>` : '<button type="button" class="otro-agregar" data-action="form-varios-dias">+ Dura varios días</button>'}`;
+  }
+
+  function htmlHora(f) {
+    const esRec = f.tipo === 'recordatorio';
+    const varios = esDeVariosDiasForm(f);
+    const dur = duracionMin(f);
+    const hora = (id, valor, voz) => `
+          <label class="dt-chip tabular">
+            <span>${D.textoHora(valor)}</span>
+            <input type="time" id="${id}" value="${esc(valor)}" step="300" aria-label="${voz}">
+          </label>`;
+    return `
+      <div class="card-row">
+        <span class="card-row-label">Todo el día</span>
+        <button type="button" class="ios-switch ${f.todo_el_dia ? 'on' : ''}" role="switch" aria-label="Todo el día" aria-checked="${f.todo_el_dia}" data-action="form-toggle-allday">
+          <span class="ios-switch-knob"></span>
+        </button>
+      </div>
+      ${f.todo_el_dia ? '' : `
+        <div class="card-row">
+          <span class="card-row-label">${esRec ? 'Hora' : 'De'}</span>
+          <div class="dt-chips">${hora('form-inicio-hora', f.inicio_hora, esRec ? 'Hora' : 'Hora de inicio')}
+            ${esRec ? '' : `<span class="paso-a">a</span>${hora('form-fin-hora', f.fin_hora, 'Hora de fin')}`}
+          </div>
+        </div>
+        ${esRec || varios ? '' : `
+          <div class="card-row paso-dura" role="radiogroup" aria-label="Cuánto dura">
+            ${[30, 60, 90, 120, 180].map(m => `<button type="button" class="guest-pill tabular ${m === dur ? 'active' : ''}" role="radio" aria-checked="${m === dur}" data-action="form-dura" data-min="${m}">${m === 90 ? '1½ h' : textoDuracion(m)}</button>`).join('')}
+          </div>`}`}`;
+  }
+
+  /** Las opciones del selector, separadas por persona. */
+  const htmlOpcionesCalendario = () => gruposCalendarios(Store.calendariosActivos()).map(g =>
+    `<optgroup label="${esc(g.titulo)}">${g.cals.map(c => `<option value="${esc(c.id)}">${esc(c.nombre)}${Store.esPrivadoMio(c.id) ? ' (solo tú)' : ''}</option>`).join('')}</optgroup>`).join('');
+
+  function htmlPresetInvitados(f) {
+    const inv = f.invitados.trim();
+    const ambos = inv.includes('Mariana') && inv.includes('Arturo');
+    return [['Mariana, Arturo', 'Mariana y Arturo', ambos], ['Arturo', 'Solo Arturo', inv === 'Arturo'], ['Mariana', 'Solo Mariana', inv === 'Mariana'], ['', 'Sin invitados', !inv]].map(([v, txt, on]) =>
+      `<button type="button" class="guest-pill ${on ? 'active' : ''}" aria-pressed="${on}" data-action="form-guest-preset" data-val="${v}">${txt}</button>`).join('');
   }
 
   const opciones = (lista, elegida) => lista.map(([k, lbl]) =>
@@ -3624,7 +3741,7 @@
     const mes = medida && (r.freq === 'M' || r.freq === 'A') ? opcionesDelMes(f, r) : null;
     return `
       <div class="card-row">
-        <span class="card-row-label">Repetir</span>
+        <span class="card-row-label">Cada cuánto</span>
         ${htmlSelect('form-repeticion', 'Repetir', ['nunca', 'diario', 'laboral', 'semanal', 'quincenal', 'quincena_mes', 'mensual', 'anual']
           .map(k => [k, D.textoRepeticion(k)]).concat([['medida', 'A la medida']]), medida ? 'medida' : corto)}
       </div>
@@ -3777,7 +3894,7 @@
   }
 
   function htmlMonto(f) {
-    if (f.calendario_id !== 'finanzas' && !f.monto) return '';
+    if (!f.monto) return '';           // solo en eventos que ya lo tenían
     const espera = Store.S.conn.url && Store.S.servidorV6 === false && !Store.esPrivadoMio(f.calendario_id);
     return `
       <div class="card-group">
@@ -3789,122 +3906,53 @@
       </div>`;
   }
 
-  function resumenExtrasForm(f) {
-    const cal = obtenerCalendario(f.calendario_id);
-    return esc([
-      cal.id === 'novios' ? 'Juntos' : cal.nombre,
-      f.repeticion && f.repeticion !== 'nunca' ? 'Se repite' : '',
-      String(f.ubicacion || '').trim() ? 'Ubicación' : '',
-      f.avisos && String(f.avisos) !== 'sin' ? 'Con aviso' : ''
-    ].filter(Boolean).join(' · '));
-  }
-
   let formPintado = null;              // el formulario que está dibujado en la hoja
   function pintarSheetFormulario(header, body) {
     const f = UI.form;
-    ponerAvisoDeCalendario(f);
-    const esRec = f.tipo === 'recordatorio';
-    const calSel = obtenerCalendario(f.calendario_id);
-    const cals = Store.calendariosActivos();
-
+    if (formPintado === f && body.querySelector('.form-pasos')) {
+      repintarPartesForm();
+      return;
+    }
+    formPintado = f;
     header.innerHTML = `
       <button type="button" class="sheet-btn-cancel" data-action="close-sheet">Cancelar</button>
-      <h2 class="sheet-header-title" id="sheet-title">${f.duplicado ? 'Duplicar' : f.esNuevo ? 'Nuevo' : 'Editar'}</h2>
+      <h2 class="sheet-header-title" id="sheet-title"></h2>
       <button type="button" class="sheet-btn-primary" id="btn-save-event" data-action="save-form">Guardar</button>
     `;
 
-    const invitadosActuales = String(f.invitados || '');
-    const tieneAmbos = invitadosActuales.includes('Mariana') && invitadosActuales.includes('Arturo');
-    const soloMariana = invitadosActuales.trim() === 'Mariana';
-    const soloArturo = invitadosActuales.trim() === 'Arturo';
-
-    const tieneExtras = Boolean(
-      !f.esNuevo ||
-      (f.repeticion && f.repeticion !== 'nunca') ||
-      String(f.ubicacion || '').trim() ||
-      String(f.notas || '').trim()
-    );
-
-    // Al tocar algo de «Más opciones» se vuelve a pintar la hoja: la sección se queda como la dejó la persona
-    const masPintado = body.querySelector('.form-more');
-    const masAbierto = masPintado && formPintado === f ? masPintado.open : tieneExtras;
-    formPintado = f;
-
+    const paso = (id, cuerpo) => `
+        <section class="paso" id="paso-${id}" hidden>
+          <button type="button" class="paso-cab" id="paso-cab-${id}" data-action="form-abrir" data-paso="${id}" aria-controls="paso-cuerpo-${id}"></button>
+          <div class="paso-cuerpo" id="paso-cuerpo-${id}">${cuerpo}</div>
+        </section>`;
     body.innerHTML = `
-      ${f.recuperado ? '<div class="form-seguir"><span>Sigues donde te quedaste.</span><button type="button" data-action="form-de-cero">Empezar de cero</button></div>' : ''}
-      <div class="form-segmented" role="tablist" aria-label="Tipo de elemento">
-        <button type="button" class="form-seg-btn ${!esRec ? 'active' : ''}" data-action="form-set-type" data-val="evento">Evento</button>
-        <button type="button" class="form-seg-btn ${esRec ? 'active' : ''}" data-action="form-set-type" data-val="recordatorio">Recordatorio</button>
-      </div>
-
+      <div id="form-seguir"></div>
+      <div class="form-segmented" id="form-tipo" role="radiogroup" aria-label="Tipo"></div>
       <div>
-        <label class="section-caption" for="form-titulo-input" style="display:block">${f.esNuevo && !f.duplicado ? 'Título, fecha y hora' : 'Título'}</label>
+        <label class="section-caption" id="form-titulo-lbl" for="form-titulo-input" style="display:block"></label>
         <div class="card-group">
-          <input type="text" class="title-input" id="form-titulo-input" placeholder="${!f.esNuevo ? '' : esRec || f.calendario_id === 'finanzas' ? 'Ej. Pagar luz el 20' : 'Ej. Cena viernes 8 pm'}" value="${esc(f.titulo)}" maxlength="140" autocomplete="off" enterkeyhint="done">
+          <input type="text" class="title-input" id="form-titulo-input" maxlength="140" autocomplete="off">
         </div>
-        <div id="form-leido" aria-live="polite">${htmlEntendido(f)}</div>
+        <div id="form-leido" aria-live="polite"></div>
       </div>
-
-      <div id="form-para">${htmlParaQuien(f)}</div>
-
-      <div id="form-cuando">${htmlCuando(f)}</div>
-
-      <div id="form-monto">${htmlMonto(f)}</div>
-
-      <div id="form-disponibilidad">${htmlDisponibilidadFormulario(f)}</div>
-
-      <div id="form-propuesta">${htmlEnviarPropuesta(f)}</div>
-
-      <details class="form-more" ${masAbierto ? 'open' : ''}>
-        <summary class="form-more-summary">
-          <span class="form-more-left">
-            <span class="cal-dot-inline" id="form-punto-cal" style="background:${colorCal(calSel)}"></span>
-            <span>Más opciones</span>
-          </span>
-          <span class="form-more-meta">
-            <span id="form-resumen-extras">${resumenExtrasForm(f)}</span>
-            ${ICONOS.chevRight}
-          </span>
-        </summary>
-        <div class="form-more-body">
-          <div class="card-group">
-            <div id="form-repetir">${htmlRepetir(f)}</div>
-            <div class="card-row">
-              <span class="card-row-label">Calendario</span>
-              <div class="row-select-wrap">
-                <span class="cal-dot-inline" style="background:${colorCal(calSel)}"></span>
-                <select id="form-calendario" aria-label="Calendario">
-                  ${gruposCalendarios(cals).map(g => `<optgroup label="${esc(g.titulo)}">${g.cals.map(c => `<option value="${esc(c.id)}" ${f.calendario_id === c.id ? 'selected' : ''}>${esc(c.nombre)}${Store.esPrivadoMio(c.id) ? ' (solo tú)' : ''}</option>`).join('')}</optgroup>`).join('')}
-                </select>
-                ${ICONOS.chevRight}
-              </div>
-            </div>
-            <div id="form-avisos">${htmlAvisos(f)}</div>
-          </div>
-
-          <div class="card-group">
-            <div class="card-row">
-              <span class="card-row-label" aria-hidden="true">${ICONOS.pin}</span>
-              <input type="text" class="inline-input" id="form-ubicacion" placeholder="Ubicación o link de videollamada" value="${esc(f.ubicacion)}" autocomplete="off">
-            </div>
-            <div class="card-row">
-              <span class="card-row-label">${ICONOS.users}<span>Invitados</span></span>
-              <input type="text" class="inline-input" id="form-invitados" style="text-align:right" placeholder="Ninguno" value="${esc(f.invitados)}" autocomplete="off">
-            </div>
-            <div class="guest-chips-row">
-              <button type="button" class="guest-pill ${tieneAmbos ? 'active' : ''}" data-action="form-guest-preset" data-val="Mariana, Arturo">Mariana y Arturo</button>
-              <button type="button" class="guest-pill ${soloArturo ? 'active' : ''}" data-action="form-guest-preset" data-val="Arturo">Solo Arturo</button>
-              <button type="button" class="guest-pill ${soloMariana ? 'active' : ''}" data-action="form-guest-preset" data-val="Mariana">Solo Mariana</button>
-              <button type="button" class="guest-pill ${!invitadosActuales.trim() ? 'active' : ''}" data-action="form-guest-preset" data-val="">Sin invitados</button>
-            </div>
-          </div>
-
-          <div class="card-group">
-            <textarea class="notes-textarea" id="form-notas" placeholder="Notas o detalles adicionales…">${esc(f.notas)}</textarea>
-          </div>
-        </div>
-      </details>
+      <div class="form-pasos">
+        ${paso('dia', '<div id="form-dia"></div>')}
+        ${paso('hora', '<div id="form-hora"></div><div id="form-disponibilidad"></div>')}
+        ${paso('para', '<div id="form-para"></div>')}
+        <p class="form-faltan" id="form-faltan"></p>
+        <div id="form-propuesta"></div>
+        <div id="form-monto"></div>
+        ${paso('lugar', '<input type="text" class="inline-input" id="form-ubicacion" aria-label="Lugar" placeholder="Dirección o link de videollamada" autocomplete="off" enterkeyhint="done">')}
+        ${paso('repetir', '<div id="form-repetir"></div>')}
+        ${paso('invitados', '<input type="text" class="inline-input" id="form-invitados" aria-label="Invitados" placeholder="Nombres" autocomplete="off" enterkeyhint="done"><div class="guest-chips-row" id="form-preset"></div>')}
+        ${paso('notas', '<textarea class="notes-textarea" id="form-notas" aria-label="Notas" placeholder="Detalles…"></textarea>')}
+        ${paso('calendario', `<div class="row-select-wrap paso-select"><select id="form-calendario" aria-label="Calendario"></select>${ICONOS.chevRight}</div>`)}
+        ${paso('aviso', '<div id="form-avisos"></div>')}
+        <div class="form-agregar" id="form-agregar" role="group" aria-label="Agregar"></div>
+      </div>
+      <button type="button" class="btn-block primary-white paso-seguir" id="form-seguir-btn" data-action="form-siguiente"></button>
     `;
+    repintarPartesForm();
   }
 
   /** Cambia el inicio y recorre el fin para que el evento conserve su duración. */
@@ -3956,7 +4004,7 @@
     if (n) UI.form.notas = n.value;
     const m = document.getElementById('form-monto-input');
     if (m) UI.form.monto = m.value;
-    if (cal) UI.form.calendario_id = cal.value;
+    if (cal && cal.value) UI.form.calendario_id = cal.value;
   }
 
   async function guardarFormularioActual() {
@@ -4155,9 +4203,9 @@
       </div>
 
       ${!esAuto ? `
-        <button type="button" class="btn-block ${!inst.completado && (inst.tipo === 'recordatorio' || inst.calendarioId === 'finanzas') ? 'primary-white' : ''}" data-action="toggle-complete-detail" data-event-id="${esc(inst.eventoId)}" data-date="${inst.fecha}" data-occ="${inst.fechaOcurrencia}">
+        <button type="button" class="btn-block ${!inst.completado && inst.tipo === 'recordatorio' ? 'primary-white' : ''}" data-action="toggle-complete-detail" data-event-id="${esc(inst.eventoId)}" data-date="${inst.fecha}" data-occ="${inst.fechaOcurrencia}">
           ${ICONOS.check}
-          <span>${inst.completado ? 'Marcar como pendiente' : (inst.calendarioId === 'finanzas' ? 'Marcar pago realizado' : 'Marcar como completado')}</span>
+          <span>${inst.completado ? 'Marcar como pendiente' : 'Marcar como completado'}</span>
         </button>
 
         <div class="${bloqueado ? '' : 'btn-row-2'}">
@@ -4433,8 +4481,6 @@
           <div class="card-group">${g.cals.map(renderFilaCal).join('')}</div>
         </section>`).join('')}
 
-      ${cals.some(c => c.id === 'finanzas') ? `<button type="button" class="btn-block" data-action="open-finanzas">${ICONOS.card}<span>Abrir Finanzas</span></button>` : ''}
-
       <div style="display:flex;align-items:center;justify-content:space-between;">
         <span class="tabular" style="font-size:13px;color:var(--muted)">
           ${visibles.size} de ${cals.length} calendarios visibles
@@ -4449,12 +4495,14 @@
           <div class="field-stack">
             <label for="new-cal-name">Nuevo calendario</label>
             <input type="text" id="new-cal-name" class="field-input" placeholder="Ej. Viajes, Boda, Hogar…" value="${esc(UI.nuevoCalNombre)}" maxlength="40">
+            <div class="cal-resto">
             <div class="color-swatches">
               ${PALETA_CALENDARIOS.map(col => `
                 <button type="button" class="color-swatch ${UI.nuevoCalColor === col ? 'active' : ''}" style="background:${colorEditorial('', col)}" data-action="pick-cal-color" data-color="${col}" aria-label="Color ${col}"></button>
               `).join('')}
             </div>
             ${htmlDuenoCal({ dueno: UI.nuevoCalDueno, solo: UI.nuevoCalSolo })}
+            </div>
             <div class="btn-row-2" style="margin-top:6px">
               <button type="button" class="btn-block" data-action="cancel-new-cal">Cancelar</button>
               <button type="button" class="btn-block primary-white" data-action="create-new-cal">Crear</button>
@@ -4764,7 +4812,7 @@
     body.innerHTML = `
       <div class="search-box-wrap">
         ${ICONOS.search}
-        <input type="search" class="inline-input" id="search-global-input" aria-label="Buscar en la agenda" placeholder="Evento, pago, cumpleaños, lugar…" value="${esc(UI.busquedaQ)}" autocomplete="off">
+        <input type="search" class="inline-input" id="search-global-input" aria-label="Buscar en la agenda" placeholder="Evento, cumpleaños, lugar…" value="${esc(UI.busquedaQ)}" autocomplete="off">
       </div>
       <div id="search-results-container">${htmlResultadosBusqueda()}</div>
     `;
@@ -5015,8 +5063,7 @@
       vistos.add(k);
       return true;
     });
-    const pagos = Store.esPrivadoDeOtro('finanzas') ? [] : pagosEnRango(lunes, domingo);
-    return { hoy, domingo, planes, pagos };
+    return { hoy, domingo, planes };
   }
 
   /** Ratos de 2 horas o más para los dos: entre semana desde las 5 pm; en fin de semana, todo el día. */
@@ -5034,7 +5081,6 @@
   function pintarSheetResumen(header, body) {
     const lunes = UI.sheet.lunes;
     const r = datosResumen(lunes);
-    const tot = totalesPagos(r.pagos);
     const huecos = hayPlanesCapturados() && seVeAgendaPareja() ? huecosDeSemana(lunes, r.domingo) : [];
     const actual = D.inicioSemanaLunes(r.hoy);
 
@@ -5056,14 +5102,12 @@
       </section>`;
 
     body.innerHTML = `
-      <div class="fin-month-nav">
+      <div class="res-nav">
         <button type="button" class="nav-step-btn" data-action="step-resumen" data-delta="-7" aria-label="Semana anterior">${ICONOS.chevLeft}</button>
         <h3>${lunes === actual ? 'Esta semana' : textoRangoDias(lunes, 7)}</h3>
         <button type="button" class="nav-step-btn" data-action="step-resumen" data-delta="7" aria-label="Semana siguiente">${ICONOS.chevRight}</button>
       </div>
       ${bloque('Planes juntos', r.planes.length || '', r.planes.map(it => fila(it, esPropuestaPendiente(it) ? 'Por confirmar' : it.todoElDia ? 'Todo el día' : D.textoHora(it.iniMinDia))).join(''), 'Ninguno esta semana.')}
-      ${Store.esPrivadoDeOtro('finanzas') ? '' : bloque('Pagos', tot.pendiente ? `${textoMonto(tot.pendiente)} por pagar` : r.pagos.length ? `${r.pagos.filter(p => p.completado).length} de ${r.pagos.length} listos` : '',
-        r.pagos.map(it => fila(it, it.completado ? 'Pagado' : Number(it.origen.monto) ? textoMonto(it.origen.monto) : 'Pendiente')).join(''), 'Sin pagos esta semana.')}
       ${r.domingo < r.hoy ? '' : bloque('Huecos para los dos', '', huecos.slice(0, 5).map(h => `
         <button type="button" class="res-fila" data-action="propose-on" data-date="${h.fecha}" data-min="${h.a}">
           <span class="res-dia">${esc(fechaCorta(h.fecha))}</span>
@@ -5071,83 +5115,6 @@
           <span class="res-dato">Proponer</span>
         </button>`).join(''), hayPlanesCapturados() ? 'Sin ratos de 2 horas o más.' : 'Agreguen sus planes para compararlos.')}
       ${r.domingo < r.hoy ? '' : '<button type="button" class="btn-block" data-action="open-hueco">Buscar otro hueco</button>'}
-    `;
-  }
-
-  /* --- 7. Finanzas del mes: cortes y pagos en una sola lista --- */
-  function pintarSheetFinanzas(header, body) {
-    const sh = UI.sheet;
-    const anio = sh.anio;
-    const mes = sh.mes;
-    const hoy = D.hoyYmd();
-    const desde = `${anio}-${D.pad2(mes + 1)}-01`;
-    const hasta = `${anio}-${D.pad2(mes + 1)}-${D.pad2(D.diasEnMes(anio, mes))}`;
-    const items = pagosEnRango(desde, hasta);
-    const tot = totalesPagos(items);
-    const hechos = items.filter(it => it.completado);
-    const pendientes = items.filter(it => !it.completado);
-    const finSemana = D.sumarDias(hoy, 7);
-    const grupos = [
-      ['Atrasados', pendientes.filter(it => it.fecha < hoy)],
-      ['Hoy', pendientes.filter(it => it.fecha === hoy)],
-      ['Próximos 7 días', pendientes.filter(it => it.fecha > hoy && it.fecha <= finSemana)],
-      ['Más adelante', pendientes.filter(it => it.fecha > finSemana)],
-      ['Hechos', hechos]
-    ].filter(g => g[1].length);
-    const siguiente = pendientes.find(it => it.fecha >= hoy) || pendientes[0];
-    const color = obtenerCalendario('finanzas').color;
-
-    header.innerHTML = `
-      <button type="button" class="sheet-btn-cancel" data-action="close-sheet">Cerrar</button>
-      <h2 class="sheet-header-title" id="sheet-title">Finanzas</h2>
-      ${Store.esPrivadoMio('finanzas') ? `<span class="private-chip">${ICONOS.lock}<span>Solo tú</span></span>` : '<span style="min-width:68px"></span>'}
-    `;
-
-    const fila = it => {
-      const d = D.parseYmd(it.fecha);
-      const nota = String(it.notas || '').split('\n')[0].trim();
-      const atrasado = !it.completado && it.fecha < hoy;
-      return `
-        <div class="fin-row ${it.completado ? 'done' : ''}">
-          <span class="fin-date tabular ${atrasado ? 'late' : ''}"><small>${D.DIAS_CORTOS[D.indiceLunes(d)]}</small><b>${d.getDate()}</b></span>
-          <button type="button" class="fin-main" data-action="open-detail" data-event-id="${esc(it.eventoId)}" data-date="${it.fecha}">
-            <span class="fin-title">${esc(it.titulo)}</span>
-            <span class="fin-sub">${esc(nota || (it.completado ? 'Hecho' : textoRelativoDias(it.fecha)))}</span>
-          </button>
-          ${Number(it.origen.monto) ? `<b class="fin-monto tabular">${textoMonto(it.origen.monto)}</b>` : ''}
-          <button type="button" class="check-circle ${it.completado ? 'checked' : ''}" style="--cal:${color}" data-action="toggle-complete-fin" data-event-id="${esc(it.eventoId)}" data-occ="${it.fechaOcurrencia}" aria-label="${it.completado ? 'Marcar como pendiente' : 'Marcar como pagado'}" aria-pressed="${it.completado}">
-            ${it.completado ? ICONOS.check : ''}
-          </button>
-        </div>`;
-    };
-
-    body.innerHTML = `
-      <div class="fin-month-nav">
-        <button type="button" class="nav-step-btn" data-action="step-fin-month" data-delta="-1" aria-label="Mes anterior">${ICONOS.chevLeft}</button>
-        <h3>${D.MESES[mes]} ${anio}</h3>
-        <button type="button" class="nav-step-btn" data-action="step-fin-month" data-delta="1" aria-label="Mes siguiente">${ICONOS.chevRight}</button>
-      </div>
-      ${items.length ? `<div class="fin-summary" style="--cal:${color}">
-        ${tot.total ? `
-          <div class="fin-summary-top"><b class="tabular">${textoMonto(tot.total)}</b><span>Total del mes</span></div>
-          <div class="fin-bar" role="img" aria-label="${tot.pct} % pagado"><i style="width:${tot.pct}%"></i></div>
-          <div class="fin-cifras tabular">
-            <span><small>Pagado</small><b>${textoMonto(tot.pagado)}</b></span>
-            <span><small>Pendiente</small><b>${textoMonto(tot.pendiente)}</b></span>
-            <span><small>Avance</small><b>${tot.pct} %</b></span>
-          </div>
-          <p>${hechos.length} de ${items.length} listos${tot.sinMonto ? ` · ${tot.sinMonto} sin monto, no ${tot.sinMonto === 1 ? 'suma' : 'suman'}` : ''}</p>` : `
-          <div class="fin-summary-top"><b class="tabular">${hechos.length} de ${items.length} listos</b><span class="tabular">${tot.pct} %</span></div>
-          <div class="fin-bar"><i style="width:${tot.pct}%"></i></div>
-          ${items.length ? '<p>Ponles monto para ver el total del mes.</p>' : ''}`}
-        ${siguiente ? `<p>Siguiente: <b>${esc(siguiente.titulo)}</b> · ${esc(fechaCorta(siguiente.fecha))} (${esc(textoRelativoDias(siguiente.fecha))})</p>` : '<p>Todo al día este mes.</p>'}
-      </div>` : ''}
-      ${grupos.length ? grupos.map(([titulo, lista]) => `
-        <section>
-          <p class="section-caption">${esc(titulo)}</p>
-          <div class="card-group">${lista.map(fila).join('')}</div>
-        </section>`).join('') : `<div class="empty-day-box">No hay cortes ni pagos en ${D.MESES[mes].toLowerCase()}.</div>`}
-      <button type="button" class="btn-block primary-white" data-action="new-pago" data-date="${hoy >= desde && hoy <= hasta ? hoy : desde}">Agregar pago</button>
     `;
   }
 
@@ -5549,7 +5516,7 @@
   async function manejarAccion(accion, el, ev) {
     const menuPrevio = UI.menu;
     if (menuPrevio && !accion.startsWith('ver-')) cerrarMenu(accion === 'close-menu');
-    if (UI.form && accion.startsWith('form-') && accion !== 'form-tal-cual' && accion !== 'form-sugerencia') {
+    if (UI.form && accion.startsWith('form-') && accion !== 'form-tal-cual' && accion !== 'form-sugerencia' && accion !== 'form-de-cero') {
       sincronizarCamposFormEnMemoria();
       fijarLoEntendido();
     }
@@ -5573,7 +5540,57 @@
         if (!molde) return;
         sincronizarCamposFormEnMemoria();
         aplicarSugerencia(molde);
-        document.getElementById('form-titulo-input').value = UI.form.titulo;
+        mostrarPaso();
+        break;
+      }
+
+      case 'form-abrir': {
+        const id = el.dataset.paso;
+        if (pasosForm(UI.form).abierto === id) pasoContestado(id);
+        else {
+          UI.form.abierto = id;
+          mostrarPaso();
+        }
+        break;
+      }
+
+      case 'form-siguiente':
+        pasoContestado(pasosForm(UI.form).abierto);
+        break;
+
+      case 'form-dia': {
+        const f = UI.form;
+        const antes = f.inicio_fecha;
+        let hora = f.inicio_hora;
+        if (f.esNuevo && !f.horaElegida && !f.todo_el_dia) {
+          // La hora todavía es una sugerencia: que tenga sentido para ese día
+          const s = horaInicialSugerida(el.dataset.date);
+          if (s.fecha === el.dataset.date) hora = `${D.pad2(s.hora)}:00`;
+        }
+        moverInicioForm(el.dataset.date, hora);
+        ajustarReglaAFecha(f, antes);
+        pasoContestado('dia');
+        break;
+      }
+
+      case 'form-varios-dias': {
+        const f = UI.form;
+        if (esDeVariosDiasForm(f)) {
+          f.variosDias = false;
+          cuadrarFin(f);
+        } else {
+          f.variosDias = true;
+          f.fin_fecha = D.sumarDias(f.inicio_fecha, 1);
+        }
+        repintarPartesForm();
+        break;
+      }
+
+      case 'form-dura': {
+        const f = UI.form;
+        const ini = D.hmAMinutos(f.inicio_hora);
+        fijarHorario(f, f.inicio_fecha, ini, ini + Number(el.dataset.min));
+        f.horaElegida = true;
         repintarPartesForm();
         break;
       }
@@ -5600,7 +5617,7 @@
           ? (n === 1 ? D.sumarDias(D.hoyYmd(), 1) : D.sumarDias(f.fechaOriginal, n))
           : D.formatYmd(new Date(mes.getFullYear(), mes.getMonth(), Math.min(d.getDate(), D.diasEnMes(mes.getFullYear(), mes.getMonth()))));
         moverInicioForm(destino, f.inicio_hora);
-        pintarSheet();
+        pasoContestado('dia');
         break;
       }
 
@@ -6110,13 +6127,20 @@
         UI.form.tipo = el.dataset.val === 'recordatorio' ? 'recordatorio' : 'evento';
         if (UI.form.esNuevo && UI.form.tipo === 'recordatorio' && UI.form.calendario_id === 'novios') {
           UI.form.calendario_id = 'recordatorios';
+        } else if (UI.form.esNuevo && UI.form.tipo === 'evento' && UI.form.calendario_id === 'recordatorios' && UI.form.para) {
+          aplicarParaEnFormulario(UI.form.para);
         }
         pintarSheet();
         break;
 
       case 'form-toggle-allday':
-        UI.form.todo_el_dia = !UI.form.todo_el_dia;
-        UI.form.horaElegida = !UI.form.todo_el_dia;
+        {
+          const f = UI.form;
+          const varios = esDeVariosDiasForm(f);
+          f.todo_el_dia = !f.todo_el_dia;
+          f.horaElegida = !f.todo_el_dia;
+          if (!varios) cuadrarFin(f);
+        }
         pintarSheet();
         break;
 
@@ -6147,10 +6171,11 @@
         const min = parseInt(el.dataset.min, 10);
         const hora = isNaN(min) ? horaParaProponer(fecha) : Math.min(22, Math.ceil(min / 60));
         iniciarFormularioNuevo({ fecha, hora, para: 'juntos' });
-        if (UI.form) {
-          UI.form.enviarPropuesta = true;
-          pintarSheet();
-        }
+        // El día y la hora que solo son una sugerencia se preguntan
+        if (isNaN(min)) UI.form.vistos.hora = false;
+        if (el.classList.contains('next-plan')) UI.form.vistos.dia = false;
+        UI.form.enviarPropuesta = true;
+        pintarSheet();
         break;
       }
 
@@ -6246,12 +6271,6 @@
         pintarSheet();
         break;
 
-      case 'new-pago':
-        iniciarFormularioNuevo({ fecha: el.dataset.date, todo_el_dia: true });
-        Object.assign(UI.form, { calendario_id: 'finanzas', para: '', invitados: '' });
-        pintarSheet();
-        break;
-
       case 'proposal-reject':
         if (!global.confirm('¿Rechazar esta propuesta? Dejará de verse en el calendario.')) return;
         Store.responderPropuesta(el.dataset.eventId, 'rechazada');
@@ -6284,31 +6303,9 @@
         break;
       }
 
-      case 'open-finanzas': {
-        ev.stopPropagation();
-        const base = UI.nivel === 'anio' ? D.hoyYmd() : UI.fechaSel;
-        const d = D.parseYmd(base);
-        abrirSheet({ tipo: 'finanzas', anio: d.getFullYear(), mes: d.getMonth() });
-        break;
-      }
-
-      case 'step-fin-month': {
-        if (!UI.sheet) return;
-        const dt = new Date(UI.sheet.anio, UI.sheet.mes + (parseInt(el.dataset.delta, 10) || 0), 1);
-        UI.sheet.anio = dt.getFullYear();
-        UI.sheet.mes = dt.getMonth();
-        pintarSheet();
-        break;
-      }
-
-      case 'toggle-complete-fin':
-        Store.alternarCompletadoInstancia(el.dataset.eventId, el.dataset.occ);
-        pintarSheet();
-        break;
-
       case 'form-set-para':
         aplicarParaEnFormulario(el.dataset.val);
-        pintarSheet();
+        pasoContestado('para');
         break;
 
       case 'form-toggle-proposal':
@@ -6387,17 +6384,20 @@
         const antes = UI.form.inicio_fecha;
         moverInicioForm(t.value, UI.form.inicio_hora);
         ajustarReglaAFecha(UI.form, antes);
-        actualizarCuando();
+        repintarPartesForm();
       } else if (t.id === 'form-fin-fecha' && t.value) {
         UI.form.fin_fecha = t.value;
-        actualizarCuando();
+        repintarPartesForm();
       } else if (t.id === 'form-inicio-hora' && t.value) {
         UI.form.horaElegida = true;
         moverInicioForm(UI.form.inicio_fecha, t.value);
-        actualizarCuando();
+        repintarPartesForm();
       } else if (t.id === 'form-fin-hora' && t.value) {
+        const varios = esDeVariosDiasForm(UI.form);
         UI.form.fin_hora = t.value;
-        actualizarCuando();
+        UI.form.horaElegida = true;
+        if (!varios) cuadrarFin(UI.form);
+        repintarPartesForm();
       } else if (t.id === 'form-calendario') {
         UI.form.calendario_id = t.value;
         UI.form.para = paraDesdeCalendario(t.value);
@@ -6418,6 +6418,7 @@
 
     document.addEventListener('input', ev => {
       if (ev.target && ev.target.id === 'form-titulo-input' && UI.form) {
+        UI.form.escribiendo = true;
         sincronizarCamposFormEnMemoria();
         interpretarFormulario();
         repintarPartesForm();
@@ -6473,8 +6474,19 @@
       }
       if (ev.key === 'Enter' && !ev.isComposing && ev.target && ev.target.id === 'form-titulo-input') {
         ev.preventDefault();
-        if (UI.form && UI.form.esNuevo && !UI.form.duplicado) guardarFormularioActual();
+        const f = UI.form;
+        if (!f) return;
+        // Con la fecha en el mismo renglón («Cena viernes 8 pm») o ya todo contestado, Enter guarda
+        const { abierto } = pasosForm(f);
+        if (f.esNuevo && !f.duplicado && (f.entendido || !abierto)) guardarFormularioActual();
+        else if (abierto) mostrarPaso();
         else ev.target.blur();
+        return;
+      }
+      if (ev.key === 'Enter' && !ev.isComposing && UI.form && ev.target && ev.target.matches && ev.target.matches('.paso-cuerpo input')) {
+        ev.preventDefault();
+        ev.target.blur();              // que el campo avise su último cambio
+        manejarAccion('form-siguiente', ev.target, ev);
         return;
       }
       if (ev.key === 'Enter' && ev.target && ev.target.id === 'note-input') {
@@ -6643,7 +6655,7 @@
         soltarDia();
         if (!fecha) return;
         if (e.cancelable) e.preventDefault();
-        iniciarFormularioNuevo({ fecha });
+        iniciarFormularioNuevo({ fecha, dia: true });
       }, { passive: false });
       stage.addEventListener('contextmenu', e => { if (e.target.closest('.m-dia')) e.preventDefault(); });
       stage.addEventListener('touchcancel', finalizarSwipeStage, { passive: true });
@@ -6868,7 +6880,7 @@
       } else {
         datosVersion++;
         renderTodo(false);
-        if (UI.sheet && ['calendarios', 'detalle', 'sync', 'bandeja', 'finanzas', 'resumen', 'hueco'].indexOf(UI.sheet.tipo) >= 0 &&
+        if (UI.sheet && ['calendarios', 'detalle', 'sync', 'bandeja', 'resumen', 'hueco'].indexOf(UI.sheet.tipo) >= 0 &&
             !escribiendoEnSheet()) {
           pintarSheet();
         }

@@ -65,22 +65,16 @@
     }
   }
 
-  const ALTERNAR = ['toggle-complete', 'toggle-complete-detail', 'toggle-complete-fin'];
+  const ALTERNAR = ['toggle-complete', 'toggle-complete-detail'];
 
-  // Se escucha antes que la app (captura) para recordar cómo estaba la barra de pagos
+  // Se escucha antes que la app (captura) para saber si ya estaba hecho
   document.addEventListener('click', ev => {
     const el = ev.target.closest && ev.target.closest('[data-action]');
     if (!el || ALTERNAR.indexOf(el.dataset.action) < 0) return;
     const { action, eventId, occ } = el.dataset;
-    const barra = document.querySelector('#sheet-body .fin-bar i');
-    const antes = barra && barra.style.width;
     const estabaHecho = el.getAttribute('aria-pressed') === 'true' || /pendiente/.test(el.textContent);
     // La app ya volvió a pintar cuando corre este cuadro
     global.requestAnimationFrame(() => {
-      const nueva = document.querySelector('#sheet-body .fin-bar i');
-      if (antes && puede(nueva) && antes !== nueva.style.width) {
-        nueva.animate([{ width: antes }, { width: nueva.style.width }], { duration: 650, easing: SUAVE });
-      }
       if (estabaHecho) return;
       const nuevo = Array.from(document.querySelectorAll(`[data-action="${action}"]`))
         .find(x => x.dataset.eventId === eventId && x.dataset.occ === occ);
@@ -88,13 +82,13 @@
     });
   }, true);
 
-  /** Cambiar de mes en Finanzas o de semana en Resumen: cifras y lista entran juntas desde ese lado. */
+  /** Cambiar de semana en Resumen: cifras y lista entran juntas desde ese lado. */
   document.addEventListener('click', ev => {
-    const el = ev.target.closest && ev.target.closest('[data-action="step-fin-month"], [data-action="step-resumen"]');
+    const el = ev.target.closest && ev.target.closest('[data-action="step-resumen"]');
     if (!el || quieto()) return;
     const lado = Number(el.dataset.delta) < 0 ? -1 : 1;
     global.requestAnimationFrame(() => {
-      const nav = document.querySelector('#sheet-body .fin-month-nav');
+      const nav = document.querySelector('#sheet-body .res-nav');
       if (!nav) return;
       // Las flechas no se mueven: así se pueden tocar varias veces seguidas
       [nav.querySelector('h3')].concat(Array.from(nav.parentElement.children).filter(x => x !== nav)).forEach(x => {

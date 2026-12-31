@@ -23,9 +23,10 @@
     arturo: calId => duenoCalendario(calId) === 'Arturo',
     mariana: calId => duenoCalendario(calId) === 'Mariana',
     juntos: calId => calId === 'novios' || (!IDS_CALENDARIOS_BASE.has(calId) && !duenoCalendario(calId)),
-    finanzas: calId => calId === 'finanzas',
     lista: calId => (P.focoCals || []).indexOf(calId) >= 0
   };
+  // Ya no se muestran en la app. La hoja conserva el calendario y sus eventos, sin tocarlos
+  const RETIRADOS = new Set(['finanzas']);
   const COLOR_DEFECTO = '#FF6B8B';
   // Sincronización completa (no incremental) al menos cada 6 horas
   const INTERVALO_SYNC_COMPLETA_MS = 6 * 3600 * 1000;
@@ -149,6 +150,11 @@
     return !!d && d !== (P.perfil || '');
   }
 
+  /** Lo que este teléfono no enseña en ningún lado: lo privado de la otra persona y lo retirado. */
+  function fueraDeVista(calId) {
+    return RETIRADOS.has(calId) || esPrivadoDeOtro(calId);
+  }
+
   function esPrivadoMio(calId) {
     const d = duenoPrivado(calId);
     return !!d && d === (P.perfil || '');
@@ -166,9 +172,9 @@
     return c.privado_de || (c.grupo === 'arturo' ? 'Arturo' : c.grupo === 'mariana' ? 'Mariana' : '');
   }
 
-  /** Calendarios que existen para este teléfono: los que la pareja dejó solo para sí, no. */
+  /** Calendarios que existen para este teléfono: ni los que la pareja dejó solo para sí ni los retirados. */
   function calendariosActivos() {
-    return S.calendarios.filter(c => !c.borrado && !esPrivadoDeOtro(c.id));
+    return S.calendarios.filter(c => !c.borrado && !fueraDeVista(c.id));
   }
 
   /** El filtro rápido en uso, o null. Uno que ya no deja ver ningún calendario no cuenta. */
@@ -185,7 +191,7 @@
     return calId => {
       let ve = yaVistos.get(calId);
       if (ve === undefined) {
-        ve = !ocultos.has(calId) && !esPrivadoDeOtro(calId) && (!foco || foco(calId));
+        ve = !ocultos.has(calId) && !fueraDeVista(calId) && (!foco || foco(calId));
         yaVistos.set(calId, ve);
       }
       return ve;
@@ -1676,7 +1682,7 @@
       return new Set(calendariosActivos().filter(c => !ocultos.has(c.id)).map(c => c.id));
     },
     eventosVisibles: () => {
-      const ajenos = new Set(S.calendarios.filter(c => esPrivadoDeOtro(c.id)).map(c => c.id));
+      const ajenos = new Set(S.calendarios.filter(c => esPrivadoDeOtro(c.id)).map(c => c.id).concat(...RETIRADOS));
       return S.eventos.filter(e => !ajenos.has(e.calendario_id));
     },
     /** Historial sin lo oculto, también si el evento pasó después a un calendario oculto. */
@@ -1684,7 +1690,7 @@
       const porId = new Map(S.eventos.map(e => [e.id, e]));
       return (S.cambiosRecientes || []).filter(ch => {
         const ev = porId.get(String(ch.entidad_id));
-        return !esPrivadoDeOtro(String(ch.calendario_id || '')) && !(ev && esPrivadoDeOtro(ev.calendario_id));
+        return !fueraDeVista(String(ch.calendario_id || '')) && !(ev && fueraDeVista(ev.calendario_id));
       }).map(ch => {
         // La hoja tapa estos títulos para los dos: su dueño los toma de su propia copia
         const ev = ch.titulo === TITULO_PRIVADO && porId.get(String(ch.entidad_id));
@@ -1708,11 +1714,11 @@
     /** Para los avisos: el filtro rápido es para mirar, no debe callar a los demás calendarios. */
     filtroAvisos: () => {
       const ocultos = new Set(P.ocultos || []);
-      return calId => !ocultos.has(calId) && !esPrivadoDeOtro(calId);
+      return calId => !ocultos.has(calId) && !fueraDeVista(calId);
     },
     /** ¿Ese filtro rápido dejaría ver algún calendario? */
     hayFoco: foco => calendariosActivos().some(c => FOCOS[foco](c.id)),
-    /** Filtro rápido: 'todos' | 'arturo' | 'mariana' | 'juntos' | 'finanzas' */
+    /** Filtro rápido: 'todos' | 'arturo' | 'mariana' | 'juntos' */
     fijarFoco: foco => {
       P.foco = FOCOS[foco] ? foco : 'todos';
       guardarPrefs();
