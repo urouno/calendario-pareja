@@ -47,7 +47,7 @@
    * Los demás calendarios guardan su color de siempre en la hoja; aquí solo se muestra
    * su versión suavizada (la hoja no cambia).
    */
-  const COLORES_IDENTIDAD = { arturo: '#3956B8', mariana: '#B04F38', novios: '#80528B' };
+  const COLORES_IDENTIDAD = { arturo: '#3956B8', mariana: '#B04F38', novios: '#80528B', finanzas: '#39735D' };
   const COLORES_SUAVIZADOS = {
     '#FF6B8B': '#B5536B', '#38BDF8': '#3F7FA8', '#A78BFA': '#7A68B0', '#34D399': '#3F8A63',
     '#FBBF24': '#A88A2E', '#2DD4BF': '#3F8A86', '#FB923C': '#B07436', '#F472B6': '#A8577F',
@@ -55,7 +55,7 @@
   };
 
   /* Los mismos tonos para la apariencia oscura: más claros, para que se lean sobre fondo oscuro */
-  const IDENTIDAD_OSCURA = { arturo: '#93A7F2', mariana: '#E5937A', novios: '#CDA2D9' };
+  const IDENTIDAD_OSCURA = { arturo: '#93A7F2', mariana: '#E5937A', novios: '#CDA2D9', finanzas: '#82BFA4' };
   const SUAVIZADOS_OSCUROS = {
     '#FF6B8B': '#E890A4', '#38BDF8': '#82BEE0', '#A78BFA': '#B5A5E6', '#34D399': '#8CCB9F',
     '#FBBF24': '#D9BD66', '#2DD4BF': '#7FC7C2', '#FB923C': '#E0A871', '#F472B6': '#DE93B8',
@@ -332,13 +332,14 @@
     return `<span class="avatar" style="--av:${color};width:${t}px;height:${t}px;font-size:${Math.max(12, Math.round(t * 0.46))}px" aria-hidden="true">${p === 'ambos' ? ICONOS.heart : esc(txt)}</span>`;
   }
 
-  /** ¿De quién es esta instancia? 'Arturo' | 'Mariana' | 'ambos' | 'festivo' */
+  /** ¿De quién es esta instancia? 'Arturo' | 'Mariana' | 'ambos' | 'finanzas' | 'festivo' */
   function duenoInstancia(inst) {
     const cal = inst.calendarioId;
     if (inst.esFestivoAuto || cal === 'festivos_mx') return 'festivo';
     if (cal === 'arturo') return 'Arturo';
     if (cal === 'mariana') return 'Mariana';
     if (cal === 'novios') return 'ambos';
+    if (cal === 'finanzas') return 'finanzas';
     const suyo = Store.duenoCalendario(cal);
     if (suyo) return suyo;
     const inv = String(inst.invitados || '');
@@ -778,7 +779,8 @@
       { id: 'todos', nombre: 'Todos', color: '' },
       { id: 'arturo', nombre: obtenerCalendario('arturo').nombre, color: colorPersona('Arturo') },
       { id: 'mariana', nombre: obtenerCalendario('mariana').nombre, color: colorPersona('Mariana') },
-      { id: 'juntos', nombre: 'Juntos', color: colorJuntos() }
+      { id: 'juntos', nombre: 'Juntos', color: colorJuntos() },
+      { id: 'finanzas', nombre: 'Finanzas', color: obtenerCalendario('finanzas').color }
     ].filter(o => o.id === 'todos' || Store.hayFoco(o.id));
   }
 
@@ -1540,7 +1542,7 @@
     const porFecha = new Map();
     instanciasAnio.forEach(it => {
       if (it.esFestivoAuto || estadoPropuesta(it) === 'rechazada') return;
-      const d = porFecha.get(it.fecha) || { Arturo: 0, ambos: 0, Mariana: 0 };
+      const d = porFecha.get(it.fecha) || { Arturo: 0, ambos: 0, Mariana: 0, finanzas: 0 };
       d[duenoInstancia(it)]++;
       porFecha.set(it.fecha, d);
     });
@@ -1570,6 +1572,7 @@
         celdas += `
           <div class="mini-day tabular ${franjas ? 'con-planes' : ''} ${wknd ? 'wknd' : ''} ${esHoy ? 'is-today' : ''}" ${franjas ? `style="--franjas:${franjas}"` : ''}>
             <span>${d}</span>
+            ${cuenta && cuenta.finanzas && !esHoy ? '<i class="mini-day-dot"></i>' : ''}
           </div>
         `;
       }
@@ -1587,6 +1590,7 @@
       <section class="year-grid" id="year-grid">${htmlMeses}</section>
       <div class="heat-legend" aria-hidden="true">
         ${DUENOS_COLOR.map(d => `<i style="background:${tonoDueno(d, 2)}"></i><span>${esc(nombreDueno(d))}</span>`).join('')}
+        <i class="heat-pago"></i><span>Pagos</span>
         <span class="heat-legend-sep"></span><i class="heat-1"></i><i class="heat-2"></i><i class="heat-3"></i><span>Más</span>
       </div>
     `;
@@ -1644,7 +1648,7 @@
     const d = duenoInstancia(it);
     const marca = d === 'Arturo' || d === 'Mariana' || d === 'ambos'
       ? htmlAvatar(d, 22)
-      : `<span class="avatar" style="--av:${obtenerCalendario(it.calendarioId).color}" aria-hidden="true">★</span>`;
+      : `<span class="avatar" style="--av:${obtenerCalendario(it.calendarioId).color}" aria-hidden="true">${d === 'finanzas' ? ICONOS.card : '★'}</span>`;
     const quien = d === 'ambos' ? 'Juntos' : d === 'Arturo' || d === 'Mariana' ? d : obtenerCalendario(it.calendarioId).nombre;
     const cuando = it.todoElDia ? 'Todo el día' : it.fecha > it.fechaOcurrencia ? `hasta ${D.textoHora(it.finMinDia)}` : D.textoHora(it.iniMinDia);
     return `
@@ -1862,7 +1866,7 @@
     return `<span class="m-rayas">${evs.slice(0, 3).map(e => `<i class="${e.tipo === 'recordatorio' ? 'reminder' : ''}" style="background:${colorEnMes(e)}"></i>`).join('')}${evs.length > 3 ? `<b>+${evs.length - 3}</b>` : ''}</span>`;
   }
 
-  /** En Mes el color dice de quién es. Los festivos conservan el de su calendario. */
+  /** En Mes el color dice de quién es. Pagos y festivos conservan el de su calendario. */
   function colorEnMes(it) {
     return cuentaComoPlan(it) ? colorDueno(duenoInstancia(it)) : obtenerCalendario(it.calendarioId).color;
   }
@@ -1898,10 +1902,10 @@
       });
   }
 
-  /** Terminó antes de hoy. Un recordatorio sin marcar no cuenta: sigue pendiente. */
+  /** Terminó antes de hoy. Un pago o recordatorio sin marcar no cuenta: sigue pendiente. */
   function yaPaso(it) {
     if ((it.finFecha || it.fecha) >= D.hoyYmd()) return false;
-    return it.completado || it.tipo !== 'recordatorio';
+    return it.completado || !(it.tipo === 'recordatorio' || duenoInstancia(it) === 'finanzas');
   }
 
   function clasesEvento(it) {
@@ -1934,6 +1938,11 @@
       // Lo que termina de madrugada se dibuja solo el día en que empieza
       const sueltos = d.evs.filter(it => !esDeVariosDias(it) && it.fecha === it.fechaOcurrencia);
       const tapadas = deEsteDia.length - usados.size;
+      // Si no caben todos, los planes se ven antes que los pagos
+      if (tapadas || sueltos.length > libres.length) {
+        const esPago = it => Number(duenoInstancia(it) === 'finanzas');
+        sueltos.sort((x, y) => esPago(x) - esPago(y));
+      }
       const caben = tapadas || sueltos.length > libres.length ? libres.length - 1 : sueltos.length;
       let sobra = libres.length - sueltos.length;
       let n = 0;
@@ -2081,7 +2090,7 @@
     if (ev.ubicacion) subPartes.push(textoLugar(ev.ubicacion));
     else if (ev.invitados) subPartes.push(ev.invitados);
 
-    const mostrarCheck = !ev.esFestivoAuto && (ev.tipo === 'recordatorio' || ev.calendarioId === 'recordatorios');
+    const mostrarCheck = !ev.esFestivoAuto && (ev.tipo === 'recordatorio' || ev.calendarioId === 'finanzas' || ev.calendarioId === 'recordatorios');
 
     return `
       <div class="agenda-row-card tabular ${ev.completado ? 'done' : ''} ${esAhora ? 'is-now' : ''} ${esPropuestaPendiente(ev) ? 'is-proposal' : ''}" style="${varsColorCalendario(ev.calendarioId)}">
@@ -3431,7 +3440,7 @@
       document.getElementById(`paso-cab-${id}`).setAttribute('aria-expanded', String(abierto));
       document.getElementById(`paso-cuerpo-${id}`).hidden = !abierto;
     });
-    if (esRec) document.getElementById('paso-para').hidden = true;
+    if (sinPara(f)) document.getElementById('paso-para').hidden = true;
 
     const abierta = document.querySelector('.paso.abierto .paso-cuerpo');
     const seguir = document.getElementById('form-seguir-btn');
@@ -3461,13 +3470,16 @@
 
   /* --- El formulario pregunta una cosa a la vez: qué, qué día, a qué hora y para quién --- */
 
+  /** Un recordatorio y un pago no son «para» alguien. */
+  const sinPara = f => f.tipo === 'recordatorio' || f.calendario_id === 'finanzas';
+
   /** En qué va: `abierto` es la parte que se está contestando y `listo`, si ya no falta ninguna. */
   function pasosForm(f) {
     const pasos = [
       { id: 'dia', nombre: 'Día', pregunta: '¿Qué día?', valor: textoDiaForm(f) },
       { id: 'hora', nombre: 'Hora', pregunta: '¿A qué hora?', valor: textoHoraForm(f) },
       { id: 'para', nombre: 'Para quién', pregunta: '¿Para quién?', valor: textoPara(f) }
-    ].filter(x => x.id !== 'para' || f.tipo !== 'recordatorio');
+    ].filter(x => x.id !== 'para' || !sinPara(f));
     const visto = id => Boolean(f.vistos[id]) || loDijoElTitulo(f, id);
     const pendiente = pasos.find(x => !visto(x.id));
     // Sin título todavía no se pregunta nada más
@@ -3894,7 +3906,7 @@
   }
 
   function htmlMonto(f) {
-    if (!f.monto) return '';           // solo en eventos que ya lo tenían
+    if (f.calendario_id !== 'finanzas' && !f.monto) return '';
     const espera = Store.S.conn.url && Store.S.servidorV6 === false && !Store.esPrivadoMio(f.calendario_id);
     return `
       <div class="card-group">
@@ -4203,9 +4215,9 @@
       </div>
 
       ${!esAuto ? `
-        <button type="button" class="btn-block ${!inst.completado && inst.tipo === 'recordatorio' ? 'primary-white' : ''}" data-action="toggle-complete-detail" data-event-id="${esc(inst.eventoId)}" data-date="${inst.fecha}" data-occ="${inst.fechaOcurrencia}">
+        <button type="button" class="btn-block ${!inst.completado && (inst.tipo === 'recordatorio' || inst.calendarioId === 'finanzas') ? 'primary-white' : ''}" data-action="toggle-complete-detail" data-event-id="${esc(inst.eventoId)}" data-date="${inst.fecha}" data-occ="${inst.fechaOcurrencia}">
           ${ICONOS.check}
-          <span>${inst.completado ? 'Marcar como pendiente' : 'Marcar como completado'}</span>
+          <span>${inst.completado ? 'Marcar como pendiente' : inst.calendarioId === 'finanzas' ? 'Marcar pago realizado' : 'Marcar como completado'}</span>
         </button>
 
         <div class="${bloqueado ? '' : 'btn-row-2'}">
@@ -4812,7 +4824,7 @@
     body.innerHTML = `
       <div class="search-box-wrap">
         ${ICONOS.search}
-        <input type="search" class="inline-input" id="search-global-input" aria-label="Buscar en la agenda" placeholder="Evento, cumpleaños, lugar…" value="${esc(UI.busquedaQ)}" autocomplete="off">
+        <input type="search" class="inline-input" id="search-global-input" aria-label="Buscar en la agenda" placeholder="Evento, pago, cumpleaños, lugar…" value="${esc(UI.busquedaQ)}" autocomplete="off">
       </div>
       <div id="search-results-container">${htmlResultadosBusqueda()}</div>
     `;

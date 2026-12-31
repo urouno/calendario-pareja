@@ -1,7 +1,7 @@
 /* ==========================================================================
    Agenda — Sistema editorial «Dos líneas que se encuentran» (iOS PWA)
    Papel #F8F7F3 · Tinta #232521 · Grafito #686A64 · Piedra #E3E3DC
-   Ultramar (Arturo) · Terracota (Mariana) · Ciruela (juntos)
+   Ultramar (Arturo) · Terracota (Mariana) · Ciruela (juntos) · Bosque (finanzas)
    Instrument Sans + Newsreader · sin sombras, degradados ni cristal
    ========================================================================== */
 
@@ -701,6 +701,7 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
 }
 
 .heat-legend i { width: 12px; height: 12px; border-radius: 4px; }
+.heat-legend i.heat-pago { width: 6px; height: 6px; border-radius: 50%; background: var(--bosque); }
 .heat-legend-sep { width: 8px; }
 
 /* ==========================================================================
@@ -3561,6 +3562,7 @@ div.agenda-row-main { display: flex; flex-direction: column; justify-content: ce
 /* Año: el día se pinta con el color de cada quien. Hoy sigue en tinta, con sus colores abajo */
 .mini-day.con-planes { background: var(--franjas); color: var(--ink); }
 .mini-day.is-today.con-planes { background: var(--franjas) bottom / 100% 2px no-repeat var(--ink); color: var(--paper); }
+.mini-day-dot { position: absolute; bottom: 0; width: 4px; height: 4px; border-radius: 50%; background: var(--bosque); }
 .heat-legend i.heat-1 { background: rgb(var(--tinta-rgb) / 0.12); }
 .heat-legend i.heat-2 { background: rgb(var(--tinta-rgb) / 0.28); }
 .heat-legend i.heat-3 { background: rgb(var(--tinta-rgb) / 0.46); }
