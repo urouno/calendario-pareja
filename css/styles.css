@@ -3853,3 +3853,131 @@ div.agenda-row-main { display: flex; flex-direction: column; justify-content: ce
 [data-action="set-tema"], [data-action="cal-dueno"] { padding-inline: 2px; }
 .field-stack label[for="new-cal-name"] { font: 24px var(--serif); color: var(--ink); }
 .cal-resto, .cal-resto .color-swatches { animation: paso-entra .2s var(--ease); }
+
+/* Mes, agenda del día y preferencias locales */
+:root { --letra-agenda: 16px; --letra-mes: 12px; --columnas-mes: 7; }
+:root[data-texto="Pequeño"] { --letra-agenda: 14px; --letra-mes: 11px; }
+:root[data-texto="Grande"] { --letra-agenda: 19px; --letra-mes: 14px; }
+.title-row[hidden], .next-plan-slot[hidden] { display: none; }
+.weekdays-bar, .m-semana { grid-template-columns: repeat(var(--columnas-mes), minmax(0, 1fr)); }
+.m-dia.wknd { background-color: var(--paper-2); }
+.m-dia.today { background-color: var(--surface-high); }
+.m-dia.today .m-num, .m-dia.selected .m-num { border-radius: 50%; }
+.m-semana { border-top-color: var(--stone-2); }
+.m-dia.dia-libre::after, .hueco-agenda::before {
+  content: '';
+  display: block;
+  height: 12px;
+  background: repeating-linear-gradient(-45deg, color-mix(in srgb, var(--ciruela) 32%, transparent) 0 1px, transparent 1px 5px);
+}
+.m-dia.dia-libre::after { position: absolute; inset: auto 10% 5px; }
+.month-flow .m-ev b { font-size: var(--letra-mes); }
+.month-flow .m-ev.is-proposal, .week-ev.is-proposal, .time-block.is-proposal {
+  outline: 1px dashed var(--cal);
+  outline-offset: -2px;
+  box-shadow: none;
+}
+[data-intensidad="Suave"] :is(.m-ev, .agenda-color-bar, .week-ev, .time-block) { filter: saturate(.5); }
+[data-intensidad="Alta"] :is(.m-ev, .agenda-color-bar, .week-ev, .time-block) { filter: saturate(1.45); }
+.agenda-row-title, .week-ev-title, .fila-opcion, .agenda-hoy, .reciente button { font-size: var(--letra-agenda); }
+.agenda-row-sub { font-size: calc(var(--letra-agenda) - 2px); }
+.agenda-hoy { width: 100%; min-width: 0; max-width: 680px; margin: auto; padding: 24px 22px; }
+.agenda-hoy h1 { font: 400 45px/1.05 var(--serif); margin: 16px 0 30px; }
+.agenda-hoy h1 i { display: block; color: var(--ciruela); }
+.agenda-hoy .agenda-row-card, .day-panel .agenda-row-card { min-height: 70px; padding-block: 12px; }
+.agenda-hoy .agenda-row-right, .day-panel .agenda-row-right { order: -1; }
+.agenda-hoy .agenda-time-tag, .day-panel .agenda-time-tag { max-width: 84px; white-space: normal; }
+.hueco-agenda { display: block; color: var(--ciruela); text-align: left; width: 100%; padding: 16px 0; border-top: 1px solid var(--stone); }
+.hueco-agenda::before { margin-bottom: 12px; }
+.hueco-agenda strong { margin-right: 10px; }
+.hueco-agenda span { display: block; margin-top: 6px; }
+.fila-opcion, .reciente {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  text-align: left;
+  width: 100%;
+  min-height: 53px;
+  border-bottom: 1px solid var(--stone);
+  gap: 8px;
+}
+.fila-opcion span, .fila-opcion select { color: var(--graphite); }
+.fila-opcion select { width: auto; max-width: 55%; background: var(--paper); border: 0; padding: 10px 2px; text-align: right; font: inherit; }
+.fila-opcion svg, .reciente svg { width: 18px; height: 18px; }
+.fila-opcion[data-action="delete-event"] { color: var(--alerta); }
+.reciente button { min-height: 44px; min-width: 44px; }
+.reciente button:first-child { flex: 1; text-align: left; overflow-wrap: anywhere; }
+#search-results-container .section-caption { margin: 24px 0 6px; }
+.fecha-resultado { font: 400 21px var(--serif); margin: 18px 0 6px; }
+.atajos-fecha { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 14px; }
+.horas-sugeridas { padding: 10px 0; }
+.horas-sugeridas .avail-sugs-scroll { display: flex; gap: 6px; overflow-x: auto; }
+.horas-sugeridas button { flex: 1 0 auto; min-height: 40px; }
+.day-panel { overflow-y: auto; overscroll-behavior: contain; }
+.day-panel-head h2 { font-size: 22px; line-height: 1.15; }
+.day-panel .conteo { color: var(--graphite); font-size: 14px; min-height: 36px; }
+.asa-panel { width: 100%; height: 26px; display: grid; place-items: center; }
+.asa-panel::after { content: ''; width: 40px; height: 4px; background: var(--stone-2); border-radius: 8px; }
+.asa-panel, .day-panel-head, .conteo { touch-action: none; }
+.day-panel .week-strip-grid { position: static; margin-block: 12px; }
+html:not(.con-resumen) .day-panel[data-altura] {
+  max-height: calc(100dvh - var(--safe-top) - 32px);
+  bottom: 0;
+  z-index: 52;
+  padding: 2px 20px calc(18px + var(--safe-bottom));
+  border-radius: 18px 18px 0 0;
+}
+html:not(.con-resumen) .day-panel[data-altura="3"] { height: calc(100dvh - var(--safe-top) - 32px); }
+.next-plan-slot { position: relative; }
+.next-plan-slot .next-plan { padding-right: 46px; }
+.plegar-plan { position: absolute; right: 0; bottom: 0; height: 100%; width: 44px; }
+.plegar-plan svg { width: 18px; transform: rotate(90deg); }
+.plan-corto .plegar-plan svg { transform: rotate(-90deg); }
+.plan-corto .next-plan { display: flex; align-items: center; gap: 10px; padding-block: 10px; min-height: 48px; }
+.plan-corto .next-plan-label { display: none; }
+.plan-corto .next-plan-mark { order: -1; flex-shrink: 0; width: 34px; }
+.plan-corto .next-plan-title { display: block; flex: 1; white-space: nowrap; font: 600 14px var(--sans); color: var(--ciruela); }
+.plan-corto .next-plan-when { max-width: 45%; }
+.plegar, .tirador { display: none; }
+@media (max-width: 1023px) {
+  .level-tabs { justify-content: space-between; --aire: 6px; overflow-x: auto; scrollbar-width: none; }
+  .bottom-nav .nav-item { position: relative; }
+  .bottom-nav .nav-item.activa::before { content: ''; position: absolute; top: 0; width: 32px; height: 2px; background: var(--ink); }
+  .nav-add { width: 48px; height: 48px; border-radius: 10px; }
+  html:not(.con-resumen) .day-panel[data-altura] { left: 0; right: 0; max-width: 650px; margin: auto; }
+}
+@media (min-width: 1024px) {
+  .plegar, .tirador { position: fixed; z-index: 46; }
+  .plegar { width: 26px; height: 36px; background: var(--paper); border: 1px solid var(--stone); border-radius: 6px; font-size: 20px; }
+  .tirador { width: 8px; top: 0; bottom: 0; cursor: col-resize; touch-action: none; }
+  .tirador:hover, .tirador:focus-visible { background: var(--stone-2); }
+  #plegar-lado { display: block; top: 6px; left: calc(var(--lado-ancho) - 38px); }
+  html:not(.sin-lado) [data-resize="lado"] { display: block; left: calc(var(--lado-ancho) - 4px); }
+  .sin-lado .floating-dock { display: flex; flex-direction: column; width: 56px; padding-top: 58px; align-items: center; gap: 10px; }
+  .sin-lado :is(.lado, .next-plan-slot, .nav-add-txt, .nav-item span:not(.inbox-badge)) { display: none; }
+  .sin-lado :is(.nav-item, .nav-add) { position: relative; width: 42px; margin: 0; justify-content: center; padding: 0; }
+  .sin-lado .nav-item .inbox-badge { position: absolute; top: 0; right: 0; }
+  .sin-lado .app-shell { margin-left: 56px; }
+  .sin-lado #plegar-lado { left: 15px; transform: rotate(180deg); }
+  .sin-lado .title-row { padding-left: 16px; }
+  .sin-lado #btn-menu-gente { display: inline-flex; }
+  .level-tabs { --aire: 7px; }
+  .hoy-btn { display: none; }
+  .plan-corto .next-plan-mark { display: none; }
+  .day-panel[data-altura="lateral"] .day-panel-head { padding-right: 24px; }
+}
+@media (min-width: 1240px) {
+  [data-vista="mes"] #plegar-resumen { display: block; top: calc(var(--topbar-h) + 16px); right: 8px; }
+  .sin-resumen #plegar-resumen { transform: rotate(180deg); }
+  .con-resumen [data-resize="resumen"] { display: block; right: calc(var(--resumen-ancho) - 4px); top: var(--topbar-h); }
+  .week-rows { grid-template-columns: repeat(var(--columnas-mes), minmax(0, 1fr)); }
+  .day-panel[data-altura="lateral"] .agenda-row-card { flex-wrap: wrap; }
+}
+.marca-ev { margin-right: 2px; }
+.marca-ev svg { width: 0.9em; height: 0.9em; vertical-align: baseline; }
+.siguiente-plan { max-width: 55%; white-space: nowrap; text-overflow: ellipsis; overflow: hidden; }
+.acciones-fila { display: none; }
+@media (hover: hover) and (pointer: fine) {
+  .acciones-fila { display: block; width: 32px; height: 40px; opacity: 0; color: var(--graphite); }
+  .agenda-row-card:is(:hover, :focus-within) .acciones-fila { opacity: 1; }
+}

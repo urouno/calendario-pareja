@@ -28,6 +28,10 @@
   <div class="ios-top-edge" aria-hidden="true"></div>
   <div class="app-shell" id="app-shell">
     <!-- Encabezado: regreso y botones, título grande y letras de los días (solo en Mes) -->
+    <button id="plegar-lado" class="plegar" data-action="toggle-side" data-key="ocultarLado" aria-label="Mostrar u ocultar panel izquierdo">‹</button>
+    <button id="plegar-resumen" class="plegar" data-action="toggle-side" data-key="ocultarResumen" aria-label="Mostrar u ocultar resumen">›</button>
+    <div class="tirador" data-resize="lado" tabindex="0" role="separator" aria-orientation="vertical" aria-label="Ancho del panel izquierdo" aria-valuemin="240" aria-valuemax="340" aria-valuenow="264"></div>
+    <div class="tirador" data-resize="resumen" tabindex="0" role="separator" aria-orientation="vertical" aria-label="Ancho del resumen" aria-valuemin="288" aria-valuemax="408" aria-valuenow="320"></div>
     <header class="topbar" id="topbar">
       <div class="topbar-row" id="topbar-row"></div>
       <nav class="level-tabs" id="level-tabs" aria-label="Vista"></nav>
