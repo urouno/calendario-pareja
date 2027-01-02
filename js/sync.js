@@ -22,8 +22,6 @@
   const FOCOS = {
     arturo: calId => duenoCalendario(calId) === 'Arturo',
     mariana: calId => duenoCalendario(calId) === 'Mariana',
-    juntos: calId => calId === 'novios' || (!IDS_CALENDARIOS_BASE.has(calId) && !duenoCalendario(calId)),
-    finanzas: calId => calId === 'finanzas',
     lista: calId => (P.focoCals || []).indexOf(calId) >= 0
   };
   const COLOR_DEFECTO = '#FF6B8B';
@@ -1712,7 +1710,7 @@
     },
     /** ¿Ese filtro rápido dejaría ver algún calendario? */
     hayFoco: foco => calendariosActivos().some(c => FOCOS[foco](c.id)),
-    /** Filtro rápido: 'todos' | 'arturo' | 'mariana' | 'juntos' | 'finanzas' */
+    /** Filtro rápido: 'todos' | 'arturo' | 'mariana' */
     fijarFoco: foco => {
       P.foco = FOCOS[foco] ? foco : 'todos';
       guardarPrefs();

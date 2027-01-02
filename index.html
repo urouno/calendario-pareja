@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>Agenda · Calendario en Pareja</title>
-  <meta name="description" content="Agenda editorial en pareja con vistas de Año, Mes, Semana, Varios días y Día, sincronizada en pareja.">
+  <meta name="description" content="Agenda editorial en pareja con vistas de Año, Mes, Semana y Día, sincronizada en pareja.">
 
   <!-- Configuración Web App / PWA para iPhone Safari -->
   <meta name="apple-mobile-web-app-capable" content="yes">
@@ -28,10 +28,6 @@
   <div class="ios-top-edge" aria-hidden="true"></div>
   <div class="app-shell" id="app-shell">
     <!-- Encabezado: regreso y botones, título grande y letras de los días (solo en Mes) -->
-    <button id="plegar-lado" class="plegar" data-action="toggle-side" data-key="ocultarLado" aria-label="Mostrar u ocultar panel izquierdo">‹</button>
-    <button id="plegar-resumen" class="plegar" data-action="toggle-side" data-key="ocultarResumen" aria-label="Mostrar u ocultar resumen">›</button>
-    <div class="tirador" data-resize="lado" tabindex="0" role="separator" aria-orientation="vertical" aria-label="Ancho del panel izquierdo" aria-valuemin="240" aria-valuemax="340" aria-valuenow="264"></div>
-    <div class="tirador" data-resize="resumen" tabindex="0" role="separator" aria-orientation="vertical" aria-label="Ancho del resumen" aria-valuemin="288" aria-valuemax="408" aria-valuenow="320"></div>
     <header class="topbar" id="topbar">
       <div class="topbar-row" id="topbar-row"></div>
       <nav class="level-tabs" id="level-tabs" aria-label="Vista"></nav>
@@ -64,9 +60,10 @@
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
           <span class="nav-add-txt">Nuevo evento</span>
         </button>
-        <button type="button" class="nav-item" data-action="open-calendars" aria-label="Ajustes">
+        <button type="button" class="nav-item" id="btn-floating-settings" data-action="open-calendars" aria-label="Ajustes">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><path d="M4 7h10M18 7h2M4 17h4M12 17h8"/><circle cx="16" cy="7" r="2"/><circle cx="10" cy="17" r="2"/></svg>
           <span>Ajustes</span>
+          <span class="sync-alert nav-sync-alert" id="settings-sync-alert" hidden aria-hidden="true">!</span>
         </button>
       </nav>
     </div>

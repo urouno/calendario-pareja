@@ -82,23 +82,6 @@
     });
   }, true);
 
-  /** Cambiar de semana en Resumen: cifras y lista entran juntas desde ese lado. */
-  document.addEventListener('click', ev => {
-    const el = ev.target.closest && ev.target.closest('[data-action="step-resumen"]');
-    if (!el || quieto()) return;
-    const lado = Number(el.dataset.delta) < 0 ? -1 : 1;
-    global.requestAnimationFrame(() => {
-      const nav = document.querySelector('#sheet-body .res-nav');
-      if (!nav) return;
-      // Las flechas no se mueven: así se pueden tocar varias veces seguidas
-      [nav.querySelector('h3')].concat(Array.from(nav.parentElement.children).filter(x => x !== nav)).forEach(x => {
-        if (!puede(x)) return;
-        x.animate([{ opacity: 0, transform: `translateX(${lado * 18}px)` }, { opacity: 1, transform: 'none' }],
-          { duration: 220, easing: SUAVE });
-      });
-    });
-  }, true);
-
   /** Lo recién guardado «aterriza» en el calendario para que se vea dónde quedó. */
   function guardado(id, fecha) {
     if (quieto()) return;
