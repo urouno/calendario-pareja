@@ -49,9 +49,9 @@
    */
   const COLORES_IDENTIDAD = { arturo: '#3956B8', mariana: '#B04F38', novios: '#80528B', finanzas: '#39735D' };
   const COLORES_SUAVIZADOS = {
-    '#FF6B8B': '#B5536B', '#38BDF8': '#3F7FA8', '#A78BFA': '#7A68B0', '#34D399': '#3F8A63',
-    '#FBBF24': '#A88A2E', '#2DD4BF': '#3F8A86', '#FB923C': '#B07436', '#F472B6': '#A8577F',
-    '#60A5FA': '#4F72B0', '#A3E635': '#6F8F35', '#8E8E93': '#8A8C85', '#FF3B30': '#A8382B'
+    '#FF6B8B': '#AE4D65', '#38BDF8': '#2E6F98', '#A78BFA': '#6E5CA5', '#34D399': '#2E7853',
+    '#FBBF24': '#856A1B', '#2DD4BF': '#2C7773', '#FB923C': '#965D23', '#F472B6': '#A3527A',
+    '#60A5FA': '#4769A6', '#A3E635': '#557222', '#8E8E93': '#6E706A', '#FF3B30': '#A8382B'
   };
 
   /* Los mismos tonos para la apariencia oscura: más claros, para que se lean sobre fondo oscuro */
@@ -1871,9 +1871,9 @@
     return `<span class="m-puntos">${colores.map(c => `<i style="background:${c}"></i>`).join('')}</span>`;
   }
 
-  /** En Mes el color dice de quién es. Pagos y festivos conservan el de su calendario. */
+  /** En Mes cada calendario conserva su propio color para distinguirse de los demás. */
   function colorEnMes(it) {
-    return cuentaComoPlan(it) ? colorDueno(duenoInstancia(it)) : obtenerCalendario(it.calendarioId).color;
+    return obtenerCalendario(it.calendarioId).color;
   }
 
   /** ¿Se dibuja como barra? Lo que dura días completos; una salida que termina de madrugada no. */
@@ -5867,7 +5867,7 @@
         const cal = Store.calendariosActivos().find(c => c.id === el.dataset.calId);
         if (!cal) return;
         const quien = { dueno: Store.duenoCalendario(cal.id), solo: Store.esPrivadoMio(cal.id) };
-        UI.calEdit = { id: cal.id, nombre: cal.nombre, color: colorCal(cal), aviso: avisoDeCalendario(cal.id), ...quien, alAbrir: quien };
+        UI.calEdit = { id: cal.id, nombre: cal.nombre, color: Store.colorSeguro(cal.color), aviso: avisoDeCalendario(cal.id), ...quien, alAbrir: quien };
         UI.nuevoCalAbierto = false;
         pintarSheet();
         break;
